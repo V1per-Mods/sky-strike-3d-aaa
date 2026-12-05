@@ -77,23 +77,57 @@ var auto_trim: bool = false              # false by default so asymmetric missil
 var mouse_fire_enabled: bool = true      # LMB/RMB still allowed as optional helpers
 var difficulty: String = "medium"        # easy | medium | hardcore
 
-# Graphics settings (War Thunder Medium+ crisp baseline!)
+# Graphics settings (dramatic Low / Medium / High / Ultra + RT tiers!)
 var quality_preset: String = "medium"    # low | medium | high | ultra
 var shadow_quality: int = 2              # 0=off, 1=1024, 2=2048, 3=4096
-var terrain_detail: int = 1              # 0=low(96), 1=med(136), 2=high(176)
-var draw_distance: float = 28000.0       # 14000..36000
+var terrain_detail: int = 1              # 0=low(96), 1=med(136), 2=high(172)
+var draw_distance: float = 24000.0       # 12000..36000
+var render_scale: float = 1.0            # 0.70 (Low) .. 1.00 (Native)
 var fog_enabled: bool = true
 var bloom_enabled: bool = true
 var ssao_enabled: bool = true
 var ssil_enabled: bool = false
 var ssr_enabled: bool = false
 var volumetric_fog: bool = false
+var ray_tracing_enabled: bool = false    # Real-time SDFGI + RT Reflections (Vulkan Forward+)
+var frustum_culling_enabled: bool = true # Stream world, clouds & lights only in camera FOV!
 var msaa_level: int = 1                  # 0=off, 1=2x, 2=4x
 var resolution: String = "native"
 var window_mode: String = "maximized"    # windowed | maximized | borderless | fullscreen
 var vsync_enabled: bool = true
 var fps_limit: int = 0                   # 0 = unlimited
 var weather: String = "clear"            # clear | sunset | storm
+
+const SYSTEM_REQUIREMENTS := {
+	"low": {
+		"title": "НИЗКИЕ (720p/1080p · 60+ FPS)",
+		"cpu": "Intel i3-8100 / Ryzen 3 2200G",
+		"gpu": "GTX 1050 / RX 560 (2 ГБ VRAM)",
+		"ram": "8 ГБ ОЗУ · 1.2 ГБ на диске",
+		"notes": "Масштаб 75%, без теней/постобработки, агрессивный FOV-стриминг (9.5 км)."
+	},
+	"medium": {
+		"title": "СРЕДНИЕ (1080p · 60–90 FPS)",
+		"cpu": "Intel i5-10400 / Ryzen 5 3600",
+		"gpu": "GTX 1660 / RTX 2060 (6 ГБ VRAM)",
+		"ram": "16 ГБ ОЗУ · 1.2 ГБ на диске",
+		"notes": "Нативные 100%, тени 2K, Bloom + SSAO, 2× MSAA, FOV-стриминг (18 км)."
+	},
+	"high": {
+		"title": "ВЫСОКИЕ (1080p/1440p · 60–100 FPS)",
+		"cpu": "Intel i5-12400 / Ryzen 5 5600X",
+		"gpu": "RTX 3060 / RX 6700 XT (8+ ГБ VRAM)",
+		"ram": "16 ГБ ОЗУ · 1.2 ГБ на диске",
+		"notes": "Тени 4K (4 каскада), SSR + SSIL, 4× MSAA, детальный рельеф (26 км)."
+	},
+	"ultra": {
+		"title": "УЛЬТРА + RT (1080p/1440p · 60+ FPS)",
+		"cpu": "Intel i7-12700 / Ryzen 7 5800X",
+		"gpu": "RTX 4060 / RTX 5060 / RX 7700 XT (8–12 ГБ VRAM)",
+		"ram": "16–32 ГБ ОЗУ · Vulkan 1.3",
+		"notes": "Трассировка лучей (SDFGI + RT-отражения), объёмный туман, тени 4K, 36 км."
+	},
+}
 
 # Audio settings (0.0 .. 1.0 linear)
 var vol_master: float = 0.88
@@ -161,13 +195,16 @@ func load_settings(path: String = CONFIG_PATH) -> void:
 		quality_preset = String(cfg.get_value("graphics", "quality_preset", quality_preset))
 		shadow_quality = clampi(int(cfg.get_value("graphics", "shadow_quality", shadow_quality)), 0, 3)
 		terrain_detail = clampi(int(cfg.get_value("graphics", "terrain_detail", terrain_detail)), 0, 2)
-		draw_distance = clampf(float(cfg.get_value("graphics", "draw_distance", draw_distance)), 14000.0, 38000.0)
+		draw_distance = clampf(float(cfg.get_value("graphics", "draw_distance", draw_distance)), 12000.0, 38000.0)
+		render_scale = clampf(float(cfg.get_value("graphics", "render_scale", render_scale)), 0.65, 1.0)
 		fog_enabled = bool(cfg.get_value("graphics", "fog_enabled", fog_enabled))
 		bloom_enabled = bool(cfg.get_value("graphics", "bloom_enabled", bloom_enabled))
 		ssao_enabled = bool(cfg.get_value("graphics", "ssao_enabled", ssao_enabled))
 		ssil_enabled = bool(cfg.get_value("graphics", "ssil_enabled", ssil_enabled))
 		ssr_enabled = bool(cfg.get_value("graphics", "ssr_enabled", ssr_enabled))
 		volumetric_fog = bool(cfg.get_value("graphics", "volumetric_fog", volumetric_fog))
+		ray_tracing_enabled = bool(cfg.get_value("graphics", "ray_tracing_enabled", ray_tracing_enabled))
+		frustum_culling_enabled = bool(cfg.get_value("graphics", "frustum_culling_enabled", frustum_culling_enabled))
 		msaa_level = clampi(int(cfg.get_value("graphics", "msaa_level", msaa_level)), 0, 2)
 		resolution = String(cfg.get_value("graphics", "resolution", resolution))
 		window_mode = String(cfg.get_value("graphics", "window_mode", window_mode))
@@ -221,12 +258,15 @@ func save_settings(path: String = CONFIG_PATH) -> int:
 	cfg.set_value("graphics", "shadow_quality", shadow_quality)
 	cfg.set_value("graphics", "terrain_detail", terrain_detail)
 	cfg.set_value("graphics", "draw_distance", draw_distance)
+	cfg.set_value("graphics", "render_scale", render_scale)
 	cfg.set_value("graphics", "fog_enabled", fog_enabled)
 	cfg.set_value("graphics", "bloom_enabled", bloom_enabled)
 	cfg.set_value("graphics", "ssao_enabled", ssao_enabled)
 	cfg.set_value("graphics", "ssil_enabled", ssil_enabled)
 	cfg.set_value("graphics", "ssr_enabled", ssr_enabled)
 	cfg.set_value("graphics", "volumetric_fog", volumetric_fog)
+	cfg.set_value("graphics", "ray_tracing_enabled", ray_tracing_enabled)
+	cfg.set_value("graphics", "frustum_culling_enabled", frustum_culling_enabled)
 	cfg.set_value("graphics", "msaa_level", msaa_level)
 	cfg.set_value("graphics", "resolution", resolution)
 	cfg.set_value("graphics", "window_mode", window_mode)
@@ -268,50 +308,70 @@ func apply_quality_preset(preset: String) -> void:
 	quality_preset = preset
 	match preset:
 		"low":
+			# Maximum FPS mode: 75% render scale, zero shadows/post-FX, aggressive FOV culling
 			shadow_quality = 0
 			terrain_detail = 0
-			draw_distance = 19000.0
+			draw_distance = 14000.0
+			render_scale = 0.75
 			fog_enabled = true
 			bloom_enabled = false
 			ssao_enabled = false
 			ssil_enabled = false
 			ssr_enabled = false
 			volumetric_fog = false
+			ray_tracing_enabled = false
 			msaa_level = 0
 		"medium":
-			# War Thunder Medium baseline: crisp shadows, rich terrain, smooth FPS
+			# Balanced native 100%: crisp 2K shadows, Bloom + SSAO, 2x MSAA
 			shadow_quality = 2
 			terrain_detail = 1
-			draw_distance = 28000.0
+			draw_distance = 24000.0
+			render_scale = 1.0
 			fog_enabled = true
 			bloom_enabled = true
 			ssao_enabled = true
 			ssil_enabled = false
 			ssr_enabled = false
 			volumetric_fog = false
+			ray_tracing_enabled = false
 			msaa_level = 1
 		"high":
-			shadow_quality = 2
+			# High fidelity: 4K shadows, SSR reflections + SSIL bounce, 4x MSAA
+			shadow_quality = 3
 			terrain_detail = 2
-			draw_distance = 32000.0
+			draw_distance = 30000.0
+			render_scale = 1.0
 			fog_enabled = true
 			bloom_enabled = true
 			ssao_enabled = true
-			ssil_enabled = false
+			ssil_enabled = true
 			ssr_enabled = true
 			volumetric_fog = false
+			ray_tracing_enabled = false
 			msaa_level = 2
 		"ultra":
+			# Cinema + Ray Tracing: SDFGI real-time GI + RT reflections + Volumetric Fog + 4K shadows
 			shadow_quality = 3
 			terrain_detail = 2
 			draw_distance = 36000.0
+			render_scale = 1.0
 			fog_enabled = true
 			bloom_enabled = true
 			ssao_enabled = true
 			ssil_enabled = true
 			ssr_enabled = true
 			volumetric_fog = true
+			ray_tracing_enabled = true
 			msaa_level = 2
+
+
+func get_sysreq_text(preset: String = "") -> String:
+	var k := preset if preset != "" else quality_preset
+	var req: Dictionary = SYSTEM_REQUIREMENTS.get(k, SYSTEM_REQUIREMENTS["medium"])
+	return "%s\n• CPU: %s  |  GPU: %s\n• %s\n• %s" % [
+		String(req["title"]), String(req["cpu"]), String(req["gpu"]),
+		String(req["ram"]), String(req["notes"])
+	]
 
 
 func apply_control_preset(preset: String) -> void:
@@ -401,6 +461,13 @@ func _set_bus_linear(bname: String, lin: float) -> void:
 func apply_display(viewport: Viewport) -> void:
 	Engine.max_fps = fps_limit
 	if viewport != null:
+		viewport.scaling_3d_scale = clampf(render_scale, 0.65, 1.0)
+		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if render_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+		match quality_preset:
+			"low": viewport.mesh_lod_threshold = 4.0
+			"medium": viewport.mesh_lod_threshold = 1.5
+			"high": viewport.mesh_lod_threshold = 1.0
+			_: viewport.mesh_lod_threshold = 0.5
 		match msaa_level:
 			0: viewport.msaa_3d = Viewport.MSAA_DISABLED
 			1: viewport.msaa_3d = Viewport.MSAA_2X

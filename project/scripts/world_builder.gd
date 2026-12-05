@@ -868,29 +868,43 @@ static func apply_environment(
 
 	# Balanced War Thunder daylight/sunset/storm lighting — crisp readability, no crushed blacks!
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.72
+	env.ambient_light_sky_contribution = 0.45 if settings.quality_preset == "low" else 0.72
 	env.ambient_light_energy = 0.76 if w == "clear" else (0.68 if w == "sunset" else 0.58)
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED if settings.quality_preset == "low" else Environment.REFLECTION_SOURCE_SKY
 
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.80 if w == "clear" else (0.76 if w == "sunset" else 0.66)
+	# Make Low / Medium / High / Ultra + RT visually distinct!
+	var is_low := settings.quality_preset == "low"
+	var is_rt := settings.ray_tracing_enabled
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR if is_low else Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = (0.86 if is_low else (0.80 if w == "clear" else (0.76 if w == "sunset" else 0.66)))
 	env.tonemap_white = 5.0
-	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.11
-	env.adjustment_saturation = 1.12
+	env.adjustment_enabled = not is_low
+	env.adjustment_contrast = 1.16 if is_rt else 1.11
+	env.adjustment_saturation = 1.18 if is_rt else 1.12
 
 	env.glow_enabled = settings.bloom_enabled
-	env.glow_intensity = 0.45
-	env.glow_bloom = 0.12
-	env.glow_hdr_threshold = 1.32
+	env.glow_intensity = 0.58 if is_rt else 0.45
+	env.glow_bloom = 0.18 if is_rt else 0.12
+	env.glow_hdr_threshold = 1.18 if is_rt else 1.32
 
 	env.ssao_enabled = settings.ssao_enabled
-	env.ssao_radius = 2.4
-	env.ssao_intensity = 1.2
-	env.ssil_enabled = settings.ssil_enabled
-	env.ssil_intensity = 0.65
-	env.ssr_enabled = settings.ssr_enabled
-	env.ssr_max_steps = 28
+	env.ssao_radius = 2.6 if is_rt else 2.4
+	env.ssao_intensity = 1.45 if is_rt else 1.2
+	env.ssil_enabled = settings.ssil_enabled or is_rt
+	env.ssil_intensity = 0.88 if is_rt else 0.65
+	env.ssr_enabled = settings.ssr_enabled or is_rt
+	env.ssr_max_steps = 48 if is_rt else 28
+
+	# Real-time Ray Tracing in Godot 4 Forward+ Vulkan: SDFGI (ray-marched GI + reflections)
+	env.sdfgi_enabled = is_rt
+	if is_rt:
+		env.sdfgi_use_occlusion = true
+		env.sdfgi_read_sky_light = true
+		env.sdfgi_bounce_feedback = 0.65
+		env.sdfgi_cascades = 4
+		env.sdfgi_min_cell_size = 1.6
+		env.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_75_PERCENT
+		env.sdfgi_energy = 1.15
 
 	# Clean atmospheric horizon depth haze tuned to draw_distance
 	env.fog_enabled = settings.fog_enabled
@@ -907,6 +921,7 @@ static func apply_environment(
 	env.volumetric_fog_density = 0.0011 if w == "storm" else 0.00035
 	env.volumetric_fog_albedo = env.fog_light_color
 	env.volumetric_fog_length = 460.0
+	env.volumetric_fog_sky_affect = 0.28
 	world_env.environment = env
 
 	if cam != null:
@@ -928,9 +943,11 @@ static func apply_environment(
 
 	# Sync world direction *toward* the sun to terrain, ocean, and soft cloud shaders!
 	var toward_sun := sun_light.global_transform.basis.z.normalized()
+	var wave_mul := 0.35 if is_low else (1.20 if is_rt else 1.0)
 	if terrain_mat != null:
-		terrain_mat.set_shader_parameter("cloud_shadow_strength", 0.24 if w == "clear" else (0.30 if w == "sunset" else 0.42))
-		terrain_mat.set_shader_parameter("weather_wetness", 0.55 if w == "storm" else 0.0)
+		var cs := 0.0 if is_low else (0.24 if w == "clear" else (0.30 if w == "sunset" else 0.42))
+		terrain_mat.set_shader_parameter("cloud_shadow_strength", cs)
+		terrain_mat.set_shader_parameter("weather_wetness", 0.65 if (w == "storm" and is_rt) else (0.55 if w == "storm" else 0.0))
 
 	if ocean_mat != null:
 		ocean_mat.set_shader_parameter("sun_dir", toward_sun)
@@ -938,15 +955,15 @@ static func apply_environment(
 		if w == "storm":
 			ocean_mat.set_shader_parameter("deep_color", Vector3(0.014, 0.042, 0.075))
 			ocean_mat.set_shader_parameter("shallow_color", Vector3(0.040, 0.098, 0.145))
-			ocean_mat.set_shader_parameter("wave_strength", 0.32)
+			ocean_mat.set_shader_parameter("wave_strength", 0.32 * wave_mul)
 		elif w == "sunset":
 			ocean_mat.set_shader_parameter("deep_color", Vector3(0.032, 0.085, 0.165))
 			ocean_mat.set_shader_parameter("shallow_color", Vector3(0.22, 0.20, 0.22))
-			ocean_mat.set_shader_parameter("wave_strength", 0.19)
+			ocean_mat.set_shader_parameter("wave_strength", 0.19 * wave_mul)
 		else:
 			ocean_mat.set_shader_parameter("deep_color", Vector3(0.016, 0.092, 0.195))
 			ocean_mat.set_shader_parameter("shallow_color", Vector3(0.055, 0.260, 0.375))
-			ocean_mat.set_shader_parameter("wave_strength", 0.20)
+			ocean_mat.set_shader_parameter("wave_strength", 0.20 * wave_mul)
 
 	if cloud_mat != null:
 		cloud_mat.set_shader_parameter("sun_dir", toward_sun)

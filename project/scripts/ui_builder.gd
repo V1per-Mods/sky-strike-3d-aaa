@@ -44,17 +44,21 @@ var weather_btns: Dictionary = {}
 var opt_shadows: OptionButton
 var opt_terrain: OptionButton
 var sl_draw_dist: HSlider; var lv_draw_dist: Label
+var sl_render_scale: HSlider; var lv_render_scale: Label
 var chk_fog: CheckBox
 var chk_bloom: CheckBox
 var chk_ssao: CheckBox
 var chk_ssil: CheckBox
 var chk_ssr: CheckBox
 var chk_volfog: CheckBox
+var chk_ray_tracing: CheckBox
+var chk_frustum_cull: CheckBox
 var opt_msaa: OptionButton
 var opt_res: OptionButton
 var opt_winmode: OptionButton
 var chk_vsync: CheckBox
 var opt_fps: OptionButton
+var lbl_sysreq: Label
 var lbl_gfx_status: Label
 
 var audio_sliders: Dictionary = {}
@@ -706,7 +710,7 @@ func _build_tab_graphics(game, parent: MarginContainer) -> void:
 
 	var prow := HBoxContainer.new(); prow.add_theme_constant_override("separation", 5); pg.add_child(prow)
 	gfx_preset_btns.clear()
-	for gd in [["low", "Низкие"], ["medium", "Средние ★"], ["high", "Высокие"], ["ultra", "Ультра"]]:
+	for gd in [["low", "Низкие"], ["medium", "Средние ★"], ["high", "Высокие"], ["ultra", "Ультра + RT 🔥"]]:
 		var b := Button.new(); b.text = String(gd[1]); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.custom_minimum_size = Vector2(0, 32)
 		var gk := String(gd[0])
 		b.pressed.connect(func():
@@ -717,6 +721,17 @@ func _build_tab_graphics(game, parent: MarginContainer) -> void:
 			sync_settings_widgets(game)
 		)
 		prow.add_child(b); gfx_preset_btns[gk] = b
+
+	var req_panel := PanelContainer.new()
+	req_panel.add_theme_stylebox_override("panel", make_box(Color(0.04, 0.08, 0.14, 0.90), Color(0.28, 0.68, 0.95, 0.55), 8, 9))
+	var req_vb := VBoxContainer.new(); req_vb.add_theme_constant_override("separation", 3); req_panel.add_child(req_vb)
+	var req_hdr := Label.new(); req_hdr.text = "📋 ФИКСИРОВАННЫЕ СИСТЕМНЫЕ ТРЕБОВАНИЯ (АКТИВНЫЙ ПРОФИЛЬ)"
+	req_hdr.add_theme_font_size_override("font_size", 11); req_hdr.add_theme_color_override("font_color", Color(0.98, 0.84, 0.36))
+	req_vb.add_child(req_hdr)
+	lbl_sysreq = Label.new(); lbl_sysreq.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_sysreq.add_theme_font_size_override("font_size", 11); lbl_sysreq.add_theme_color_override("font_color", Color(0.84, 0.94, 1.0))
+	req_vb.add_child(lbl_sysreq)
+	pg.add_child(req_panel)
 
 	var whdr := Label.new(); whdr.text = "☁ ПОГОДА И 4K HDRI ОСВЕЩЕНИЕ"
 	whdr.add_theme_font_size_override("font_size", 12); whdr.add_theme_color_override("font_color", Color(0.98, 0.82, 0.38))
@@ -741,18 +756,26 @@ func _build_tab_graphics(game, parent: MarginContainer) -> void:
 			game.settings.terrain_detail = i; game.settings.save_settings(); game.apply_all_graphics(not game.running)
 	)
 
-	var rd := _make_slider_row(pg, "Дальность прорисовки:", 14000.0, 36000.0, 1000.0)
+	var rd := _make_slider_row(pg, "Дальность прорисовки:", 12000.0, 36000.0, 1000.0)
 	sl_draw_dist = rd[0]; lv_draw_dist = rd[1]
 	sl_draw_dist.value_changed.connect(func(v: float): game.settings.draw_distance = v; lv_draw_dist.text = "%d км" % int(v / 1000.0); game.settings.save_settings(); game.apply_all_graphics(false))
 
+	var rsc := _make_slider_row(pg, "Масштаб рендера (FSR):", 0.70, 1.00, 0.05)
+	sl_render_scale = rsc[0]; lv_render_scale = rsc[1]
+	sl_render_scale.value_changed.connect(func(v: float): game.settings.render_scale = v; lv_render_scale.text = "%d%%" % int(round(v * 100.0)); game.settings.save_settings(); game.apply_all_graphics(false))
+
 	var grid_t := GridContainer.new(); grid_t.columns = 2; grid_t.add_theme_constant_override("h_separation", 12)
 	pg.add_child(grid_t)
+	chk_ray_tracing = CheckBox.new(); chk_ray_tracing.text = "✨ Трассировка лучей (SDFGI + RT)"; grid_t.add_child(chk_ray_tracing)
+	chk_frustum_cull = CheckBox.new(); chk_frustum_cull.text = "👁 FOV-стриминг (только в взгляде)"; grid_t.add_child(chk_frustum_cull)
 	chk_fog = CheckBox.new(); chk_fog.text = "Атмосферная дымка"; grid_t.add_child(chk_fog)
 	chk_bloom = CheckBox.new(); chk_bloom.text = "Bloom / HDR свечение"; grid_t.add_child(chk_bloom)
 	chk_ssao = CheckBox.new(); chk_ssao.text = "SSAO (затенение)"; grid_t.add_child(chk_ssao)
 	chk_ssil = CheckBox.new(); chk_ssil.text = "SSIL (глоб. свет)"; grid_t.add_child(chk_ssil)
 	chk_ssr = CheckBox.new(); chk_ssr.text = "SSR (отражения)"; grid_t.add_child(chk_ssr)
 	chk_volfog = CheckBox.new(); chk_volfog.text = "Объёмный туман"; grid_t.add_child(chk_volfog)
+	chk_ray_tracing.toggled.connect(func(v: bool): game.settings.ray_tracing_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false); sync_settings_widgets(game))
+	chk_frustum_cull.toggled.connect(func(v: bool): game.settings.frustum_culling_enabled = v; game.settings.save_settings(); sync_settings_widgets(game))
 	chk_fog.toggled.connect(func(v: bool): game.settings.fog_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
 	chk_bloom.toggled.connect(func(v: bool): game.settings.bloom_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
 	chk_ssao.toggled.connect(func(v: bool): game.settings.ssao_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
@@ -987,12 +1010,20 @@ func sync_settings_widgets(game) -> void:
 	opt_shadows.select(clampi(s.shadow_quality, 0, 3))
 	opt_terrain.select(clampi(s.terrain_detail, 0, 2))
 	sl_draw_dist.set_value_no_signal(s.draw_distance); lv_draw_dist.text = "%d км" % int(s.draw_distance / 1000.0)
+	if sl_render_scale != null:
+		sl_render_scale.set_value_no_signal(s.render_scale); lv_render_scale.text = "%d%%" % int(round(s.render_scale * 100.0))
+	if chk_ray_tracing != null:
+		chk_ray_tracing.set_pressed_no_signal(s.ray_tracing_enabled)
+	if chk_frustum_cull != null:
+		chk_frustum_cull.set_pressed_no_signal(s.frustum_culling_enabled)
 	chk_fog.set_pressed_no_signal(s.fog_enabled)
 	chk_bloom.set_pressed_no_signal(s.bloom_enabled)
 	chk_ssao.set_pressed_no_signal(s.ssao_enabled)
 	chk_ssil.set_pressed_no_signal(s.ssil_enabled)
 	chk_ssr.set_pressed_no_signal(s.ssr_enabled)
 	chk_volfog.set_pressed_no_signal(s.volumetric_fog)
+	if lbl_sysreq != null:
+		lbl_sysreq.text = s.get_sysreq_text()
 	opt_msaa.select(clampi(s.msaa_level, 0, 2))
 	for ri in range(SettingsManager.RESOLUTION_OPTIONS.size()):
 		if String(SettingsManager.RESOLUTION_OPTIONS[ri][0]) == s.resolution:
@@ -1002,7 +1033,8 @@ func sync_settings_widgets(game) -> void:
 	var fi := SettingsManager.FPS_OPTIONS.find(s.fps_limit)
 	opt_fps.select(maxi(0, fi))
 	chk_vsync.set_pressed_no_signal(s.vsync_enabled)
-	lbl_gfx_status.text = "Настройки сохраняются в user://settings.cfg. Изменение детализации террейна во время боя применится при следующем вылете."
+	var fs_txt: String = game.frustum_streamer.format_status() if game.frustum_streamer != null else ""
+	lbl_gfx_status.text = fs_txt + "\nНастройки сохраняются в user://settings.cfg."
 
 	var vols := {"master": s.vol_master, "engine": s.vol_engine, "weapons": s.vol_weapons, "env": s.vol_env, "ui": s.vol_ui}
 	for k in vols.keys():

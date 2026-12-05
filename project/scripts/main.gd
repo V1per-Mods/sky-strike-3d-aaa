@@ -22,10 +22,12 @@ const CAM_MODE_NAMES := [
 ]
 
 # Core managers
+const FrustumStreamerScript = preload("res://scripts/frustum_streamer.gd")
 var settings: SettingsManager
 var builder: AircraftBuilder
 var vfx: VfxPool
 var ui_builder: UiBuilder
+var frustum_streamer = FrustumStreamerScript.new()
 
 # Cached resources
 var hdris: Dictionary = {}
@@ -871,6 +873,9 @@ func _process(delta: float) -> void:
 		n.position.x += dt * 11.0
 		if n.position.x > 16500.0:
 			n.position.x = -16500.0
+
+	if frustum_streamer != null:
+		frustum_streamer.update(dt, cam, settings, cloud_nodes, ground_targets, hangar_root, (not running or paused))
 
 	if not running or paused:
 		_stop_loop_audio()
