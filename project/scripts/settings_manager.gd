@@ -1,0 +1,562 @@
+class_name SettingsManager
+extends RefCounted
+
+# ============================================================================
+# Persistent Settings, Full Keyboard Rebinding & Audio Mixer Manager
+# Saves immediately to user://settings.cfg, configures Godot InputMap & AudioServer
+# ============================================================================
+
+const CONFIG_PATH := "user://settings.cfg"
+
+# Ordered list of all rebindable actions: [action, russian_label, category, default_primary, default_secondary]
+const ACTION_DEFS := [
+	# ПОЛЁТ
+	["pitch_up",        "Тангаж вверх (нос ↑)",          "ПОЛЁТ",            KEY_S,      KEY_DOWN],
+	["pitch_down",      "Тангаж вниз (нос ↓)",           "ПОЛЁТ",            KEY_W,      KEY_UP],
+	["roll_left",       "Крен влево",                    "ПОЛЁТ",            KEY_A,      KEY_LEFT],
+	["roll_right",      "Крен вправо",                   "ПОЛЁТ",            KEY_D,      KEY_RIGHT],
+	["yaw_left",        "Рыскание влево",                "ПОЛЁТ",            KEY_Q,      KEY_NONE],
+	["yaw_right",       "Рыскание вправо",               "ПОЛЁТ",            KEY_E,      KEY_NONE],
+	# ТЯГА И МАНЁВРЫ
+	["throttle_up",     "Тяга вверх (РУД +)",            "ТЯГА И МАНЁВРЫ",   KEY_SHIFT,  KEY_EQUAL],
+	["throttle_down",   "Тяга вниз (РУД −)",             "ТЯГА И МАНЁВРЫ",   KEY_CTRL,   KEY_MINUS],
+	["afterburner",     "Форсаж (вкл/выкл)",             "ТЯГА И МАНЁВРЫ",   KEY_R,      KEY_NONE],
+	["airbrake",        "Воздушный тормоз",              "ТЯГА И МАНЁВРЫ",   KEY_B,      KEY_NONE],
+	["cobra",           "Режим сверхманёвренности (Кобра)", "ТЯГА И МАНЁВРЫ", KEY_Z,      KEY_NONE],
+	["gear_toggle",     "Шасси (выпуск / уборка)",       "ТЯГА И МАНЁВРЫ",   KEY_G,      KEY_NONE],
+	["wing_sweep",      "Стреловидность крыла",          "ТЯГА И МАНЁВРЫ",   KEY_N,      KEY_NONE],
+	["autoland",        "Автопосадка ILS",               "ТЯГА И МАНЁВРЫ",   KEY_L,      KEY_NONE],
+	["trim_toggle",     "Авто-триммер асимметрии",       "ТЯГА И МАНЁВРЫ",   KEY_J,      KEY_NONE],
+	# ВООРУЖЕНИЕ
+	["fire_gun",        "Огонь из пушки",                "ВООРУЖЕНИЕ",       KEY_SPACE,  KEY_NONE],
+	["fire_aam",        "Пуск ракеты В-В (ИК / АРГСН)",  "ВООРУЖЕНИЕ",       KEY_F,      KEY_NONE],
+	["fire_agm",        "Сброс / пуск В-З (КАБ / ФАБ)",  "ВООРУЖЕНИЕ",       KEY_H,      KEY_NONE],
+	["lock_target",     "Захват / смена цели",           "ВООРУЖЕНИЕ",       KEY_T,      KEY_NONE],
+	["switch_weapon",   "Переключить оружие (1–5)",      "ВООРУЖЕНИЕ",       KEY_TAB,    KEY_NONE],
+	["countermeasures", "Ловушки (ЛТЦ + ДО)",            "ВООРУЖЕНИЕ",       KEY_X,      KEY_NONE],
+	["salvo_side",      "Борт пуска (авто / Л / П)",     "ВООРУЖЕНИЕ",       KEY_U,      KEY_NONE],
+	# КАМЕРА
+	["camera_switch",   "Смена камеры (5 режимов)",      "КАМЕРА",           KEY_V,      KEY_NONE],
+	["camera_freelook", "Свободный обзор (удерж.)",      "КАМЕРА",           KEY_C,      KEY_NONE],
+	["camera_zoom",     "Зум / фокус на цели",           "КАМЕРА",           KEY_ALT,    KEY_NONE],
+	# СИСТЕМА
+	["switch_role",     "Смена борта / пульт ПВО",       "СИСТЕМА",          KEY_Y,      KEY_NONE],
+	["pause",           "Пауза / главное меню",          "СИСТЕМА",          KEY_ESCAPE, KEY_P],
+	["quick_restart",   "Быстрый рестарт вылета",        "СИСТЕМА",          KEY_F5,     KEY_NONE],
+]
+
+const RESOLUTION_OPTIONS := [
+	["native",    "Родное экрана"],
+	["1280x720",  "1280 × 720 (HD)"],
+	["1600x900",  "1600 × 900 (HD+)"],
+	["1920x1080", "1920 × 1080 (Full HD)"],
+	["2560x1440", "2560 × 1440 (2K QHD)"],
+]
+
+const FPS_OPTIONS := [0, 60, 90, 120, 144, 240]
+
+const BUS_ENGINE := "Engine"
+const BUS_WEAPONS := "Weapons"
+const BUS_ENV := "Environment"
+const BUS_UI := "UI"
+
+# Stored keybindings: action -> [primary_keycode: int, secondary_keycode: int]
+var bindings: Dictionary = {}
+
+# Flight control settings (keyboard-first!)
+var control_mode: String = "kb_assisted" # kb_assisted | kb_full | mouse_kb
+var invert_pitch: bool = false
+var pitch_sens: float = 1.0
+var roll_sens: float = 1.0
+var yaw_sens: float = 1.0
+var input_smoothing: float = 0.42        # 0.05 (instant) .. 0.90 (very smooth)
+var stabilize_assist: float = 0.65       # 0.0 (off) .. 1.0 (strong auto-damp/level)
+var mouse_sens: float = 0.88             # strong, effortless mouse pull with silky smoothing
+var mouse_smoothing: float = 0.42        # 0.10 (crisp) .. 0.90 (ultra-smooth cinematic aim)
+var auto_trim: bool = false              # false by default so asymmetric missile pull is strongly felt!
+var mouse_fire_enabled: bool = true      # LMB/RMB still allowed as optional helpers
+var difficulty: String = "medium"        # easy | medium | hardcore
+
+# Graphics settings (War Thunder Medium+ crisp baseline!)
+var quality_preset: String = "medium"    # low | medium | high | ultra
+var shadow_quality: int = 2              # 0=off, 1=1024, 2=2048, 3=4096
+var terrain_detail: int = 1              # 0=low(96), 1=med(136), 2=high(176)
+var draw_distance: float = 28000.0       # 14000..36000
+var fog_enabled: bool = true
+var bloom_enabled: bool = true
+var ssao_enabled: bool = true
+var ssil_enabled: bool = false
+var ssr_enabled: bool = false
+var volumetric_fog: bool = false
+var msaa_level: int = 1                  # 0=off, 1=2x, 2=4x
+var resolution: String = "native"
+var window_mode: String = "maximized"    # windowed | maximized | borderless | fullscreen
+var vsync_enabled: bool = true
+var fps_limit: int = 0                   # 0 = unlimited
+var weather: String = "clear"            # clear | sunset | storm
+
+# Audio settings (0.0 .. 1.0 linear)
+var vol_master: float = 0.88
+var vol_engine: float = 0.78
+var vol_weapons: float = 0.85
+var vol_env: float = 0.80
+var vol_ui: float = 0.82
+
+# Last selected hangar choices & online lobby defaults
+var last_faction: String = "RU"
+var last_aircraft: String = "su35"
+var last_role: String = "pilot"
+var net_last_ip: String = "127.0.0.1"
+var net_last_port: int = 24565
+
+
+func _init() -> void:
+	_load_default_bindings()
+
+
+func _load_default_bindings() -> void:
+	bindings.clear()
+	for d in ACTION_DEFS:
+		bindings[String(d[0])] = [int(d[3]), int(d[4])]
+
+
+func setup_audio_buses() -> void:
+	for bname in [BUS_ENGINE, BUS_WEAPONS, BUS_ENV, BUS_UI]:
+		if AudioServer.get_bus_index(bname) == -1:
+			var idx := AudioServer.bus_count
+			AudioServer.add_bus(idx)
+			AudioServer.set_bus_name(idx, bname)
+			AudioServer.set_bus_send(idx, "Master")
+
+
+func load_settings(path: String = CONFIG_PATH) -> void:
+	setup_audio_buses()
+	_load_default_bindings()
+	var cfg := ConfigFile.new()
+	var err := cfg.load(path)
+	if err == OK:
+		for d in ACTION_DEFS:
+			var act := String(d[0])
+			var p_key := int(cfg.get_value("keys_primary", act, int(d[3])))
+			var s_key := int(cfg.get_value("keys_secondary", act, int(d[4])))
+			bindings[act] = [p_key, s_key]
+
+		control_mode = String(cfg.get_value("flight", "control_mode", control_mode))
+		if control_mode not in ["kb_assisted", "kb_full", "mouse_kb"]:
+			control_mode = "kb_assisted"
+		invert_pitch = bool(cfg.get_value("flight", "invert_pitch", invert_pitch))
+		pitch_sens = clampf(float(cfg.get_value("flight", "pitch_sens", pitch_sens)), 0.35, 2.2)
+		roll_sens = clampf(float(cfg.get_value("flight", "roll_sens", roll_sens)), 0.35, 2.2)
+		yaw_sens = clampf(float(cfg.get_value("flight", "yaw_sens", yaw_sens)), 0.35, 2.2)
+		input_smoothing = clampf(float(cfg.get_value("flight", "input_smoothing", input_smoothing)), 0.05, 0.90)
+		stabilize_assist = clampf(float(cfg.get_value("flight", "stabilize_assist", stabilize_assist)), 0.0, 1.0)
+		mouse_sens = clampf(float(cfg.get_value("flight", "mouse_sens", mouse_sens)), 0.20, 2.0)
+		mouse_smoothing = clampf(float(cfg.get_value("flight", "mouse_smoothing", mouse_smoothing)), 0.10, 0.92)
+		auto_trim = bool(cfg.get_value("flight", "auto_trim", auto_trim))
+		mouse_fire_enabled = bool(cfg.get_value("flight", "mouse_fire_enabled", mouse_fire_enabled))
+		difficulty = String(cfg.get_value("gameplay", "difficulty", difficulty))
+		if difficulty not in ["easy", "medium", "hardcore"]:
+			difficulty = "medium"
+
+		quality_preset = String(cfg.get_value("graphics", "quality_preset", quality_preset))
+		shadow_quality = clampi(int(cfg.get_value("graphics", "shadow_quality", shadow_quality)), 0, 3)
+		terrain_detail = clampi(int(cfg.get_value("graphics", "terrain_detail", terrain_detail)), 0, 2)
+		draw_distance = clampf(float(cfg.get_value("graphics", "draw_distance", draw_distance)), 14000.0, 38000.0)
+		fog_enabled = bool(cfg.get_value("graphics", "fog_enabled", fog_enabled))
+		bloom_enabled = bool(cfg.get_value("graphics", "bloom_enabled", bloom_enabled))
+		ssao_enabled = bool(cfg.get_value("graphics", "ssao_enabled", ssao_enabled))
+		ssil_enabled = bool(cfg.get_value("graphics", "ssil_enabled", ssil_enabled))
+		ssr_enabled = bool(cfg.get_value("graphics", "ssr_enabled", ssr_enabled))
+		volumetric_fog = bool(cfg.get_value("graphics", "volumetric_fog", volumetric_fog))
+		msaa_level = clampi(int(cfg.get_value("graphics", "msaa_level", msaa_level)), 0, 2)
+		resolution = String(cfg.get_value("graphics", "resolution", resolution))
+		window_mode = String(cfg.get_value("graphics", "window_mode", window_mode))
+		vsync_enabled = bool(cfg.get_value("graphics", "vsync_enabled", vsync_enabled))
+		fps_limit = clampi(int(cfg.get_value("graphics", "fps_limit", fps_limit)), 0, 300)
+		weather = String(cfg.get_value("graphics", "weather", weather))
+		if weather not in ["clear", "sunset", "storm"]:
+			weather = "clear"
+
+		vol_master = clampf(float(cfg.get_value("audio", "master", vol_master)), 0.0, 1.0)
+		vol_engine = clampf(float(cfg.get_value("audio", "engine", vol_engine)), 0.0, 1.0)
+		vol_weapons = clampf(float(cfg.get_value("audio", "weapons", vol_weapons)), 0.0, 1.0)
+		vol_env = clampf(float(cfg.get_value("audio", "env", vol_env)), 0.0, 1.0)
+		vol_ui = clampf(float(cfg.get_value("audio", "ui", vol_ui)), 0.0, 1.0)
+
+		last_faction = String(cfg.get_value("hangar", "faction", last_faction))
+		if last_faction not in ["RU", "US"]:
+			last_faction = "RU"
+		last_aircraft = String(cfg.get_value("hangar", "aircraft", last_aircraft))
+		last_role = String(cfg.get_value("hangar", "role", last_role))
+		if last_role not in ["pilot", "sam"]:
+			last_role = "pilot"
+		net_last_ip = String(cfg.get_value("online", "last_ip", net_last_ip))
+		net_last_port = clampi(int(cfg.get_value("online", "last_port", net_last_port)), 1024, 65535)
+	apply_input_map()
+	apply_audio()
+
+
+func save_settings(path: String = CONFIG_PATH) -> int:
+	var cfg := ConfigFile.new()
+	for d in ACTION_DEFS:
+		var act := String(d[0])
+		var pair: Array = bindings.get(act, [int(d[3]), int(d[4])])
+		cfg.set_value("keys_primary", act, int(pair[0]))
+		cfg.set_value("keys_secondary", act, int(pair[1]))
+
+	cfg.set_value("flight", "control_mode", control_mode)
+	cfg.set_value("flight", "invert_pitch", invert_pitch)
+	cfg.set_value("flight", "pitch_sens", pitch_sens)
+	cfg.set_value("flight", "roll_sens", roll_sens)
+	cfg.set_value("flight", "yaw_sens", yaw_sens)
+	cfg.set_value("flight", "input_smoothing", input_smoothing)
+	cfg.set_value("flight", "stabilize_assist", stabilize_assist)
+	cfg.set_value("flight", "mouse_sens", mouse_sens)
+	cfg.set_value("flight", "mouse_smoothing", mouse_smoothing)
+	cfg.set_value("flight", "auto_trim", auto_trim)
+	cfg.set_value("flight", "mouse_fire_enabled", mouse_fire_enabled)
+	cfg.set_value("gameplay", "difficulty", difficulty)
+
+	cfg.set_value("graphics", "quality_preset", quality_preset)
+	cfg.set_value("graphics", "shadow_quality", shadow_quality)
+	cfg.set_value("graphics", "terrain_detail", terrain_detail)
+	cfg.set_value("graphics", "draw_distance", draw_distance)
+	cfg.set_value("graphics", "fog_enabled", fog_enabled)
+	cfg.set_value("graphics", "bloom_enabled", bloom_enabled)
+	cfg.set_value("graphics", "ssao_enabled", ssao_enabled)
+	cfg.set_value("graphics", "ssil_enabled", ssil_enabled)
+	cfg.set_value("graphics", "ssr_enabled", ssr_enabled)
+	cfg.set_value("graphics", "volumetric_fog", volumetric_fog)
+	cfg.set_value("graphics", "msaa_level", msaa_level)
+	cfg.set_value("graphics", "resolution", resolution)
+	cfg.set_value("graphics", "window_mode", window_mode)
+	cfg.set_value("graphics", "vsync_enabled", vsync_enabled)
+	cfg.set_value("graphics", "fps_limit", fps_limit)
+	cfg.set_value("graphics", "weather", weather)
+
+	cfg.set_value("audio", "master", vol_master)
+	cfg.set_value("audio", "engine", vol_engine)
+	cfg.set_value("audio", "weapons", vol_weapons)
+	cfg.set_value("audio", "env", vol_env)
+	cfg.set_value("audio", "ui", vol_ui)
+
+	cfg.set_value("hangar", "faction", last_faction)
+	cfg.set_value("hangar", "aircraft", last_aircraft)
+	cfg.set_value("hangar", "role", last_role)
+	cfg.set_value("online", "last_ip", net_last_ip)
+	cfg.set_value("online", "last_port", net_last_port)
+	return cfg.save(path)
+
+
+func apply_input_map() -> void:
+	for d in ACTION_DEFS:
+		var act := StringName(String(d[0]))
+		if not InputMap.has_action(act):
+			InputMap.add_action(act)
+		InputMap.action_erase_events(act)
+		var pair: Array = bindings.get(String(d[0]), [int(d[3]), int(d[4])])
+		for k in pair:
+			var kc := int(k)
+			if kc != KEY_NONE:
+				var ev := InputEventKey.new()
+				ev.keycode = kc as Key
+				ev.physical_keycode = kc as Key
+				InputMap.action_add_event(act, ev)
+
+
+func apply_quality_preset(preset: String) -> void:
+	quality_preset = preset
+	match preset:
+		"low":
+			shadow_quality = 0
+			terrain_detail = 0
+			draw_distance = 19000.0
+			fog_enabled = true
+			bloom_enabled = false
+			ssao_enabled = false
+			ssil_enabled = false
+			ssr_enabled = false
+			volumetric_fog = false
+			msaa_level = 0
+		"medium":
+			# War Thunder Medium baseline: crisp shadows, rich terrain, smooth FPS
+			shadow_quality = 2
+			terrain_detail = 1
+			draw_distance = 28000.0
+			fog_enabled = true
+			bloom_enabled = true
+			ssao_enabled = true
+			ssil_enabled = false
+			ssr_enabled = false
+			volumetric_fog = false
+			msaa_level = 1
+		"high":
+			shadow_quality = 2
+			terrain_detail = 2
+			draw_distance = 32000.0
+			fog_enabled = true
+			bloom_enabled = true
+			ssao_enabled = true
+			ssil_enabled = false
+			ssr_enabled = true
+			volumetric_fog = false
+			msaa_level = 2
+		"ultra":
+			shadow_quality = 3
+			terrain_detail = 2
+			draw_distance = 36000.0
+			fog_enabled = true
+			bloom_enabled = true
+			ssao_enabled = true
+			ssil_enabled = true
+			ssr_enabled = true
+			volumetric_fog = true
+			msaa_level = 2
+
+
+func apply_control_preset(preset: String) -> void:
+	_load_default_bindings()
+	match preset:
+		"kb_standard":
+			control_mode = "kb_assisted"
+			stabilize_assist = 0.65
+			input_smoothing = 0.42
+		"kb_arrows":
+			control_mode = "kb_assisted"
+			bindings["pitch_down"] = [KEY_UP, KEY_NONE]
+			bindings["pitch_up"] = [KEY_DOWN, KEY_NONE]
+			bindings["roll_left"] = [KEY_LEFT, KEY_NONE]
+			bindings["roll_right"] = [KEY_RIGHT, KEY_NONE]
+			bindings["throttle_up"] = [KEY_W, KEY_SHIFT]
+			bindings["throttle_down"] = [KEY_S, KEY_CTRL]
+			bindings["yaw_left"] = [KEY_A, KEY_Q]
+			bindings["yaw_right"] = [KEY_D, KEY_E]
+			stabilize_assist = 0.70
+		"kb_full":
+			control_mode = "kb_full"
+			stabilize_assist = 0.15
+			input_smoothing = 0.25
+		"mouse_kb":
+			control_mode = "mouse_kb"
+			stabilize_assist = 0.72
+			input_smoothing = 0.42
+			mouse_sens = 0.88
+			mouse_smoothing = 0.42
+	apply_input_map()
+
+
+func get_diff_params() -> Dictionary:
+	match difficulty:
+		"easy":
+			return {
+				"aa_slew": 0.58, "aa_spread": 1.60, "aa_cd": 1.55,
+				"sam_cd": 1.55, "bot_turn": 0.72, "bot_fire_cd": 1.55,
+				"msl_g": 0.76, "msl_spd_mul": 0.78, "max_inc_msl": 1,
+				"flare_bonus": 1.42, "lock_speed": 1.30,
+				"player_dmg": 0.58, "stall_forgive": 1.45,
+			}
+		"hardcore":
+			return {
+				"aa_slew": 1.35, "aa_spread": 0.68, "aa_cd": 0.78,
+				"sam_cd": 0.78, "bot_turn": 1.24, "bot_fire_cd": 0.75,
+				"msl_g": 1.20, "msl_spd_mul": 1.04, "max_inc_msl": 3,
+				"flare_bonus": 0.76, "lock_speed": 0.84,
+				"player_dmg": 1.38, "stall_forgive": 0.74,
+			}
+		_:
+			return {
+				"aa_slew": 0.92, "aa_spread": 1.08, "aa_cd": 1.12,
+				"sam_cd": 1.15, "bot_turn": 0.96, "bot_fire_cd": 1.15,
+				"msl_g": 0.94, "msl_spd_mul": 0.88, "max_inc_msl": 2,
+				"flare_bonus": 1.10, "lock_speed": 1.06,
+				"player_dmg": 0.92, "stall_forgive": 1.08,
+			}
+
+
+func get_diff_label() -> String:
+	match difficulty:
+		"easy": return "Лёгкая"
+		"hardcore": return "Реалистичная (Хардкор)"
+		_: return "Средняя"
+
+
+func apply_audio() -> void:
+	setup_audio_buses()
+	_set_bus_linear("Master", vol_master)
+	_set_bus_linear(BUS_ENGINE, vol_engine)
+	_set_bus_linear(BUS_WEAPONS, vol_weapons)
+	_set_bus_linear(BUS_ENV, vol_env)
+	_set_bus_linear(BUS_UI, vol_ui)
+
+
+func _set_bus_linear(bname: String, lin: float) -> void:
+	var idx := AudioServer.get_bus_index(bname)
+	if idx == -1:
+		return
+	var v := clampf(lin, 0.0, 1.0)
+	AudioServer.set_bus_mute(idx, v <= 0.004)
+	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(0.001, v)))
+
+
+func apply_display(viewport: Viewport) -> void:
+	Engine.max_fps = fps_limit
+	if viewport != null:
+		match msaa_level:
+			0: viewport.msaa_3d = Viewport.MSAA_DISABLED
+			1: viewport.msaa_3d = Viewport.MSAA_2X
+			_: viewport.msaa_3d = Viewport.MSAA_4X
+		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if msaa_level > 0 else Viewport.SCREEN_SPACE_AA_DISABLED
+
+	# Never resize/switch fullscreen in headless mode or when user passes --windowed CLI tests
+	if DisplayServer.get_name() == "headless":
+		return
+	for arg in OS.get_cmdline_args():
+		if arg == "--windowed" or arg.begins_with("--resolution"):
+			return
+
+	DisplayServer.window_set_vsync_mode(
+		DisplayServer.VSYNC_ENABLED if vsync_enabled else DisplayServer.VSYNC_DISABLED
+	)
+	match window_mode:
+		"fullscreen":
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+		"borderless":
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		"maximized":
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+		_:
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			if resolution != "native" and "x" in resolution:
+				var parts := resolution.split("x")
+				if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+					var sz := Vector2i(int(parts[0]), int(parts[1]))
+					DisplayServer.window_set_size(sz)
+					var scr := DisplayServer.screen_get_size()
+					DisplayServer.window_set_position((scr - sz) / 2)
+
+
+func apply_shadow_size(sun: DirectionalLight3D) -> void:
+	if sun == null:
+		return
+	sun.shadow_enabled = (shadow_quality > 0)
+	match shadow_quality:
+		0:
+			sun.directional_shadow_max_distance = 0.0
+		1:
+			RenderingServer.directional_shadow_atlas_set_size(1024, true)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_max_distance = 1400.0
+			sun.shadow_blur = 1.4
+		2:
+			RenderingServer.directional_shadow_atlas_set_size(2048, true)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			sun.directional_shadow_max_distance = 2400.0
+			sun.shadow_blur = 1.2
+		_:
+			RenderingServer.directional_shadow_atlas_set_size(4096, true)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			sun.directional_shadow_max_distance = 3400.0
+			sun.shadow_blur = 1.0
+
+
+func find_conflicts(target_action: String, keycode: int) -> Array:
+	var out := []
+	if keycode == KEY_NONE:
+		return out
+	for d in ACTION_DEFS:
+		var act := String(d[0])
+		if act == target_action:
+			continue
+		var pair: Array = bindings.get(act, [KEY_NONE, KEY_NONE])
+		if int(pair[0]) == keycode or int(pair[1]) == keycode:
+			out.append(String(d[1]))
+	return out
+
+
+func find_all_conflicting_keys() -> Dictionary:
+	var counts := {}
+	for d in ACTION_DEFS:
+		var pair: Array = bindings.get(String(d[0]), [KEY_NONE, KEY_NONE])
+		for k in pair:
+			var kc := int(k)
+			if kc != KEY_NONE:
+				counts[kc] = int(counts.get(kc, 0)) + 1
+	var dup := {}
+	for kc in counts.keys():
+		if int(counts[kc]) > 1:
+			dup[kc] = int(counts[kc])
+	return dup
+
+
+func rebind_action(action: String, keycode: int, is_secondary: bool = false) -> Array:
+	var pair: Array = bindings.get(action, [KEY_NONE, KEY_NONE]).duplicate()
+	var slot := 1 if is_secondary else 0
+	# If same key was in other slot of this action, clear the other slot
+	if int(pair[1 - slot]) == keycode and keycode != KEY_NONE:
+		pair[1 - slot] = KEY_NONE
+	pair[slot] = keycode
+	bindings[action] = pair
+	apply_input_map()
+	save_settings()
+	return find_conflicts(action, keycode)
+
+
+func reset_bindings_to_defaults() -> void:
+	_load_default_bindings()
+	apply_input_map()
+	save_settings()
+
+
+func get_primary_key_name(action: String) -> String:
+	var pair: Array = bindings.get(action, [KEY_NONE, KEY_NONE])
+	return key_label(int(pair[0]))
+
+
+func get_key_name(action: String, is_secondary: bool = false) -> String:
+	var pair: Array = bindings.get(action, [KEY_NONE, KEY_NONE])
+	return key_label(int(pair[1 if is_secondary else 0]))
+
+
+func is_action_held(action: String) -> bool:
+	var pair: Array = bindings.get(action, [KEY_NONE, KEY_NONE])
+	var k0 := int(pair[0])
+	var k1 := int(pair[1])
+	return (k0 != KEY_NONE and Input.is_physical_key_pressed(k0 as Key)) or (k1 != KEY_NONE and Input.is_physical_key_pressed(k1 as Key))
+
+
+func matches_key_event(event: InputEventKey, action: String) -> bool:
+	var pair: Array = bindings.get(action, [KEY_NONE, KEY_NONE])
+	var ek: int = int(event.physical_keycode) if event.physical_keycode != KEY_NONE else int(event.keycode)
+	var ec: int = int(event.keycode)
+	var k0 := int(pair[0])
+	var k1 := int(pair[1])
+	return (k0 != KEY_NONE and (ek == k0 or ec == k0)) or (k1 != KEY_NONE and (ek == k1 or ec == k1))
+
+
+static func key_label(kc: int) -> String:
+	if kc == KEY_NONE:
+		return "—"
+	match kc:
+		KEY_SHIFT: return "Shift"
+		KEY_CTRL: return "Ctrl"
+		KEY_ALT: return "Alt"
+		KEY_SPACE: return "Space"
+		KEY_ESCAPE: return "Esc"
+		KEY_TAB: return "Tab"
+		KEY_ENTER: return "Enter"
+		KEY_BACKSPACE: return "Bksp"
+		KEY_CAPSLOCK: return "Caps"
+		KEY_UP: return "↑"
+		KEY_DOWN: return "↓"
+		KEY_LEFT: return "←"
+		KEY_RIGHT: return "→"
+		KEY_EQUAL: return "+"
+		KEY_MINUS: return "−"
+		KEY_BRACKETLEFT: return "["
+		KEY_BRACKETRIGHT: return "]"
+		_:
+			var s := OS.get_keycode_string(kc as Key)
+			return s if s != "" else ("K%d" % kc)

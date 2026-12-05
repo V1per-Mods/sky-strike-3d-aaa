@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://l07dwbkwskg"
+path="res://.godot/imported/f14.obj-e29acdf445d2f1468150c19c004a5cf5.mesh"
+
+[deps]
+
+files=["res://.godot/imported/f14.obj-e29acdf445d2f1468150c19c004a5cf5.mesh"]
+
+source_file="res://assets/models/f14.obj"
+dest_files=["res://.godot/imported/f14.obj-e29acdf445d2f1468150c19c004a5cf5.mesh", "res://.godot/imported/f14.obj-e29acdf445d2f1468150c19c004a5cf5.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false

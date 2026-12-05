@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://wdaje3c1664i"
+path="res://.godot/imported/f14_wing_l.obj-587bbe60acc7a417161f25ce23f72939.mesh"
+
+[deps]
+
+files=["res://.godot/imported/f14_wing_l.obj-587bbe60acc7a417161f25ce23f72939.mesh"]
+
+source_file="res://assets/models/f14_wing_l.obj"
+dest_files=["res://.godot/imported/f14_wing_l.obj-587bbe60acc7a417161f25ce23f72939.mesh", "res://.godot/imported/f14_wing_l.obj-587bbe60acc7a417161f25ce23f72939.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false

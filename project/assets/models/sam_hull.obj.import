@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://wbp04n74qrau"
+path="res://.godot/imported/sam_hull.obj-1f7fb10643bed713635d03f885e8a917.mesh"
+
+[deps]
+
+files=["res://.godot/imported/sam_hull.obj-1f7fb10643bed713635d03f885e8a917.mesh"]
+
+source_file="res://assets/models/sam_hull.obj"
+dest_files=["res://.godot/imported/sam_hull.obj-1f7fb10643bed713635d03f885e8a917.mesh", "res://.godot/imported/sam_hull.obj-1f7fb10643bed713635d03f885e8a917.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false

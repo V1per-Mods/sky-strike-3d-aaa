@@ -1,0 +1,28 @@
+# Engine binaries & build outputs (distributed via GitHub Releases installer!)
+/engine/
+/raw_ac/
+/*.exe
+/*.zip
+/*.7z
+/*.msi
+/prepare_models.py
+/Uninstall_SkyStrike3D.bat
+
+# Godot 4 generated cache & local imports
+project/.godot/
+project/.mono/
+project/export_presets.cfg
+project/*.translation
+
+# OS / IDE / temp files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.log
+*.bak
+*.swp
+.vscode/
+.idea/
+__pycache__/
+*.pyc

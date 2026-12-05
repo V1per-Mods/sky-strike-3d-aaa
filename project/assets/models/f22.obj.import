@@ -1,0 +1,22 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://1b67j1dvvciu"
+path="res://.godot/imported/f22.obj-e55e25c1a4f529b28faf2ccb41f820b3.mesh"
+
+[deps]
+
+files=["res://.godot/imported/f22.obj-e55e25c1a4f529b28faf2ccb41f820b3.mesh"]
+
+source_file="res://assets/models/f22.obj"
+dest_files=["res://.godot/imported/f22.obj-e55e25c1a4f529b28faf2ccb41f820b3.mesh", "res://.godot/imported/f22.obj-e55e25c1a4f529b28faf2ccb41f820b3.mesh"]
+
+[params]
+
+generate_tangents=true
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+optimize_mesh=true
+force_disable_mesh_compression=false
