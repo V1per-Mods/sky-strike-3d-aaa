@@ -1152,6 +1152,28 @@ static func _build_river_bridges(world_root: Node3D, tex_cache: Dictionary, pres
 # 4 real 3D vehicle classes (KamAZ-55111 truck, Stryker 8x8 APC, HMMWV, pickup)
 # GPU-instanced in just 4 MultiMesh draw calls — purely ambient, cannot be destroyed!
 # ============================================================================
+static func create_road_vehicle_material(vtype: int) -> ShaderMaterial:
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/road_vehicle_pbr.gdshader")
+	sm.set_shader_parameter("vehicle_type", vtype)
+	var a_alb: Texture2D = load("res://assets/textures/ground/armor_detail_albedo.png") as Texture2D
+	var a_nor: Texture2D = load("res://assets/textures/ground/armor_detail_normal.png") as Texture2D
+	var a_wr: Texture2D = load("res://assets/textures/ground/armor_rough_wear.png") as Texture2D
+	var t_alb: Texture2D = load("res://assets/textures/ground/road_veh_tarp_alb.png") as Texture2D
+	var t_nor: Texture2D = load("res://assets/textures/ground/road_veh_tarp_nor.png") as Texture2D
+	var tr_nor: Texture2D = load("res://assets/textures/ground/tracks_normal.png") as Texture2D
+	if a_alb: sm.set_shader_parameter("armor_alb", a_alb)
+	if a_nor: sm.set_shader_parameter("armor_nor", a_nor)
+	if a_wr: sm.set_shader_parameter("armor_wear", a_wr)
+	if t_alb: sm.set_shader_parameter("tarp_alb", t_alb)
+	elif a_alb: sm.set_shader_parameter("tarp_alb", a_alb)
+	if t_nor: sm.set_shader_parameter("tarp_nor", t_nor)
+	elif a_nor: sm.set_shader_parameter("tarp_nor", a_nor)
+	if tr_nor: sm.set_shader_parameter("tire_nor", tr_nor)
+	elif a_nor: sm.set_shader_parameter("tire_nor", a_nor)
+	return sm
+
+
 static func _build_desert_traffic(world_root: Node3D, preset: String) -> Dictionary:
 	var count := 64 if preset == "ulq" else (112 if preset == "low" else 168)
 	var mesh_paths := [
@@ -1162,10 +1184,10 @@ static func _build_desert_traffic(world_root: Node3D, preset: String) -> Diction
 	]
 	var type_scales := [1.55, 1.48, 1.45, 1.42]
 	var type_palettes := [
-		[Color(0.56, 0.50, 0.37), Color(0.46, 0.44, 0.34), Color(0.68, 0.60, 0.45), Color(0.76, 0.72, 0.62)], # KamAZ trucks
-		[Color(0.64, 0.57, 0.43), Color(0.54, 0.49, 0.37), Color(0.49, 0.47, 0.38)],                          # Stryker 8x8 APCs
-		[Color(0.70, 0.61, 0.45), Color(0.58, 0.52, 0.38), Color(0.44, 0.44, 0.36)],                          # HMMWV patrol
-		[Color(0.84, 0.80, 0.72), Color(0.66, 0.58, 0.46), Color(0.38, 0.36, 0.34), Color(0.58, 0.36, 0.28)], # Desert pickups
+		[Color(0.46, 0.44, 0.31), Color(0.58, 0.50, 0.36), Color(0.36, 0.39, 0.28), Color(0.66, 0.58, 0.42)], # KamAZ trucks (olive/sand/khaki)
+		[Color(0.62, 0.54, 0.40), Color(0.51, 0.46, 0.35), Color(0.44, 0.43, 0.34)],                          # Stryker 8x8 APCs (CARC desert/olive)
+		[Color(0.68, 0.58, 0.42), Color(0.56, 0.49, 0.36), Color(0.41, 0.42, 0.33)],                          # HMMWV patrol
+		[Color(0.78, 0.74, 0.66), Color(0.58, 0.48, 0.36), Color(0.28, 0.29, 0.31), Color(0.56, 0.28, 0.22), Color(0.32, 0.42, 0.48)], # Desert pickups
 	]
 	var loaded_meshes: Array = []
 	for mp in mesh_paths:
@@ -1204,12 +1226,6 @@ static func _build_desert_traffic(world_root: Node3D, preset: String) -> Diction
 
 	var mm_list: Array = []
 	var all_list: Array = []
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.76
-	mat.metallic = 0.22
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
 	var tnames := ["RoadTraffic_KamAZ", "RoadTraffic_Stryker", "RoadTraffic_HMMWV", "RoadTraffic_Pickup"]
 	for vt in range(4):
 		var bk: Array = buckets[vt]
@@ -1224,14 +1240,14 @@ static func _build_desert_traffic(world_root: Node3D, preset: String) -> Diction
 			var fwd2: Vector2 = (tv["d2"] as Vector2) * float(tv["sign"])
 			var py := road_surface_y(p2.x, p2.y)
 			var py_f := road_surface_y(p2.x + fwd2.x * 5.0, p2.y + fwd2.y * 5.0)
-			var pitch_s := clampf(atan2(py_f - py, 5.0), -0.32, 0.32)
+			var pitch_s := clampf(atan2(py_f - py, 5.0), -0.32, 0.32) * (-1.0 if vt == 0 else 1.0)
 			var bs := Basis(Vector3.UP, float(tv["yaw"])) * Basis(Vector3.RIGHT, pitch_s)
 			mm.set_instance_color(k, tv["col"])
 			mm.set_instance_transform(k, Transform3D(bs.scaled(tv["sc"]), Vector3(p2.x, py + 0.04, p2.y)))
 			all_list.append(tv)
 		var mmi := MultiMeshInstance3D.new(); mmi.name = tnames[vt]
 		mmi.multimesh = mm
-		mmi.material_override = mat
+		mmi.material_override = create_road_vehicle_material(vt)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if preset in ["medium", "high", "movie"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.visibility_range_end = 18000.0
 		world_root.add_child(mmi)

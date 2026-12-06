@@ -22,6 +22,53 @@ static func _exp_t(rate: float, dt: float) -> float:
 	return 1.0 - exp(-rate * dt)
 
 
+static func chase_cam_follow_dir(fwd: Vector3, vel_d: Vector3, speed: float, min_spd: float) -> Vector3:
+	# Near stall / top of a vertical zoom-climb the velocity vector swings backward: follow the nose instead.
+	var low_spd_w := clampf(1.0 - (speed - min_spd * 0.55) / maxf(1.0, min_spd * 0.55), 0.0, 1.0)
+	var vel_align_w := clampf(1.0 - (vel_d.dot(fwd) - 0.35) / 0.50, 0.0, 1.0)
+	var fwd_mix := lerpf(0.76, 0.96, maxf(low_spd_w, vel_align_w))
+	var raw := vel_d.lerp(fwd, fwd_mix)
+	return raw.normalized() if raw.length_squared() > 0.002 else fwd
+
+
+static func chase_cam_step(cam_fwd: Vector3, cam_up: Vector3, follow: Vector3, ac_up: Vector3, ac_right: Vector3, dt: float) -> Array:
+	# Gimbal-free parallel-transport chase frame. Returns [new_fwd, new_up] (orthonormal).
+	# World-UP horizon leveling fades to 0 in steep climbs/dives and inverted flight, so the
+	# camera never snaps or flips around the zenith/nadir.
+	var cf := cam_fwd if cam_fwd.length_squared() > 0.01 else follow
+	if cf.dot(follow) < -0.96:
+		cf = (cf + ac_up * 0.25).normalized()
+	cf = cf.slerp(follow, 1.0 - exp(-7.2 * dt)).normalized()
+
+	var prev_u := cam_up - cf * cam_up.dot(cf)
+	if prev_u.length_squared() < 1e-4:
+		prev_u = ac_up - cf * ac_up.dot(cf)
+	if prev_u.length_squared() < 1e-4:
+		prev_u = ac_right.cross(cf)
+	prev_u = prev_u.normalized()
+
+	var steep_fade := 1.0 - smoothstep(0.42, 0.80, absf(cf.y))
+	var upright_fade := smoothstep(0.08, 0.56, ac_up.y)
+	var w_up := 0.48 * steep_fade * upright_fade
+	var ac_up_perp := ac_up - cf * ac_up.dot(cf)
+	var tgt_up := ac_up_perp.normalized() if ac_up_perp.length_squared() > 1e-4 else prev_u
+	var world_up_perp := Vector3.UP - cf * cf.y
+	if world_up_perp.length_squared() > 0.02 and w_up > 0.001:
+		var wu_n := world_up_perp.normalized()
+		if tgt_up.dot(wu_n) > -0.35:
+			var mix_u := tgt_up.lerp(wu_n, w_up)
+			if mix_u.length_squared() > 1e-4:
+				tgt_up = mix_u.normalized()
+	tgt_up = tgt_up - cf * tgt_up.dot(cf)
+	tgt_up = tgt_up.normalized() if tgt_up.length_squared() > 1e-4 else prev_u
+	var u_rate := lerpf(6.5, 4.6, steep_fade)
+	var u_blend := prev_u.lerp(tgt_up, 1.0 - exp(-u_rate * dt))
+	if u_blend.length_squared() < 1e-4:
+		u_blend = prev_u
+	var cu := (u_blend - cf * u_blend.dot(cf)).normalized()
+	return [cf, cu]
+
+
 static func _shape_curve(x: float) -> float:
 	# Smooth quadratic blend: fine precision on quick taps, full throw when held
 	return signf(x) * (0.52 * absf(x) + 0.48 * x * x)
@@ -286,11 +333,19 @@ static func step_player_flight(
 			var pull_gain := lerpf(0.78, 1.55, clampf((ms - 0.35) / 1.15, 0.0, 1.0))
 
 			if cam_3d != null:
-				# True 3D cursor ray in world space — decisive tracking with silky smoothing & ZERO twitchiness!
+				# Gimbal-free 3D cursor ray in world space — rate-limited against single-frame snaps & zero zenith oscillation!
 				var ray_dir := cam_3d.project_ray_normal(mp).normalized()
 				if j.mouse_aim_world.length_squared() < 0.25:
 					j.mouse_aim_world = j.forward()
-				j.mouse_aim_world = j.mouse_aim_world.slerp(ray_dir, _exp_t(m_smooth_rate, dt)).normalized()
+				var aim_dot := clampf(j.mouse_aim_world.dot(ray_dir), -1.0, 1.0)
+				var aim_sep := acos(aim_dot)
+				var step_frac := _exp_t(m_smooth_rate, dt)
+				if aim_sep > 0.001:
+					var max_ray_step := 5.2 * dt # ~298 deg/s snappy sweep, immune to instantaneous ray jumps!
+					step_frac = minf(step_frac, max_ray_step / aim_sep)
+				if aim_dot < -0.96:
+					j.mouse_aim_world = (j.mouse_aim_world + j.up_vec() * 0.18).normalized()
+				j.mouse_aim_world = j.mouse_aim_world.slerp(ray_dir, clampf(step_frac, 0.0, 1.0)).normalized()
 
 				var r_v := j.right_vec()
 				var u_v := j.up_vec()
@@ -299,37 +354,55 @@ static func step_player_flight(
 				var aim_u := j.mouse_aim_world.dot(u_v)
 				var aim_f := j.mouse_aim_world.dot(f_v)
 
-				# True angular deflection in radians (normalized against ~17 deg so mid-outer cursor pulls FULL elevator!)
-				var ang_r := atan2(aim_r, maxf(0.14, aim_f))
-				var ang_u := atan2(aim_u, maxf(0.14, aim_f))
+				# Continuous 4-quadrant angular deflection (zero discontinuous flip when cursor crosses behind/zenith!)
+				var ang_r := atan2(aim_r, maxf(0.18, aim_f))
+				var ang_u := atan2(aim_u, maxf(0.18, aim_f))
 				var total_ang := sqrt(ang_r * ang_r + ang_u * ang_u)
 
-				var dz := 0.010
-				var norm_u := 0.0 if absf(ang_u) < dz else signf(ang_u) * pow(clampf((absf(ang_u) - dz) / 0.28, 0.0, 1.35), 1.06)
-				var norm_r := 0.0 if absf(ang_r) < dz else signf(ang_r) * pow(clampf((absf(ang_r) - dz) / 0.30, 0.0, 1.35), 1.06)
+				var dz := 0.012
+				var norm_u := 0.0 if absf(ang_u) < dz else signf(ang_u) * pow(clampf((absf(ang_u) - dz) / 0.28, 0.0, 1.32), 1.08)
+				var norm_r := 0.0 if absf(ang_r) < dz else signf(ang_r) * pow(clampf((absf(ang_r) - dz) / 0.30, 0.0, 1.32), 1.08)
 
-				# Coordinated Bank-to-Turn: roll aircraft's lift vector (up_vec) smoothly toward the cursor turn plane!
+				# Gimbal-free reference UP: smoothly fades Vector3.UP -> aircraft up_vec near vertical climbs/dives & inverted!
+				var steep_f := 1.0 - smoothstep(0.42, 0.78, absf(f_v.y))
+				var upright_f := smoothstep(0.10, 0.56, u_v.y)
+				var hor_w := steep_f * upright_f
+				var wup_perp := Vector3.UP - f_v * f_v.y
+				var ref_up := u_v
+				if wup_perp.length_squared() > 0.04 and hor_w > 0.005:
+					var wn := wup_perp.normalized()
+					if u_v.dot(wn) > -0.35:
+						var ru := u_v.lerp(wn, hor_w)
+						ru -= f_v * ru.dot(f_v)
+						if ru.length_squared() > 1e-4:
+							ref_up = ru.normalized()
+
+				# Coordinated Bank-to-Turn: roll aircraft lift vector smoothly toward turn plane (never flips 180 at zenith!)
 				var world_err_h := j.mouse_aim_world - f_v * aim_f
-				var bank_blend := clampf((total_ang - 0.065) / 0.22, 0.0, 1.0)
-				var des_up := Vector3.UP
-				if world_err_h.length_squared() > 0.0004 and bank_blend > 0.01:
+				var bank_blend := clampf((total_ang - 0.075) / 0.24, 0.0, 1.0) * lerpf(0.32, 1.0, steep_f)
+				var des_up := ref_up
+				if world_err_h.length_squared() > 0.0009 and bank_blend > 0.01:
 					var turn_up := world_err_h.normalized()
-					# Blend world UP with cursor direction so small offsets stay flat & larger side pulls bank cleanly into the turn!
-					des_up = Vector3.UP.lerp(turn_up, bank_blend * 0.90)
-					if des_up.length_squared() < 0.02:
-						des_up = turn_up
-					des_up = des_up.normalized()
-				# Positive roll tilts up_vec toward +right_vec (right wing down), so error is +des_up.dot(r_v)!
+					# If aiming straight DOWN below nose in a vertical climb, don't whip 180 deg inverted if pilot just wants to push nose down!
+					if turn_up.dot(ref_up) > -0.45 or absf(aim_r) > 0.22:
+						des_up = ref_up.lerp(turn_up, bank_blend * 0.88)
+						des_up -= f_v * des_up.dot(f_v)
+						if des_up.length_squared() < 0.01:
+							des_up = ref_up
+						else:
+							des_up = des_up.normalized()
 				var bank_err := des_up.dot(r_v)
-				# Extra roll anticipation when cursor is far to either side
-				var roll_cmd := (bank_err * 2.15 + norm_r * 0.55) * pull_gain - j.ang_vel.z * 0.16
+				var roll_cmd := (bank_err * lerpf(1.35, 2.10, steep_f) + norm_r * 0.52) * pull_gain - j.ang_vel.z * 0.22
 
-				# Strong pitch pull directly toward cursor (+ gentle lift-turn assist once banked toward cursor!)
-				var pitch_cmd := norm_u * (1.28 * pull_gain) - j.ang_vel.x * 0.15
-				if aim_f < 0.30:
-					pitch_cmd = clampf(pitch_cmd + 0.65 * pull_gain, -1.0, 1.0)
+				# Critically-damped pitch pull toward cursor (preserves pilot DOWN sign — NEVER kicks UP during level-off!)
+				var pitch_damp := lerpf(0.34, 0.22, steep_f) + j.stall_factor * 0.14
+				var pitch_cmd := norm_u * (1.24 * pull_gain) - j.ang_vel.x * pitch_damp
+				if aim_f < 0.20:
+					var back_w := clampf((0.20 - aim_f) / 0.55, 0.0, 1.0)
+					var back_dir := signf(aim_u) if absf(aim_u) > 0.08 else (1.0 if u_v.y >= 0.0 else -1.0)
+					pitch_cmd = clampf(pitch_cmd + back_dir * 0.52 * back_w * pull_gain, -1.0, 1.0)
 				# Coordinated rudder helps nose slice smoothly onto target without wagging
-				var yaw_cmd := clampf(norm_r * (0.58 * pull_gain) - j.ang_vel.y * 0.12, -0.75, 0.75)
+				var yaw_cmd := clampf(norm_r * (0.56 * pull_gain) - j.ang_vel.y * 0.16, -0.75, 0.75)
 
 				raw_pitch = clampf(pitch_cmd, -1.0, 1.0)
 				raw_roll = clampf(roll_cmd, -1.0, 1.0)
@@ -463,15 +536,19 @@ static func step_player_flight(
 	var net_roll_bias := (raw_roll_bias + j.roll_trim) * clampf(spd / corner_s, 0.35, 1.45)
 	var net_yaw_bias := raw_yaw_bias * clampf(spd / corner_s, 0.35, 1.45)
 
-	# FBW stabilization assist (DISABLED in Full-Real AND in Maneuver Mode so pilot holds balance manually!)
+	# FBW stabilization assist (DISABLED in Full-Real & Maneuver Mode; fades smoothly to 0 in steep climbs!)
 	var assist := (settings.stabilize_assist if (settings.control_mode != "kb_full" and not j.maneuver_mode) else 0.0)
 	if assist > 0.02 and not using_mouse_aim:
 		var u_vec := j.up_vec()
 		var r_vec := j.right_vec()
-		if absf(raw_roll) < 0.05 and u_vec.y > 0.76 and absf(r_vec.y) < 0.42:
-			cmd_r += r_vec.y * 0.55 * assist
-		if absf(raw_yaw) < 0.05 and absf(j.forward().y) < 0.78:
-			cmd_y += clampf(-r_vec.y * 0.24 * assist, -0.22, 0.22)
+		var pitch_gate := 1.0 - smoothstep(0.42, 0.68, absf(j.forward().y))
+		if absf(raw_roll) < 0.05 and u_vec.y > 0.76 and absf(r_vec.y) < 0.42 and pitch_gate > 0.01:
+			cmd_r += r_vec.y * 0.55 * assist * pitch_gate
+		if absf(raw_yaw) < 0.05 and pitch_gate > 0.01:
+			cmd_y += clampf(-r_vec.y * 0.24 * assist * pitch_gate, -0.22, 0.22)
+		# Crisp pitch-rate settle when pilot releases stick after sharp climb (zero nose bobbing!)
+		if absf(raw_pitch) < 0.04:
+			cmd_p *= 0.25
 
 	# Angular acceleration & inertia response (sharper pitch bite in Cobra, heavier separated-flow damping!)
 	var resp_p := (14.5 if j.maneuver_mode else (9.6 if using_mouse_aim else lerpf(4.2, 8.5, assist))) / j.inertia_pitch_mul
@@ -509,8 +586,23 @@ static func step_player_flight(
 			var rock_amp := 0.24 / stall_forgive
 			j.ang_vel.z += (sin(bp * 11.5) * 0.7 + cos(bp * 19.2) * 0.3) * rock_amp * j.stall_factor * dt * 8.5
 		if spd_stall > 0.22 and not (j.maneuver_mode and j.cobra_hold_t < 3.2):
+			# Smooth, critically-damped gravity nose drop (no sign-flip down/up rocking across vertical zenith!)
+			var f_st := j.forward()
 			var down_in_up := Vector3.DOWN.dot(j.up_vec())
-			j.ang_vel.x += down_in_up * (0.62 / stall_forgive) * spd_stall * dt * 2.8
+			if f_st.y > 0.72 and absf(down_in_up) < 0.25:
+				# Near straight vertical stall: pick a consistent forward-to-horizon drop direction instead of oscillating +-0!
+				down_in_up = -0.34
+			var tgt_drop := clampf(down_in_up * (0.68 / stall_forgive) * spd_stall, -0.58, 0.58)
+			j.ang_vel.x = lerpf(j.ang_vel.x, tgt_drop, _exp_t(1.65 * spd_stall, dt))
+
+	# Soft service-ceiling nose cushion (prevents brick-wall vel.y=0 AoA spike & up/down bouncing at 18.5 km!)
+	if j.pos.y > AircraftSpecs.CEILING_MAX_M - 750.0 and not j.maneuver_mode:
+		var ceil_t := clampf((j.pos.y - (AircraftSpecs.CEILING_MAX_M - 750.0)) / 750.0, 0.0, 1.0)
+		var f_c := j.forward()
+		if f_c.y > 0.05:
+			var push_dir := -1.0 if j.up_vec().y >= -0.05 else 1.0
+			var level_rate := push_dir * clampf(f_c.y * 0.95, 0.0, 0.65) * ceil_t
+			j.ang_vel.x = lerpf(j.ang_vel.x, level_rate, _exp_t(2.6 * ceil_t, dt))
 
 	# Integrate true 3D Basis rotation (zero gimbal lock!)
 	var d_rot := Basis(Vector3.RIGHT, j.ang_vel.x * dt) * Basis(Vector3.UP, -j.ang_vel.y * dt) * Basis(Vector3.BACK, -j.ang_vel.z * dt)
@@ -703,6 +795,9 @@ static func _check_ground_and_bounds(j: AircraftSpecs.Jet, home: Vector3, rwy_y:
 			res["dmg"] = 9999.0
 			return res
 
+	if j.pos.y > AircraftSpecs.CEILING_MAX_M - 450.0 and j.vel.y > 0.0:
+		var ct_v := clampf((j.pos.y - (AircraftSpecs.CEILING_MAX_M - 450.0)) / 450.0, 0.0, 1.0)
+		j.vel.y *= (1.0 - ct_v * 0.28)
 	if j.pos.y > AircraftSpecs.CEILING_MAX_M:
 		j.pos.y = AircraftSpecs.CEILING_MAX_M
 		j.vel.y = minf(j.vel.y, 0.0)

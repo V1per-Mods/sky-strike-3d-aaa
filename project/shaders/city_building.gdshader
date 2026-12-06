@@ -72,8 +72,14 @@ void fragment() {
 	float win_y0 = mix(0.32, mix(0.26, 0.16, is_glass_tower), clamp(is_apt + is_glass_tower, 0.0, 1.0));
 	float win_y1 = mix(0.76, mix(0.80, 0.88, is_glass_tower), clamp(is_apt + is_glass_tower, 0.0, 1.0));
 
-	float wx_m = step(win_x0, fx) * step(fx, 1.0 - win_x0);
-	float wy_m = step(win_y0, fy) * step(fy, win_y1);
+	// Analytical fwidth anti-aliasing on procedural window grid (eliminates 1080p skyscraper shimmer/jaggies!)
+	float fw_x = max(fwidth(hx / bw), 0.012);
+	float fw_y = max(fwidth(hy / fh), 0.012);
+	float aa_wx = smoothstep(win_x0 - fw_x, win_x0 + fw_x, fx) * smoothstep(1.0 - win_x0 + fw_x, 1.0 - win_x0 - fw_x, fx);
+	float aa_wy = smoothstep(win_y0 - fw_y, win_y0 + fw_y, fy) * smoothstep(win_y1 + fw_y, win_y1 - fw_y, fy);
+	float avg_cov = clamp((1.0 - 2.0 * win_x0) * (win_y1 - win_y0), 0.0, 1.0);
+	float moire_blend = clamp(max(fw_x, fw_y) * 2.4, 0.0, 1.0);
+	float win_raw = mix(aa_wx * aa_wy, avg_cov, moire_blend);
 	// Leave solid corner pillars ONLY at actual 4 corners where BOTH |x| and |z| approach 0.5!
 	float corner_mask = smoothstep(0.42, 0.48, min(abs(v_lpos.x), abs(v_lpos.z)));
 	// Leave solid parapet strip at very top of every building
@@ -81,7 +87,7 @@ void fragment() {
 	// Ground-floor dark shaded arcade / storefront
 	float gnd_floor = smoothstep(-0.36, -0.46, v_lpos.y);
 
-	float win_mask = wx_m * wy_m * (1.0 - corner_mask) * (1.0 - top_parapet) * (1.0 - is_roof);
+	float win_mask = win_raw * (1.0 - corner_mask) * (1.0 - top_parapet) * (1.0 - is_roof);
 	// Slight per-window shade / curtain / sun-blind randomness
 	float w_rnd = hash21(vec2(by_idx + v_seed * 73.0, fl_idx * 1.37 + v_seed * 29.0));
 	// Some houses omit random windows for authentic Middle-East rhythm

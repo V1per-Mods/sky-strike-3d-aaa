@@ -270,6 +270,71 @@ static func _get_avionics_tex(kind: String) -> Texture2D:
 			for hy in range(0, 512, 24):
 				_fill_rect(img, 0, hy, 8, 12, Color(0.88, 0.66, 0.08))
 				_fill_rect(img, 0, hy + 12, 8, 12, Color(0.06, 0.06, 0.06))
+		"avionics_bay":
+			# Detailed forward under-windscreen & aft turtledeck avionics bay deck (cooling fins, rivets, wire looms, placards)
+			img = Image.create(256, 256, false, Image.FORMAT_RGBA8)
+			img.fill(Color(0.09, 0.10, 0.115))
+			# Structural cross-ribs & riveted metallic sub-plates
+			for ry in [24, 88, 152, 216]:
+				_fill_rect(img, 0, ry, 256, 7, Color(0.18, 0.20, 0.22))
+				for rx in range(8, 252, 16):
+					_fill_rect(img, rx, ry + 2, 3, 3, Color(0.42, 0.45, 0.49))
+			# Black LRU avionics boxes with silver heatsink fins
+			for bx in [18, 140]:
+				_fill_rect(img, bx, 38, 98, 42, Color(0.055, 0.06, 0.07))
+				_stroke_rect(img, bx, 38, 98, 42, Color(0.28, 0.31, 0.34), 2)
+				for fx in range(bx + 8, bx + 90, 8):
+					_fill_rect(img, fx, 44, 3, 30, Color(0.46, 0.50, 0.54))
+			# High-contrast military cable looms (yellow-orange, slate-blue, braided grey)
+			_fill_rect(img, 8, 104, 240, 6, Color(0.16, 0.16, 0.17))
+			_fill_rect(img, 8, 112, 240, 4, Color(0.84, 0.44, 0.10))
+			_fill_rect(img, 8, 118, 240, 4, Color(0.22, 0.44, 0.64))
+			for cz in range(20, 240, 28):
+				_fill_rect(img, cz, 102, 4, 22, Color(0.70, 0.72, 0.74))
+			# Defog louver vent slots & white stencil maintenance placards
+			_fill_rect(img, 24, 166, 112, 36, Color(0.04, 0.045, 0.05))
+			for ly in range(170, 200, 6):
+				_fill_rect(img, 28, ly, 104, 3, Color(0.24, 0.27, 0.30))
+			_fill_rect(img, 152, 168, 76, 18, Color(0.82, 0.80, 0.72))
+			_fill_rect(img, 156, 172, 52, 3, Color(0.12, 0.12, 0.12))
+			_fill_rect(img, 156, 178, 64, 3, Color(0.76, 0.16, 0.12))
+			# Subtle yellow-black safety band near aft bulkhead seam
+			for hx in range(0, 256, 20):
+				_fill_rect(img, hx, 232, 10, 12, Color(0.88, 0.66, 0.08))
+				_fill_rect(img, hx + 10, 232, 10, 12, Color(0.06, 0.06, 0.06))
+		"hazard_stripe":
+			img = Image.create(128, 64, false, Image.FORMAT_RGBA8)
+			for y in range(64):
+				for x in range(128):
+					var is_y := (((x + y) / 14) % 2) == 0
+					img.set_pixel(x, y, Color(0.95, 0.74, 0.06) if is_y else Color(0.06, 0.06, 0.065))
+		"hud_reticle_g", "hud_reticle_a":
+			img = Image.create(256, 256, false, Image.FORMAT_RGBA8)
+			var is_amb := (kind == "hud_reticle_a")
+			var bg := Color(0.95, 0.68, 0.14, 0.045) if is_amb else Color(0.10, 0.90, 0.54, 0.055)
+			var fg := Color(1.0, 0.76, 0.20, 0.95) if is_amb else Color(0.22, 1.0, 0.58, 0.95)
+			img.fill(bg)
+			_stroke_rect(img, 3, 3, 250, 250, Color(fg.r, fg.g, fg.b, 0.55), 3)
+			# Center gunsight piper ring + cross ticks + velocity vector
+			_draw_circle(img, 128, 128, 42, fg, false)
+			_draw_circle(img, 128, 128, 41, fg, false)
+			_draw_circle(img, 128, 128, 5, fg, true)
+			_fill_rect(img, 58, 126, 24, 4, fg)
+			_fill_rect(img, 174, 126, 24, 4, fg)
+			_fill_rect(img, 126, 58, 4, 24, fg)
+			# Pitch ladder bars + heading tape at top
+			for py in [72, 98, 158, 184]:
+				_fill_rect(img, 76, py, 24, 3, fg)
+				_fill_rect(img, 156, py, 24, 3, fg)
+			_fill_rect(img, 42, 26, 172, 3, fg)
+			for tx in range(48, 212, 24):
+				_fill_rect(img, tx, 20, 3, 9, fg)
+			# Left SPD & right ALT vertical tapes
+			_fill_rect(img, 24, 52, 3, 152, fg)
+			_fill_rect(img, 229, 52, 3, 152, fg)
+			for ty in range(60, 202, 22):
+				_fill_rect(img, 24, ty, 10, 3, fg)
+				_fill_rect(img, 222, ty, 10, 3, fg)
 		_:
 			img = Image.create(64, 64, false, Image.FORMAT_RGBA8)
 			img.fill(Color(0.1, 0.1, 0.1))
@@ -510,9 +575,11 @@ static func build_cockpit_interior(spec: Dictionary, rig: Dictionary, nose_col: 
 		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cp.add_child(shell)
 
-	# 2. Solid Tub Floor + Angled Main Instrument Backing Board + Sleek Thin Anti-Glare Coaming Lip!
-	_add_box(cp, Vector3(1.56, 0.06, 2.35), Vector3(0.0, -1.04, -0.42), Vector3.ZERO, m_glare)
-	_add_box(cp, Vector3(1.48, 0.60, 0.06), Vector3(0.0, -0.64, -1.26), Vector3(-16.0, 0.0, 0.0), m_panel)
+	# 2. Solid Watertight Tub Floor + Forward Footwell Firewall + Rear Seat Bulkhead + Main Instrument Backing Board!
+	_add_box(cp, Vector3(1.78, 0.08, 2.75), Vector3(0.0, -1.04, -0.40), Vector3.ZERO, m_glare)
+	_add_box(cp, Vector3(1.74, 0.82, 0.08), Vector3(0.0, -0.68, -1.68), Vector3(10.0, 0.0, 0.0), m_glare)
+	_add_box(cp, Vector3(1.74, 0.86, 0.08), Vector3(0.0, -0.64,  0.86), Vector3(-6.0, 0.0, 0.0), m_panel)
+	_add_box(cp, Vector3(1.56, 0.66, 0.06), Vector3(0.0, -0.64, -1.26), Vector3(-16.0, 0.0, 0.0), m_panel)
 	# Lower center pedestal / knee skirt
 	_add_box(cp, Vector3(0.36, 0.28, 0.14), Vector3(0.0, -0.86, -1.16), Vector3(-20.0, 0.0, 0.0), m_bezel)
 	# Sleek thin curved leather/carbon anti-glare shield sitting STRICTLY ABOVE the instruments (never occludes MFDs!)
@@ -819,3 +886,560 @@ static func animate_cockpit(refs: Dictionary, j: AircraftSpecs.Jet, is_locked: b
 	var lc: StandardMaterial3D = refs.get("lamp_cobra", null)
 	if lc != null:
 		lc.emission_energy_multiplier = (5.2 * pulse) if j.cobra_phase != 0 else (2.6 if j.maneuver_mode else 0.10)
+
+
+# ============================================================================
+# FULL 1:1 EXTERNAL COCKPIT EQUIPMENT (VISIBLE FROM OUTSIDE THROUGH CANOPY!)
+# - Does NOT touch canopy glass or hull cutout (strictly fits inside hws_rim & roof_ys)
+# - Authentic per-aircraft interior paint, forward under-windscreen avionics bay,
+#   sculpted glare shield with warning lamps, 1:1 MFD/analog suite, 3D collimator HUD
+#   with glowing optical lens & holographic reticle, backlit side switch consoles with
+#   3D toggle switches / canopy lock levers / latch hooks, real FlightGear stick &
+#   throttle, tandem 2-crew cockpits for F-14D (pilot+RIO) & F-15EX (pilot+WSO),
+#   and rich aft turtledeck bay (chrome canopy actuator, O2 bottles, orange FDR, looms!)
+# ============================================================================
+static var _u_box: BoxMesh = null
+static var _u_cyl: CylinderMesh = null
+static var _u_cyl8: CylinderMesh = null
+static var _u_sph: SphereMesh = null
+static var _u_plane: PlaneMesh = null
+
+
+static func _ensure_unit_meshes() -> void:
+	if _u_box != null:
+		return
+	_u_box = BoxMesh.new(); _u_box.size = Vector3.ONE
+	_u_cyl = CylinderMesh.new(); _u_cyl.top_radius = 0.5; _u_cyl.bottom_radius = 0.5; _u_cyl.height = 1.0; _u_cyl.radial_segments = 14
+	_u_cyl8 = CylinderMesh.new(); _u_cyl8.top_radius = 0.5; _u_cyl8.bottom_radius = 0.5; _u_cyl8.height = 1.0; _u_cyl8.radial_segments = 8
+	_u_sph = SphereMesh.new(); _u_sph.radius = 0.5; _u_sph.height = 1.0; _u_sph.radial_segments = 12; _u_sph.rings = 8
+	_u_plane = PlaneMesh.new(); _u_plane.size = Vector2.ONE
+
+
+static func get_interior_palette_color(ac_id: String, faction: String) -> Color:
+	if ac_id in ["mig21", "mig29smt", "su27sm"]:
+		return Color(0.14, 0.39, 0.42) # Iconic Soviet emerald-turquoise!
+	if ac_id == "su25":
+		return Color(0.11, 0.27, 0.30) # Armored Frogfoot dark turquoise
+	if ac_id in ["f22", "f35"]:
+		return Color(0.085, 0.095, 0.112) # 5th-gen stealth dark carbon-anthracite
+	if faction == "RU":
+		return Color(0.12, 0.16, 0.21) # Modern VKS dark slate-blue (Su-35S / Su-57)
+	return Color(0.21, 0.23, 0.25) # Authentic USAF/USN FS 36231 Dark Gull Gray
+
+
+static func _ext_part(parent: Node3D, mesh: Mesh, sc: Vector3, pos: Vector3, rot_deg: Vector3, mat: Material, lod_dist: float = 155.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.scale = sc
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = lod_dist
+	parent.add_child(mi)
+	return mi
+
+
+static func _ext_mat_tex(key: String, tex_kind: String, rgh: float = 0.62, met: float = 0.22, emit_e: float = 0.0, alpha: bool = false, dbl: bool = false) -> StandardMaterial3D:
+	if _mat_cache.has(key):
+		return _mat_cache[key]
+	var tex := _get_avionics_tex(tex_kind)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = Color.WHITE
+	m.roughness = rgh
+	m.metallic = met
+	if emit_e > 0.01:
+		m.emission_enabled = true
+		m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+		m.emission_texture = tex
+		m.emission = Color.WHITE
+		m.emission_energy_multiplier = emit_e
+	if alpha:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	if dbl:
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_cache[key] = m
+	return m
+
+
+static func _sample_arr(arr: Array, u: float) -> float:
+	if arr.is_empty():
+		return 0.3
+	var n := arr.size() - 1
+	var fu := clampf(u, 0.0, 1.0) * float(n)
+	var i0 := clampi(int(floor(fu)), 0, n)
+	var i1 := mini(n, i0 + 1)
+	return lerpf(float(arr[i0]), float(arr[i1]), fu - float(i0))
+
+
+static func _ext_mfd(parent: Node3D, w: float, h: float, pos: Vector3, rot_deg: Vector3, tex_kind: String, m_bezel: Material, m_btn: Material, emit_e: float = 1.55) -> void:
+	var grp := Node3D.new(); grp.position = pos; grp.rotation_degrees = rot_deg
+	parent.add_child(grp)
+	var pad := minf(w, h) * 0.14
+	var thick := maxf(0.008, minf(w, h) * 0.10)
+	_ext_part(grp, _u_box, Vector3(w + pad, h + pad, thick), Vector3(0.0, 0.0, -thick * 0.5), Vector3.ZERO, m_bezel, 145.0)
+	# Crisp micro OSB buttons along top & bottom of bezel
+	var bw := w * 0.09
+	var bh := maxf(0.004, pad * 0.34)
+	for bi in range(4):
+		var bx := lerpf(-w * 0.36, w * 0.36, float(bi) / 3.0)
+		_ext_part(grp, _u_box, Vector3(bw, bh, thick * 0.35), Vector3(bx, h * 0.5 + pad * 0.28, thick * 0.12), Vector3.ZERO, m_btn, 95.0)
+		_ext_part(grp, _u_box, Vector3(bw, bh, thick * 0.35), Vector3(bx, -h * 0.5 - pad * 0.28, thick * 0.12), Vector3.ZERO, m_btn, 95.0)
+	var is_analog := ("analog" in tex_kind)
+	var smat := _ext_mat_tex("ext_scr_" + tex_kind, tex_kind, 0.62 if is_analog else 0.14, 0.08, emit_e, false, false)
+	_ext_part(grp, _u_plane, Vector3(w, 1.0, h), Vector3(0.0, 0.0, 0.002), Vector3(90.0, 0.0, 0.0), smat, 165.0)
+
+
+static func _build_ext_dash_station(
+		det: Node3D, ac_id: String, is_rear_ws: bool,
+		z_dash: float, hw_d: float, floor_y: float, cy: float, roof_d: float,
+		m_panel: Material, m_glare: Material, m_leather: Material, m_bezel: Material,
+		m_chrome: Material, m_alu: Material, m_btn: Material, m_hazard: Material,
+		m_cable_blk: Material, m_cable_org: Material) -> void:
+	var hr := maxf(0.16, roof_d - floor_y)
+	var pw := clampf(hw_d * 1.56, 0.24, 0.68)
+	var ph := clampf(hr * (0.40 if is_rear_ws else 0.44), 0.085, 0.25)
+	var top_y := minf(floor_y + ph, roof_d - (0.095 if is_rear_ws else 0.135))
+	ph = maxf(0.075, top_y - (floor_y - 0.04))
+	var mid_y := top_y - ph * 0.5
+	var glare_d := clampf(pw * (0.34 if is_rear_ws else 0.44), 0.09, 0.24)
+
+	# 1. Angled main instrument backing board in authentic interior color + lower center pedestal
+	_ext_part(det, _u_box, Vector3(pw, ph, 0.032), Vector3(0.0, mid_y, z_dash), Vector3(-18.0, 0.0, 0.0), m_panel, 180.0)
+	_ext_part(det, _u_box, Vector3(pw * 0.28, ph * 0.55, 0.055), Vector3(0.0, floor_y + ph * 0.16, z_dash + 0.035), Vector3(-20.0, 0.0, 0.0), m_bezel, 140.0)
+
+	# 2. Sculpted multi-layer anti-glare coaming hood (NO blocky brick!)
+	var g_th := clampf(hr * 0.055, 0.014, 0.032)
+	# Curved center cowl dome
+	_ext_part(det, _u_cyl, Vector3(pw * 0.96, glare_d * 1.04, g_th * 2.1), Vector3(0.0, top_y + g_th * 0.22, z_dash - glare_d * 0.34), Vector3(90.0, 0.0, 0.0), m_leather, 190.0)
+	# Forward beveled extension deck sweeping smoothly beneath windscreen
+	_ext_part(det, _u_box, Vector3(pw * 0.78, g_th * 0.85, glare_d * 0.76), Vector3(0.0, top_y - g_th * 0.25, z_dash - glare_d * 0.62), Vector3(11.0, 0.0, 0.0), m_glare, 175.0)
+	# Soft padded rear coaming brow lip + subtle seam stitching line
+	_ext_part(det, _u_cyl8, Vector3(g_th * 0.92, pw * 0.92, g_th * 0.92), Vector3(0.0, top_y + g_th * 0.42, z_dash + glare_d * 0.14), Vector3(0.0, 0.0, 90.0), m_leather, 140.0)
+	# Left & right angled cheek fairings tucking into canopy sills + stainless defog vent slots
+	for sx in [-1.0, 1.0]:
+		_ext_part(det, _u_box, Vector3(pw * 0.22, g_th * 0.90, glare_d * 0.90), Vector3(sx * pw * 0.42, top_y - g_th * 0.12, z_dash - glare_d * 0.26), Vector3(6.0, sx * -16.0, sx * -20.0), m_glare, 150.0)
+		_ext_part(det, _u_box, Vector3(pw * 0.22, 0.005, glare_d * 0.16), Vector3(sx * pw * 0.26, top_y + g_th * 0.86, z_dash - glare_d * 0.48), Vector3(4.0, sx * -12.0, 0.0), m_btn, 105.0)
+		# Crisp metallic grab-handle / canopy sill handhold on coaming cheeks
+		_ext_part(det, _u_cyl8, Vector3(0.007, pw * 0.14, 0.007), Vector3(sx * pw * 0.39, top_y + g_th * 0.95, z_dash + glare_d * 0.04), Vector3(0.0, sx * 22.0, 90.0), m_alu, 105.0)
+
+	# 3. 4 Illuminated caution / status annunciator lamps along upper glare lip
+	var lamp_specs := [
+		[-0.31, Color(1.0, 0.22, 0.12), "ext_l_r", 2.2],
+		[-0.21, Color(1.0, 0.56, 0.10), "ext_l_o", 1.8],
+		[ 0.21, Color(0.98, 0.78, 0.14), "ext_l_a", 1.8],
+		[ 0.31, Color(0.18, 0.98, 0.52), "ext_l_g", 2.0],
+	]
+	for ls in lamp_specs:
+		var lmat := _solid_mat(String(ls[2]), (ls[1] as Color).darkened(0.35), 0.1, 0.2, ls[1], float(ls[3]))
+		_ext_part(det, _u_box, Vector3(pw * 0.072, maxf(0.008, g_th * 0.52), 0.012), Vector3(float(ls[0]) * pw, top_y + g_th * 0.38, z_dash + glare_d * 0.16), Vector3(-16.0, 0.0, 0.0), m_bezel, 110.0)
+		_ext_part(det, _u_box, Vector3(pw * 0.056, maxf(0.005, g_th * 0.32), 0.006), Vector3(float(ls[0]) * pw, top_y + g_th * 0.38, z_dash + glare_d * 0.167), Vector3(-16.0, 0.0, 0.0), lmat, 120.0)
+
+	# 4. Authentic 1:1 Per-Aircraft Instrument Suite (visible from side & rear 3/4 exterior angles!)
+	var pz := z_dash + 0.024
+	var pr := Vector3(-18.0, 0.0, 0.0)
+	var sh := ph * 0.62
+	if is_rear_ws:
+		if ac_id == "f14d":
+			# Iconic F-14D RIO cockpit: giant center round Tactical Information Display (TID) + upper DDD + flanking dials!
+			_ext_mfd(det, pw * 0.28, sh * 0.88, Vector3(0.0, mid_y - sh * 0.04, pz + 0.012), pr, "mfd_radar", m_bezel, m_btn, 1.85)
+			_ext_part(det, _u_cyl, Vector3(pw * 0.26, 0.032, pw * 0.26), Vector3(0.0, mid_y - sh * 0.04, pz + 0.004), Vector3(72.0, 0.0, 0.0), m_bezel, 130.0)
+			_ext_mfd(det, pw * 0.26, sh * 0.72, Vector3(-pw * 0.31, mid_y, pz + 0.008), Vector3(-18.0, 9.0, 0.0), "analog_us", m_bezel, m_btn, 0.72)
+			_ext_mfd(det, pw * 0.26, sh * 0.72, Vector3( pw * 0.31, mid_y, pz + 0.008), Vector3(-18.0, -9.0, 0.0), "mfd_ew", m_bezel, m_btn, 1.55)
+			# Upper rubber viewing hood over RIO TID/DDD screen!
+			_ext_part(det, _u_cyl, Vector3(pw * 0.24, 0.075, sh * 0.32), Vector3(0.0, top_y + g_th * 1.15, z_dash - 0.01), Vector3(88.0, 0.0, 0.0), m_glare, 140.0)
+		else:
+			# F-15EX WSO cockpit: giant panoramic Wide-Area LAD + dual flanking MFDs + UFC!
+			_ext_mfd(det, pw * 0.80, sh * 0.88, Vector3(0.0, mid_y, pz + 0.008), pr, "mfd_pcd", m_bezel, m_btn, 1.75)
+			_ext_part(det, _u_box, Vector3(pw * 0.22, sh * 0.28, 0.036), Vector3(0.0, top_y + g_th * 1.1, z_dash + 0.01), Vector3(-12.0, 0.0, 0.0), m_bezel, 130.0)
+	else:
+		match ac_id:
+			"f35":
+				_ext_mfd(det, pw * 0.82, sh * 0.90, Vector3(0.0, mid_y, pz + 0.008), pr, "mfd_pcd", m_bezel, m_btn, 1.80)
+			"f15ex":
+				_ext_mfd(det, pw * 0.78, sh * 0.86, Vector3(0.0, mid_y, pz + 0.008), pr, "mfd_pcd", m_bezel, m_btn, 1.72)
+				_ext_part(det, _u_box, Vector3(pw * 0.22, sh * 0.28, 0.038), Vector3(0.0, top_y + g_th * 0.72, z_dash + 0.015), Vector3(-10.0, 0.0, 0.0), m_bezel, 130.0)
+			"f22":
+				_ext_mfd(det, pw * 0.28, sh * 0.86, Vector3(0.0, mid_y, pz + 0.010), pr, "mfd_adi", m_bezel, m_btn, 1.72)
+				_ext_mfd(det, pw * 0.23, sh * 0.76, Vector3(-pw * 0.30, mid_y, pz + 0.016), Vector3(-18.0, 12.0, 0.0), "mfd_radar", m_bezel, m_btn, 1.68)
+				_ext_mfd(det, pw * 0.23, sh * 0.76, Vector3( pw * 0.30, mid_y, pz + 0.016), Vector3(-18.0, -12.0, 0.0), "mfd_ew", m_bezel, m_btn, 1.68)
+				_ext_part(det, _u_box, Vector3(pw * 0.24, sh * 0.24, 0.035), Vector3(0.0, top_y + g_th * 0.70, z_dash + 0.01), pr, m_bezel, 130.0)
+			"su57", "su35":
+				_ext_mfd(det, pw * 0.36, sh * 0.88, Vector3(-pw * 0.21, mid_y, pz + 0.010), Vector3(-18.0, 5.0, 0.0), "mfd_adi" if ac_id == "su35" else "mfd_radar", m_bezel, m_btn, 1.75)
+				_ext_mfd(det, pw * 0.36, sh * 0.88, Vector3( pw * 0.21, mid_y, pz + 0.010), Vector3(-18.0, -5.0, 0.0), "mfd_radar" if ac_id == "su35" else "mfd_adi", m_bezel, m_btn, 1.75)
+			"f16c":
+				_ext_mfd(det, pw * 0.24, sh * 0.78, Vector3(-pw * 0.29, mid_y, pz + 0.014), Vector3(-18.0, 9.0, 0.0), "mfd_radar", m_bezel, m_btn, 1.70)
+				_ext_mfd(det, pw * 0.22, sh * 0.72, Vector3(0.0, mid_y - sh * 0.06, pz + 0.010), pr, "mfd_adi", m_bezel, m_btn, 1.62)
+				_ext_mfd(det, pw * 0.24, sh * 0.78, Vector3( pw * 0.29, mid_y, pz + 0.014), Vector3(-18.0, -9.0, 0.0), "mfd_ew", m_bezel, m_btn, 1.70)
+				_ext_part(det, _u_box, Vector3(pw * 0.18, sh * 0.32, 0.042), Vector3(0.0, top_y + g_th * 0.78, z_dash + 0.022), Vector3(-8.0, 0.0, 0.0), m_bezel, 130.0)
+				var ded_m := _solid_mat("ext_f16_ded", Color(0.95, 0.64, 0.12), 0.0, 0.25, Color(1.0, 0.68, 0.14), 2.4)
+				_ext_part(det, _u_box, Vector3(pw * 0.13, sh * 0.14, 0.008), Vector3(pw * 0.20, top_y + g_th * 0.68, z_dash + 0.024), Vector3(-10.0, -14.0, 0.0), ded_m, 120.0)
+			"a10c":
+				_ext_mfd(det, pw * 0.24, sh * 0.80, Vector3(-pw * 0.31, mid_y, pz + 0.014), Vector3(-16.0, 10.0, 0.0), "mfd_radar", m_bezel, m_btn, 1.68)
+				_ext_mfd(det, pw * 0.34, sh * 0.84, Vector3(0.0, mid_y, pz + 0.008), pr, "analog_us", m_bezel, m_btn, 0.75)
+				_ext_mfd(det, pw * 0.24, sh * 0.80, Vector3( pw * 0.31, mid_y, pz + 0.014), Vector3(-16.0, -10.0, 0.0), "mfd_ew", m_bezel, m_btn, 1.68)
+			"f14d":
+				_ext_mfd(det, pw * 0.24, sh * 0.80, Vector3(0.0, mid_y, pz + 0.010), pr, "mfd_adi", m_bezel, m_btn, 1.62)
+				_ext_mfd(det, pw * 0.26, sh * 0.78, Vector3(-pw * 0.30, mid_y, pz + 0.014), Vector3(-16.0, 8.0, 0.0), "analog_us", m_bezel, m_btn, 0.72)
+				_ext_mfd(det, pw * 0.26, sh * 0.78, Vector3( pw * 0.30, mid_y, pz + 0.014), Vector3(-16.0, -8.0, 0.0), "analog_us", m_bezel, m_btn, 0.72)
+			"mig29smt":
+				_ext_mfd(det, pw * 0.24, sh * 0.80, Vector3(-pw * 0.30, mid_y, pz + 0.014), Vector3(-16.0, 10.0, 0.0), "mfd_adi", m_bezel, m_btn, 1.68)
+				_ext_mfd(det, pw * 0.32, sh * 0.82, Vector3(0.0, mid_y, pz + 0.008), pr, "analog_ru", m_panel, m_btn, 0.78)
+				_ext_mfd(det, pw * 0.24, sh * 0.80, Vector3( pw * 0.30, mid_y, pz + 0.014), Vector3(-16.0, -10.0, 0.0), "mfd_radar", m_bezel, m_btn, 1.68)
+			"su27sm", "su25":
+				_ext_mfd(det, pw * 0.46, sh * 0.86, Vector3(-pw * 0.14, mid_y, pz + 0.008), pr, "analog_ru", m_panel, m_btn, 0.78)
+				_ext_mfd(det, pw * 0.25, sh * 0.78, Vector3( pw * 0.28, mid_y, pz + 0.014), Vector3(-16.0, -10.0, 0.0), "mfd_radar" if ac_id == "su27sm" else "mfd_ew", m_bezel, m_btn, 1.62)
+			_: # mig21
+				_ext_mfd(det, pw * 0.48, sh * 0.88, Vector3(-pw * 0.12, mid_y, pz + 0.008), pr, "analog_ru", m_panel, m_btn, 0.82)
+				_ext_mfd(det, pw * 0.22, sh * 0.72, Vector3( pw * 0.26, mid_y + sh * 0.06, pz + 0.018), Vector3(-16.0, -10.0, 0.0), "mfd_radar", m_glare, m_btn, 1.75)
+				# Classic RP-22 Sapfir radar scope tubular rubber sun-hood!
+				_ext_part(det, _u_cyl, Vector3(pw * 0.20, 0.065, sh * 0.24), Vector3(pw * 0.26, top_y - 0.01, pz + 0.045), Vector3(82.0, -10.0, 0.0), m_glare, 130.0)
+
+	# 5. Front station: Authentic 1:1 3D Collimator HUD + Glowing Optical Lens + Holographic Reticle!
+	if not is_rear_ws:
+		var avail_hud_h := maxf(0.03, (roof_d - 0.048) - (top_y + g_th * 0.55))
+		var hz := z_dash - glare_d * 0.30
+		var hy := top_y + g_th * 0.65
+		if ac_id == "f35":
+			# Real F-35 has NO HUD (everything projects into HMDS Gen III helmet visor!) — sleek optical head-tracker unit!
+			_ext_part(det, _u_box, Vector3(pw * 0.24, minf(0.032, avail_hud_h * 0.42), glare_d * 0.44), Vector3(0.0, hy + 0.012, hz), Vector3(6.0, 0.0, 0.0), m_bezel, 155.0)
+			var ir_lens := _solid_mat("ext_f35_ir", Color(0.06, 0.18, 0.24), 0.35, 0.04, Color(0.18, 0.82, 1.0), 1.8)
+			for lx in [-pw * 0.065, pw * 0.065]:
+				_ext_part(det, _u_cyl, Vector3(0.022, 0.010, 0.022), Vector3(lx, hy + 0.026, hz + 0.01), Vector3(72.0, 0.0, 0.0), ir_lens, 130.0)
+			_ext_part(det, _u_box, Vector3(pw * 0.18, 0.008, 0.018), Vector3(0.0, hy + 0.028, hz - 0.03), Vector3.ZERO, m_hazard, 120.0)
+		else:
+			var is_amb := ac_id in ["mig21", "su25"]
+			var is_ru_hud := ac_id in ["su57", "su35", "su27sm", "mig29smt"]
+			var hud_w := clampf(pw * (0.28 if is_amb else 0.38), 0.085, 0.24)
+			var hud_h := clampf(minf(hud_w * 0.78, avail_hud_h * 0.86), 0.045, 0.165)
+			var base_h := clampf(hud_h * 0.24, 0.014, 0.038)
+			# Cast metal projector chassis + silver side heatsink fins + optical bezel ring
+			_ext_part(det, _u_box, Vector3(hud_w * 0.94, base_h, glare_d * 0.56), Vector3(0.0, hy + base_h * 0.45, hz), Vector3.ZERO, m_bezel, 180.0)
+			_ext_part(det, _u_box, Vector3(hud_w * 1.06, base_h * 0.34, glare_d * 0.42), Vector3(0.0, hy + base_h * 0.92, hz + 0.008), Vector3.ZERO, m_alu, 155.0)
+			# Iconic glowing round emerald / amber collimator optic lens (super recognizable from outside!)
+			var l_col := Color(1.0, 0.68, 0.16) if is_amb else Color(0.14, 0.96, 0.58)
+			var m_lens := _solid_mat("ext_hud_lens_" + ("a" if is_amb else "g"), l_col.darkened(0.45), 0.30, 0.03, l_col, 2.2)
+			_ext_part(det, _u_cyl, Vector3(hud_w * 0.58, 0.010, hud_w * 0.58), Vector3(0.0, hy + base_h * 1.05, hz + 0.008), Vector3.ZERO, m_chrome, 145.0)
+			_ext_part(det, _u_cyl, Vector3(hud_w * 0.50, 0.012, hud_w * 0.50), Vector3(0.0, hy + base_h * 1.08, hz + 0.008), Vector3.ZERO, m_lens, 165.0)
+			# Dual angled optical combiner glass plates with crisp holographic reticle texture!
+			var m_ret := _ext_mat_tex("ext_hud_ret_" + ("a" if is_amb else "g"), "hud_reticle_a" if is_amb else "hud_reticle_g", 0.03, 0.10, 1.85, true, true)
+			var g_cy := hy + base_h + hud_h * 0.42
+			_ext_part(det, _u_plane, Vector3(hud_w * 0.88, 1.0, hud_h * 0.84), Vector3(0.0, g_cy, hz + 0.016), Vector3(50.0, 0.0, 0.0), m_ret, 185.0)
+			if not is_amb:
+				_ext_part(det, _u_plane, Vector3(hud_w * 0.82, 1.0, hud_h * 0.72), Vector3(0.0, g_cy - hud_h * 0.10, hz - 0.022), Vector3(48.0, 0.0, 0.0), m_ret, 155.0)
+			# Machined side frame struts & upper camera / WAR halo bar
+			var st_th := maxf(0.0055, hud_w * 0.048)
+			for sx in [-1.0, 1.0]:
+				_ext_part(det, _u_box, Vector3(st_th, hud_h * 0.90, st_th * 1.5), Vector3(sx * hud_w * 0.47, g_cy, hz + 0.006), Vector3(-38.0, 0.0, 0.0), m_bezel, 165.0)
+				_ext_part(det, _u_cyl8, Vector3(st_th * 0.9, hud_h * 0.55, st_th * 0.9), Vector3(sx * hud_w * 0.50, hy + base_h + hud_h * 0.24, hz - 0.024), Vector3(-28.0, 0.0, 0.0), m_alu, 130.0)
+			if is_ru_hud:
+				# ILS-31 / SHKAI upper bar + amber optical filter flip-mount + gun-camera box!
+				_ext_part(det, _u_box, Vector3(hud_w * 0.96, st_th * 1.15, st_th * 1.4), Vector3(0.0, g_cy + hud_h * 0.34, hz - hud_h * 0.24), Vector3.ZERO, m_bezel, 150.0)
+				_ext_part(det, _u_box, Vector3(hud_w * 0.24, st_th * 2.2, 0.032), Vector3(hud_w * 0.28, hy + base_h * 1.25, hz - 0.045), Vector3.ZERO, m_bezel, 125.0)
+			elif ac_id in ["f16c", "f22", "f15ex"]:
+				# Classic wide-angle WAR HUD thin top rim bridge
+				_ext_part(det, _u_box, Vector3(hud_w * 0.94, st_th * 0.95, st_th * 1.3), Vector3(0.0, g_cy + hud_h * 0.32, hz - hud_h * 0.22), Vector3.ZERO, m_alu, 150.0)
+			elif is_amb:
+				# Soft dark rubber forehead crash pad & side sun-filter knob on ASP gun-sight
+				_ext_part(det, _u_cyl8, Vector3(0.022, hud_w * 0.65, 0.022), Vector3(0.0, hy + base_h * 1.05, hz + glare_d * 0.28), Vector3(0.0, 0.0, 90.0), m_leather, 130.0)
+			# Standby magnetic compass (KI-13 / whisky compass) & micro cable harness tucked beside HUD base
+			_ext_part(det, _u_cyl, Vector3(0.024, 0.022, 0.024), Vector3(pw * 0.28, hy + 0.011, hz - 0.012), Vector3.ZERO, m_bezel, 110.0)
+			_ext_part(det, _u_cyl8, Vector3(0.007, glare_d * 0.45, 0.007), Vector3(-hud_w * 0.56, hy + 0.005, hz - 0.02), Vector3(90.0, 14.0, 0.0), m_cable_blk, 100.0)
+			_ext_part(det, _u_cyl8, Vector3(0.005, glare_d * 0.40, 0.005), Vector3( hud_w * 0.54, hy + 0.005, hz - 0.02), Vector3(90.0, -14.0, 0.0), m_cable_org, 100.0)
+
+
+static func build_external_cockpit_interior(
+		tub: Node3D, spec: Dictionary, rig: Dictionary,
+		hws_rim: Array, hws_low: Array, roof_ys: Array, zs: Array) -> void:
+	_ensure_unit_meshes()
+	var ac_id := String(spec.get("id", "su35"))
+	var faction := String(spec.get("faction", "RU"))
+	var is_ru := (faction == "RU")
+	var is_sidestick := ac_id in ["f16c", "f22", "f35"]
+	var is_tandem := ac_id in ["f14d", "f15ex"] # Real 2-seat Tomcat (Pilot+RIO) & Strike Eagle II (Pilot+WSO)!
+
+	var sh: Dictionary = rig.get("shader", {})
+	var cz0: float = float(sh.get("canopy_z0", -6.0))
+	var cz1: float = float(sh.get("canopy_z1", -2.5))
+	var cy: float = float(sh.get("canopy_y", 0.20))
+	var floor_y: float = float(sh.get("canopy_floor_y", cy - 0.11))
+	var roof_y: float = float(sh.get("canopy_roof_y", cy + 0.45))
+	var clen := maxf(0.8, cz1 - cz0)
+	var headroom := maxf(0.18, roof_y - floor_y)
+
+	# Container node for crisp exterior cockpit equipment
+	var det := Node3D.new()
+	det.name = "ExtCockpitDetails"
+	tub.add_child(det)
+
+	# Shared cached PBR materials (0 per-jet shader recompiles!)
+	var p_col := get_interior_palette_color(ac_id, faction)
+	var m_panel := _solid_mat("ext_pan_" + ac_id, p_col, 0.20, 0.64)
+	var m_sill := _solid_mat("ext_sill_" + ac_id, p_col.lightened(0.08), 0.34, 0.48)
+	var m_glare := _solid_mat("ext_glare", Color(0.068, 0.074, 0.084), 0.10, 0.88)
+	var m_leather := _solid_mat("ext_leather", Color(0.095, 0.10, 0.112), 0.06, 0.78)
+	var m_bezel := _solid_mat("ext_bezel", Color(0.048, 0.054, 0.064), 0.36, 0.46)
+	var m_chrome := _solid_mat("ext_chrome", Color(0.82, 0.85, 0.88), 0.95, 0.14)
+	var m_alu := _solid_mat("ext_alu", Color(0.56, 0.60, 0.64), 0.80, 0.30)
+	var m_btn := _solid_mat("ext_btn", Color(0.32, 0.35, 0.39), 0.55, 0.40)
+	var m_red := _solid_mat("ext_red", Color(0.86, 0.14, 0.10), 0.18, 0.34)
+	var m_fdr_org := _solid_mat("ext_fdr_org", Color(0.78, 0.31, 0.06), 0.18, 0.46)
+	var m_o2 := _solid_mat("ext_o2_" + faction, Color(0.14, 0.36, 0.52) if is_ru else Color(0.19, 0.31, 0.17), 0.32, 0.48)
+	var m_cable_blk := _solid_mat("ext_cblk", Color(0.05, 0.05, 0.055), 0.08, 0.72)
+	var m_cable_org := _solid_mat("ext_corg", Color(0.86, 0.46, 0.10), 0.06, 0.60)
+	var m_cable_blu := _solid_mat("ext_cblu", Color(0.20, 0.44, 0.68), 0.06, 0.60)
+	var m_rubber := _solid_mat("ext_rubber", Color(0.042, 0.044, 0.048), 0.04, 0.90)
+	var m_mirror := _solid_mat("ext_mirror", Color(0.76, 0.86, 0.94), 0.98, 0.04)
+	var m_knee := _solid_mat("ext_knee", Color(0.88, 0.84, 0.74), 0.0, 0.88)
+	var m_hazard := _ext_mat_tex("ext_hazard", "hazard_stripe", 0.38, 0.10, 0.0)
+	var m_bay := _ext_mat_tex("ext_bay", "avionics_bay", 0.62, 0.32, 0.0)
+	var m_con := _ext_mat_tex("ext_scon", "side_console", 0.58, 0.14, 0.38)
+
+	var z0_in := float(zs[0])
+	var z1_in := float(zs[zs.size() - 1])
+	var in_len := maxf(0.6, z1_in - z0_in)
+
+	# ------------------------------------------------------------------
+	# 1. FORWARD UNDER-WINDSCREEN AVIONICS BAY (brightly visible from front 3/4!)
+	# ------------------------------------------------------------------
+	var u_fwd := 0.14
+	var z_fwd := lerpf(z0_in, z1_in, u_fwd)
+	var hw_fwd := _sample_arr(hws_rim, u_fwd)
+	var r_fwd := _sample_arr(roof_ys, u_fwd)
+	var bay_y := minf(cy - 0.015, r_fwd - 0.055)
+	var bay_w := clampf(hw_fwd * 1.44, 0.16, 0.54)
+	var bay_l := clampf(in_len * 0.19, 0.22, 0.56)
+	_ext_part(det, _u_plane, Vector3(bay_w, 1.0, bay_l), Vector3(0.0, bay_y, z_fwd), Vector3(7.0, 0.0, 0.0), m_bay, 175.0)
+	# 3 raised black/aluminum LRU electronics modules + heatsinks + wire harnesses under nose glass!
+	var box_h := clampf(minf(0.032, (r_fwd - bay_y) * 0.36), 0.012, 0.034)
+	_ext_part(det, _u_box, Vector3(bay_w * 0.34, box_h, bay_l * 0.42), Vector3(-bay_w * 0.24, bay_y + box_h * 0.45, z_fwd + bay_l * 0.04), Vector3(6.0, 0.0, 0.0), m_bezel, 140.0)
+	_ext_part(det, _u_box, Vector3(bay_w * 0.30, box_h * 0.30, bay_l * 0.36), Vector3(-bay_w * 0.24, bay_y + box_h * 0.92, z_fwd + bay_l * 0.04), Vector3(6.0, 0.0, 0.0), m_alu, 120.0)
+	_ext_part(det, _u_box, Vector3(bay_w * 0.30, box_h * 0.85, bay_l * 0.38), Vector3( bay_w * 0.25, bay_y + box_h * 0.38, z_fwd + bay_l * 0.06), Vector3(6.0, -5.0, 0.0), m_panel, 140.0)
+	_ext_part(det, _u_cyl, Vector3(0.022, bay_l * 0.42, 0.022), Vector3(0.0, bay_y + box_h * 0.45, z_fwd - bay_l * 0.04), Vector3(96.0, 0.0, 0.0), m_alu, 125.0)
+	# Colored avionics wire looms & brass/chrome connectors across forward deck
+	_ext_part(det, _u_cyl8, Vector3(0.008, bay_w * 0.82, 0.008), Vector3(0.0, bay_y + 0.008, z_fwd + bay_l * 0.26), Vector3(0.0, 0.0, 90.0), m_cable_blk, 110.0)
+	_ext_part(det, _u_cyl8, Vector3(0.006, bay_w * 0.76, 0.006), Vector3(0.0, bay_y + 0.007, z_fwd + bay_l * 0.31), Vector3(0.0, 0.0, 90.0), m_cable_org, 110.0)
+	_ext_part(det, _u_cyl8, Vector3(0.006, bay_w * 0.72, 0.006), Vector3(0.0, bay_y + 0.007, z_fwd + bay_l * 0.36), Vector3(0.0, 0.0, 90.0), m_cable_blu, 110.0)
+	# F-35 forward-hinged canopy lift actuator strut right in nose bay!
+	if ac_id == "f35":
+		for sx in [-1.0, 1.0]:
+			_ext_part(det, _u_cyl8, Vector3(0.011, bay_l * 0.62, 0.011), Vector3(sx * bay_w * 0.34, bay_y + 0.018, z_fwd - bay_l * 0.06), Vector3(72.0, sx * 8.0, 0.0), m_chrome, 130.0)
+
+	# ------------------------------------------------------------------
+	# 2. INNER COAMING SILL RAILS, RUBBER PRESSURE SEALS, LOCK HOOKS & SIDE SWITCH CONSOLES
+	# ------------------------------------------------------------------
+	var con_u0 := 0.22
+	var con_u1 := 0.80 if is_tandem else 0.74
+	var con_segs := 4
+	for sx in [-1.0, 1.0]:
+		for si in range(con_segs):
+			var ua := lerpf(con_u0, con_u1, float(si) / float(con_segs))
+			var ub := lerpf(con_u0, con_u1, float(si + 1) / float(con_segs))
+			var um := (ua + ub) * 0.5
+			var za := lerpf(z0_in, z1_in, ua); var zb := lerpf(z0_in, z1_in, ub)
+			var seg_l := maxf(0.10, zb - za)
+			var hwa := _sample_arr(hws_rim, ua); var hwb := _sample_arr(hws_rim, ub)
+			var hwm := (hwa + hwb) * 0.5
+			var hw_lm := _sample_arr(hws_low, um)
+			var yaw_s := rad_to_deg(atan2(sx * (hwb - hwa), seg_l))
+			var sill_x: float = float(sx) * maxf(0.06, hwm * 0.85)
+			var sill_y := cy - 0.022
+			# Painted internal canopy rail + black pneumatic canopy seal tube (strictly inside hull!)
+			_ext_part(det, _u_box, Vector3(0.022, 0.018, seg_l + 0.01), Vector3(sill_x, sill_y, (za + zb) * 0.5), Vector3(0.0, yaw_s, sx * -8.0), m_sill, 165.0)
+			_ext_part(det, _u_cyl8, Vector3(0.010, seg_l + 0.01, 0.010), Vector3(sill_x - sx * 0.008, sill_y + 0.011, (za + zb) * 0.5), Vector3(90.0, yaw_s, 0.0), m_rubber, 130.0)
+			# Machined steel canopy locking latch hook + vertical rib frame at each bay!
+			_ext_part(det, _u_box, Vector3(0.014, 0.014, 0.026), Vector3(sill_x - sx * 0.010, sill_y + 0.014, (za + zb) * 0.5), Vector3(0.0, yaw_s, 0.0), m_chrome, 115.0)
+			_ext_part(det, _u_box, Vector3(0.016, maxf(0.06, (cy - floor_y) * 0.95), 0.014), Vector3(sill_x - sx * 0.006, (cy + floor_y) * 0.5 - 0.02, za), Vector3.ZERO, m_sill, 120.0)
+
+			# Recessed sloped backlit avionics switch console (left & right of pilot!)
+			var con_w := clampf(hw_lm * 0.34, 0.055, 0.145)
+			var con_x: float = float(sx) * maxf(con_w * 0.65, hwm * 0.64)
+			var con_y := lerpf(floor_y, cy, 0.36)
+			_ext_part(det, _u_box, Vector3(con_w, 0.024, seg_l * 0.96), Vector3(con_x, con_y - 0.012, (za + zb) * 0.5), Vector3(0.0, yaw_s, sx * 16.0), m_bezel, 165.0)
+			_ext_part(det, _u_plane, Vector3(con_w * 0.88, 1.0, seg_l * 0.90), Vector3(con_x - sx * 0.003, con_y + 0.002, (za + zb) * 0.5), Vector3(0.0, yaw_s, sx * 16.0), m_con, 155.0)
+			# 3D raised toggle switches, rotary knobs & red guarded switch cap!
+			for ti in range(3):
+				var tz := lerpf(za + seg_l * 0.18, zb - seg_l * 0.18, float(ti) / 2.0)
+				_ext_part(det, _u_cyl8, Vector3(0.009, 0.012, 0.009), Vector3(con_x + sx * con_w * 0.16, con_y + 0.008, tz), Vector3.ZERO, m_alu if (ti % 2 == 0) else m_btn, 90.0)
+				_ext_part(det, _u_box, Vector3(0.012, 0.009, 0.016), Vector3(con_x - sx * con_w * 0.18, con_y + 0.007, tz), Vector3.ZERO, m_red if (si == 1 and ti == 1 and sx > 0.0) else m_bezel, 90.0)
+
+	# Yellow-black canopy lock/jettison lever (left sill) & red emergency gear/hook handle (right sill)
+	var z_lev := lerpf(z0_in, z1_in, 0.38)
+	var hw_lev := _sample_arr(hws_rim, 0.38)
+	_ext_part(det, _u_box, Vector3(0.014, 0.016, 0.075), Vector3(-hw_lev * 0.76, cy - 0.006, z_lev), Vector3(14.0, 0.0, 0.0), m_hazard, 130.0)
+	_ext_part(det, _u_box, Vector3(0.014, 0.020, 0.056), Vector3( hw_lev * 0.76, cy - 0.010, z_lev - 0.06), Vector3(-18.0, 0.0, 0.0), m_red, 130.0)
+
+	# ------------------------------------------------------------------
+	# 3. MAIN INSTRUMENT PANEL, GLARE SHIELD, 3D HUD & OPTIONAL REAR WSO/RIO STATION!
+	# ------------------------------------------------------------------
+	var u_dash := 0.24 if is_tandem else 0.29
+	var z_dash := lerpf(z0_in, z1_in, u_dash)
+	_build_ext_dash_station(
+		det, ac_id, false, z_dash,
+		_sample_arr(hws_rim, u_dash), floor_y, cy, _sample_arr(roof_ys, u_dash),
+		m_panel, m_glare, m_leather, m_bezel, m_chrome, m_alu, m_btn, m_hazard, m_cable_blk, m_cable_org
+	)
+
+	# Live-styled real 3D FlightGear stick (sidestick on F-16/F-22/F-35, center stick otherwise), throttle & rudder pedals!
+	var u_seat := 0.41 if is_tandem else 0.56
+	var z_seat := lerpf(z0_in, z1_in, u_seat)
+	var hw_st := _sample_arr(hws_rim, u_seat - 0.10)
+	var stk_key := "stick_mig21" if ac_id == "mig21" else ("stick_ru57" if ac_id in ["su57", "su35"] else ("stick_ru" if is_ru else ("stick_a10" if ac_id == "a10c" else "stick_f15")))
+	var stk_mesh := _load_res(stk_key)
+	var ctrl_sc := clampf(headroom * 0.52, 0.18, 0.42)
+	var stk_pos := Vector3(hw_st * 0.56, lerpf(floor_y, cy, 0.40), z_seat - clen * 0.09) if is_sidestick else Vector3(0.0, floor_y - 0.02, z_seat - clen * 0.12)
+	if stk_mesh != null:
+		var smi := MeshInstance3D.new(); smi.mesh = stk_mesh
+		var s_f := ctrl_sc * (0.72 if is_sidestick else 0.96)
+		smi.scale = Vector3(s_f, s_f, s_f); smi.position = stk_pos
+		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		smi.visibility_range_end = 135.0
+		det.add_child(smi)
+	else:
+		_ext_part(det, _u_cyl8, Vector3(0.014, ctrl_sc * 0.35, 0.014), stk_pos + Vector3(0.0, ctrl_sc * 0.16, 0.0), Vector3.ZERO, m_bezel, 120.0)
+	_ext_part(det, _u_cyl8, Vector3(0.036, 0.022, 0.036), stk_pos + Vector3(0.0, 0.008, 0.0), Vector3.ZERO, m_rubber, 115.0)
+	if is_sidestick:
+		# Ergonomic padded forearm rest behind sidestick (signature Viper/Raptor/Lightning detail!)
+		_ext_part(det, _u_box, Vector3(0.045, 0.020, 0.14), stk_pos + Vector3(0.01, -0.008, 0.10), Vector3(0.0, 0.0, 8.0), m_leather, 125.0)
+
+	var thr_pos := Vector3(-hw_st * 0.58, lerpf(floor_y, cy, 0.42), z_seat - clen * 0.10)
+	_ext_part(det, _u_box, Vector3(0.056, 0.024, 0.16), thr_pos, Vector3(0.0, 0.0, -14.0), m_bezel, 130.0)
+	var thr_mesh := _load_res("thr_ru57" if is_ru else "thr_a10")
+	if thr_mesh != null:
+		var tmi := MeshInstance3D.new(); tmi.mesh = thr_mesh
+		tmi.scale = Vector3(ctrl_sc * 0.85, ctrl_sc * 0.85, ctrl_sc * 0.85)
+		tmi.position = thr_pos + Vector3(0.0, 0.012, -0.015)
+		tmi.rotation_degrees.x = -12.0
+		tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tmi.visibility_range_end = 135.0
+		det.add_child(tmi)
+	else:
+		_ext_part(det, _u_box, Vector3(0.044, 0.020, 0.038), thr_pos + Vector3(0.0, 0.032, -0.02), Vector3.ZERO, m_bezel, 120.0)
+	if ac_id == "f14d":
+		# Iconic F-14D manual wing-sweep lever beside throttle with yellow cap!
+		_ext_part(det, _u_box, Vector3(0.012, 0.032, 0.048), thr_pos + Vector3(0.036, 0.018, 0.02), Vector3(-16.0, 0.0, 0.0), m_hazard, 125.0)
+
+	# Rudder pedals in footwell + tactical pilot kneeboard map pad!
+	for sx in [-1.0, 1.0]:
+		_ext_part(det, _u_box, Vector3(0.046, 0.068, 0.010), Vector3(sx * hw_st * 0.24, floor_y + 0.015, z_dash + 0.05), Vector3(-18.0, 0.0, 0.0), m_alu, 100.0)
+	_ext_part(det, _u_box, Vector3(0.048, 0.008, 0.066), Vector3(hw_st * 0.22, floor_y + 0.065, z_seat - clen * 0.05), Vector3(8.0, -6.0, 0.0), m_knee, 110.0)
+
+	# ------------------------------------------------------------------
+	# 4. REAL 3D PILOT(S) + EJECTION SEAT(S) WITH HAZARD RAILS & PULL LOOPS!
+	# ------------------------------------------------------------------
+	var seats_u: Array = [0.42, 0.72] if is_tandem else [0.56]
+	for si in range(seats_u.size()):
+		var su: float = float(seats_u[si])
+		var sz := lerpf(z0_in, z1_in, su)
+		var sr_y := _sample_arr(roof_ys, su)
+		var shw := _sample_arr(hws_rim, su)
+		var avail_h := maxf(0.18, (sr_y - 0.085) - (floor_y - 0.05))
+		var sc := clampf(minf(avail_h / 1.18, (shw * 1.48) / 0.52), 0.22, 0.85)
+		var built_p := build_pilot_and_seat(faction, ac_id)
+		var p_root: Node3D = built_p["root"]
+		p_root.name = "RealPilotAndSeat_%d" % si
+		p_root.scale = Vector3(sc, sc, sc)
+		p_root.position = Vector3(0.0, floor_y - 0.05, sz)
+		tub.add_child(p_root)
+		# Crisp twin brushed-steel catapult rails + yellow-black EJECTION DANGER strips behind each seat!
+		var rail_h := clampf(avail_h * 0.76, 0.14, 0.54)
+		for sx in [-1.0, 1.0]:
+			_ext_part(det, _u_box, Vector3(0.016, rail_h, 0.020), Vector3(sx * sc * 0.175, floor_y + rail_h * 0.42, sz + sc * 0.24), Vector3(-15.0, 0.0, 0.0), m_alu, 155.0)
+			_ext_part(det, _u_box, Vector3(0.012, rail_h * 0.36, 0.022), Vector3(sx * sc * 0.205, floor_y + rail_h * 0.68, sz + sc * 0.21), Vector3(-15.0, 0.0, 0.0), m_hazard, 145.0)
+			if is_ru:
+				# Iconic K-36DM twin telescopic headrest stabilization booms!
+				_ext_part(det, _u_cyl8, Vector3(0.008, sc * 0.26, 0.008), Vector3(sx * sc * 0.21, floor_y + rail_h * 0.92, sz + sc * 0.23), Vector3(48.0, 0.0, 0.0), m_chrome, 140.0)
+		if ac_id == "f14d":
+			# Legendary GRU-7A yellow-black twin overhead face-curtain ejection pull loops!
+			for sx in [-1.0, 1.0]:
+				_ext_part(det, _u_box, Vector3(sc * 0.09, sc * 0.05, sc * 0.018), Vector3(sx * sc * 0.065, floor_y + rail_h * 0.96, sz + sc * 0.17), Vector3(-18.0, 0.0, sx * 12.0), m_hazard, 165.0)
+
+	# Tandem rear station divider bulkhead + full RIO / WSO instrument console!
+	if is_tandem:
+		var u_rd := 0.58
+		var z_rd := lerpf(z0_in, z1_in, u_rd)
+		_build_ext_dash_station(
+			det, ac_id, true, z_rd,
+			_sample_arr(hws_rim, u_rd), floor_y + 0.015, cy + 0.01, _sample_arr(roof_ys, u_rd),
+			m_panel, m_glare, m_leather, m_bezel, m_chrome, m_alu, m_btn, m_hazard, m_cable_blk, m_cable_org
+		)
+		var rhw := _sample_arr(hws_rim, u_rd)
+		# Inter-cockpit internal structural bow rail (strictly under glass)
+		_ext_part(det, _u_box, Vector3(rhw * 1.54, 0.022, 0.036), Vector3(0.0, cy - 0.008, z_rd - 0.05), Vector3.ZERO, m_sill, 155.0)
+		# Rear WSO/RIO stick / LANTIRN hand controller
+		_ext_part(det, _u_cyl8, Vector3(0.016, ctrl_sc * 0.30, 0.016), Vector3(0.0, floor_y + ctrl_sc * 0.14, lerpf(z0_in, z1_in, 0.65)), Vector3(-6.0, 0.0, 0.0), m_bezel, 125.0)
+
+	# ------------------------------------------------------------------
+	# 5. TRIPLE INTERNAL REAR-VIEW MIRRORS (strictly inside glass canopy!)
+	# ------------------------------------------------------------------
+	if ac_id in ["su35", "su27sm", "mig29smt", "f15ex", "f14d", "a10c"]:
+		var u_m := 0.36
+		var z_m := lerpf(z0_in, z1_in, u_m)
+		var r_m := _sample_arr(roof_ys, u_m)
+		var hw_m := _sample_arr(hws_rim, u_m)
+		var mw := clampf(hw_m * 0.17, 0.034, 0.068)
+		var mh := mw * 0.46
+		var my_c := r_m - 0.058
+		if my_c > cy + 0.09:
+			for mdef in [[0.0, my_c, Vector3(12.0, 0.0, 0.0)], [-hw_m * 0.34, my_c - 0.045, Vector3(10.0, 22.0, -14.0)], [hw_m * 0.34, my_c - 0.045, Vector3(10.0, -22.0, 14.0)]]:
+				var mp := Vector3(float(mdef[0]), float(mdef[1]), z_m)
+				var mr: Vector3 = mdef[2]
+				_ext_part(det, _u_box, Vector3(mw, mh, 0.010), mp, mr, m_bezel, 130.0)
+				_ext_part(det, _u_box, Vector3(mw * 0.86, mh * 0.78, 0.004), mp + Vector3(0.0, 0.0, 0.006), mr, m_mirror, 130.0)
+
+	# ------------------------------------------------------------------
+	# 6. RICH AFT TURTLEDECK & CANOPY MECHANISM BAY BEHIND SEAT!
+	# ------------------------------------------------------------------
+	var u_aft := 0.84 if is_tandem else 0.78
+	var z_aft := lerpf(z0_in, z1_in, u_aft)
+	var hw_a := _sample_arr(hws_rim, u_aft)
+	var r_a := _sample_arr(roof_ys, u_aft)
+	var bh_w := clampf(hw_a * 1.48, 0.18, 0.56)
+	var bh_h := clampf(minf(headroom * 0.44, (r_a - 0.065) - floor_y), 0.065, 0.24)
+	# Ribbed structural rear pressure bulkhead in authentic interior color
+	_ext_part(det, _u_box, Vector3(bh_w, bh_h, 0.042), Vector3(0.0, floor_y + bh_h * 0.46, z_aft), Vector3(12.0, 0.0, 0.0), m_panel, 185.0)
+	for rib_f in [-0.36, -0.14, 0.14, 0.36]:
+		_ext_part(det, _u_box, Vector3(0.012, bh_h * 0.90, 0.052), Vector3(bh_w * rib_f, floor_y + bh_h * 0.46, z_aft), Vector3(12.0, 0.0, 0.0), m_sill, 145.0)
+
+	# Sloped aft electronics & canopy-actuator turtledeck (z_aft .. z1_in - 0.04)
+	var deck_l := maxf(0.14, (z1_in - 0.04) - z_aft)
+	var deck_z := z_aft + deck_l * 0.50
+	var hw_dk := _sample_arr(hws_rim, clampf(u_aft + 0.09, 0.0, 0.96))
+	var r_dk := _sample_arr(roof_ys, clampf(u_aft + 0.09, 0.0, 0.96))
+	var deck_w := clampf(hw_dk * 1.38, 0.14, 0.48)
+	var deck_y := minf(floor_y + bh_h * 0.62, r_dk - 0.065)
+	_ext_part(det, _u_box, Vector3(deck_w, 0.016, deck_l), Vector3(0.0, deck_y - 0.008, deck_z), Vector3(-6.0, 0.0, 0.0), m_glare, 175.0)
+	_ext_part(det, _u_plane, Vector3(deck_w * 0.92, 1.0, deck_l * 0.90), Vector3(0.0, deck_y + 0.003, deck_z), Vector3(-6.0, 0.0, 0.0), m_bay, 165.0)
+
+	var a_clr := maxf(0.018, (r_dk - 0.042) - deck_y)
+	# Twin aviation oxygen / nitrogen pressure bottles (sky-blue RU / olive-green US!) in steel clamps
+	var bot_r := clampf(minf(deck_w * 0.088, a_clr * 0.38), 0.011, 0.028)
+	var bot_l := clampf(deck_l * 0.50, 0.08, 0.24)
+	for sx in [-1.0, 1.0]:
+		var bx: float = float(sx) * deck_w * 0.27
+		_ext_part(det, _u_cyl, Vector3(bot_r * 2.0, bot_l, bot_r * 2.0), Vector3(bx, deck_y + bot_r, deck_z - deck_l * 0.04), Vector3(84.0, 0.0, 0.0), m_o2, 150.0)
+		for strap_o in [-bot_l * 0.26, bot_l * 0.26]:
+			_ext_part(det, _u_cyl8, Vector3(bot_r * 2.18, 0.012, bot_r * 2.18), Vector3(bx, deck_y + bot_r, deck_z - deck_l * 0.04 + strap_o), Vector3(84.0, 0.0, 0.0), m_alu, 115.0)
+
+	# Bright aviation-orange flight data recorder / ELT beacon capsule (instant real-world fighter accent!)
+	var fdr_s := clampf(minf(deck_w * 0.16, a_clr * 0.50), 0.016, 0.042)
+	_ext_part(det, _u_cyl, Vector3(fdr_s, fdr_s * 1.45, fdr_s), Vector3(deck_w * 0.09, deck_y + fdr_s * 0.52, deck_z + deck_l * 0.16), Vector3(0.0, 12.0, 90.0), m_fdr_org, 155.0)
+	# Ribbed aluminum ECS / avionics computer unit next to FDR
+	_ext_part(det, _u_box, Vector3(deck_w * 0.24, fdr_s * 0.72, bot_l * 0.55), Vector3(-deck_w * 0.09, deck_y + fdr_s * 0.36, deck_z + deck_l * 0.12), Vector3(-5.0, 0.0, 0.0), m_bezel, 145.0)
+	_ext_part(det, _u_box, Vector3(deck_w * 0.20, fdr_s * 0.18, bot_l * 0.48), Vector3(-deck_w * 0.09, deck_y + fdr_s * 0.75, deck_z + deck_l * 0.12), Vector3(-5.0, 0.0, 0.0), m_alu, 125.0)
+
+	# Chrome telescopic hydraulic canopy-lift actuator strut + twin black hinge arms (aft on all except F-35!)
+	if ac_id != "f35":
+		var act_l := clampf(deck_l * 0.78, 0.12, 0.42)
+		var act_r := clampf(minf(0.016, a_clr * 0.28), 0.008, 0.018)
+		_ext_part(det, _u_cyl, Vector3(act_r * 1.45, act_l * 0.54, act_r * 1.45), Vector3(0.0, deck_y + act_r * 1.1, deck_z + act_l * 0.16), Vector3(80.0, 0.0, 0.0), m_bezel, 160.0)
+		_ext_part(det, _u_cyl, Vector3(act_r * 0.92, act_l * 0.56, act_r * 0.92), Vector3(0.0, deck_y + act_r * 1.4, deck_z - act_l * 0.18), Vector3(80.0, 0.0, 0.0), m_chrome, 165.0)
+		for sx in [-1.0, 1.0]:
+			_ext_part(det, _u_box, Vector3(0.012, act_r * 1.1, act_l * 0.48), Vector3(sx * deck_w * 0.39, deck_y + act_r * 0.9, deck_z + act_l * 0.12), Vector3(-12.0, sx * -6.0, 0.0), m_bezel, 140.0)
+	# Aft ECS corrugated ducting hose + cable bundles
+	_ext_part(det, _u_cyl8, Vector3(0.012, deck_w * 0.84, 0.012), Vector3(0.0, deck_y + 0.010, z_aft + 0.045), Vector3(0.0, 0.0, 90.0), m_cable_blk, 120.0)
+	_ext_part(det, _u_cyl8, Vector3(0.006, deck_w * 0.78, 0.006), Vector3(0.0, deck_y + 0.010, z_aft + 0.068), Vector3(0.0, 0.0, 90.0), m_cable_org, 115.0)
+	_ext_part(det, _u_box, Vector3(deck_w * 0.76, 0.008, 0.018), Vector3(0.0, floor_y + bh_h * 0.88, z_aft - 0.018), Vector3(12.0, 0.0, 0.0), m_hazard, 140.0)
+

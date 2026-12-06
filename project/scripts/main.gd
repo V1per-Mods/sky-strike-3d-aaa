@@ -3004,8 +3004,8 @@ func _step_living_desert(dt: float) -> void:
 			var p2: Vector2 = (tv["a"] as Vector2).lerp(tv["b"], t) + (tv["perp"] as Vector2)
 			var py := WorldBuilder.road_surface_y(p2.x, p2.y)
 			var py_f := WorldBuilder.road_surface_y(p2.x + d2.x * sgn * 5.0, p2.y + d2.y * sgn * 5.0)
-			var pitch_s := clampf(atan2(py_f - py, 5.0), -0.32, 0.32)
 			var vt := int(tv["vtype"])
+			var pitch_s := clampf(atan2(py_f - py, 5.0), -0.32, 0.32) * (-1.0 if vt == 0 else 1.0)
 			if vt >= 0 and vt < traffic_mms.size():
 				var bs := Basis(Vector3.UP, float(tv["yaw"])) * Basis(Vector3.RIGHT, pitch_s)
 				(traffic_mms[vt] as MultiMesh).set_instance_transform(int(tv["slot"]), Transform3D(bs.scaled(tv["sc"]), Vector3(p2.x, py + 0.04, p2.y)))
@@ -3355,8 +3355,8 @@ func _update_pilot_camera_and_audio(p: AircraftSpecs.Jet, dt: float) -> void:
 	cobra_cam_blend = lerpf(cobra_cam_blend, 1.0 if cobra_cam_locked else 0.0, 1.0 - exp((-10.0 if cobra_cam_locked else -3.8) * dt))
 
 	if cam_mode == 0:
-		# CHASE CAM: completely locked heading & level world-UP during Cobra so camera NEVER rotates, flips, or glitches!
-		var norm_follow := vel_d.lerp(fwd, 0.72).normalized()
+		# CHASE CAM: continuous gimbal-free parallel transport (ZERO flip/snap at +-90 deg zenith, ZERO post-climb bob!)
+		var norm_follow := FlightPhysics.chase_cam_follow_dir(fwd, vel_d, p.speed, float(p.spec.get("min_spd", 160.0)))
 		var tgt_dist := 42.0 if cobra_cam_locked else (30.5 if p.airbrake else lerpf(33.0, 38.0, spd_r * (1.0 if p.afterburner else 0.45)))
 		var tgt_h := 9.2 if cobra_cam_locked else (7.0 if p.airbrake else lerpf(7.5, 8.2, spd_r * 0.45))
 		cam_dist_smooth = lerpf(cam_dist_smooth, tgt_dist, 1.0 - exp(-5.0 * dt))
@@ -3366,14 +3366,16 @@ func _update_pilot_camera_and_audio(p: AircraftSpecs.Jet, dt: float) -> void:
 			cam_fwd_smooth = cobra_cam_fwd
 			cam_up_smooth = Vector3.UP
 		else:
-			cam_fwd_smooth = cam_fwd_smooth.slerp(norm_follow, 1.0 - exp(-7.0 * dt)).normalized()
-			var tgt_up := up.lerp(Vector3.UP, 0.52).normalized()
-			if tgt_up.length_squared() < 0.01: tgt_up = Vector3.UP
-			cam_up_smooth = cam_up_smooth.lerp(tgt_up, 1.0 - exp(-4.8 * dt)).normalized()
+			var cs: Array = FlightPhysics.chase_cam_step(cam_fwd_smooth, cam_up_smooth, norm_follow, up, p.right_vec(), dt)
+			cam_fwd_smooth = cs[0]
+			cam_up_smooth = cs[1]
 
 		var eff_fwd := cam_fwd_smooth.slerp(cobra_cam_fwd, cobra_cam_blend).normalized()
-		var eff_up := cam_up_smooth.lerp(Vector3.UP, cobra_cam_blend).normalized()
-		if eff_up.length_squared() < 0.01: eff_up = Vector3.UP
+		var eff_up_raw := cam_up_smooth.lerp(Vector3.UP, cobra_cam_blend)
+		eff_up_raw -= eff_fwd * eff_up_raw.dot(eff_fwd)
+		var eff_up := eff_up_raw.normalized() if eff_up_raw.length_squared() > 1e-4 else (up - eff_fwd * up.dot(eff_fwd)).normalized()
+		if eff_up.length_squared() < 1e-4:
+			eff_up = p.right_vec().cross(eff_fwd).normalized()
 
 		if free_look and not cobra_cam_locked:
 			_apply_orbit_cam(p, 35.0, dt)
@@ -3382,11 +3384,17 @@ func _update_pilot_camera_and_audio(p: AircraftSpecs.Jet, dt: float) -> void:
 			cpos.y = maxf(cpos.y, WorldBuilder.terrain_height(cpos.x, cpos.z) + 3.5)
 			cam.position = cpos + sh
 			var look_pt := p.pos + eff_fwd * lerpf(115.0, 28.0, cobra_cam_blend)
-			var lu := eff_up
 			var ld := (look_pt - cam.position).normalized()
-			if absf(ld.dot(lu)) > 0.96:
-				lu = Vector3.UP if absf(ld.y) < 0.90 else p.right_vec()
-			cam.look_at(look_pt, lu)
+			# Construct strictly orthonormal basis directly from parallel-transported eff_up (zero look_at flip!)
+			var lu := eff_up - ld * eff_up.dot(ld)
+			if lu.length_squared() < 1e-4:
+				lu = up - ld * up.dot(ld)
+			if lu.length_squared() < 1e-4:
+				lu = p.right_vec().cross(ld)
+			lu = lu.normalized()
+			var lr := ld.cross(lu).normalized()
+			lu = lr.cross(ld).normalized()
+			cam.basis = Basis(lr, lu, -ld).orthonormalized()
 	elif cam_mode == 1:
 		# Lazy-build real 1:1 3D cockpit if player switched into an allied bot jet!
 		if p.cockpit_refs.is_empty() and p.root != null and is_instance_valid(p.root):

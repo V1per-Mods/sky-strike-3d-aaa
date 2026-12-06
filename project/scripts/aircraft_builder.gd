@@ -305,10 +305,35 @@ func _get_mesh_geom(spec: Dictionary) -> Dictionary:
 
 	append_mesh_tris.call(m, Vector3.ZERO, 1.5)
 	if String(spec.get("swing_wings", "")) == "f14":
-		var wp_a: Array = rig.get("wing_pivot", [2.6, 0.25, 0.9])
-		var wp_x := absf(float(wp_a[0])); var wp_y := float(wp_a[1]); var wp_z := float(wp_a[2])
-		append_mesh_tris.call(_get_mesh("res://assets/models/f14_wing_l.obj"), Vector3(-wp_x, wp_y, wp_z), 1.5)
-		append_mesh_tris.call(_get_mesh("res://assets/models/f14_wing_r.obj"), Vector3( wp_x, wp_y, wp_z), 1.5)
+		# Match exact runtime pivot & scale used in build_jet_assembly (include 4 deg & 52 deg sweep envelopes!)
+		var fwl: Mesh = _get_mesh("res://assets/models/f14_wing_l.obj")
+		var fwr: Mesh = _get_mesh("res://assets/models/f14_wing_r.obj")
+		for sw_deg in [4.0, 52.0]:
+			var sw_r := deg_to_rad(float(sw_deg))
+			var xfl := Transform3D(Basis(Vector3.UP, sw_r).scaled(Vector3(1.62, 1.5, 1.5)), Vector3(-3.75, -0.46, 2.55))
+			var xfr := Transform3D(Basis(Vector3.UP, -sw_r).scaled(Vector3(1.62, 1.5, 1.5)), Vector3( 3.75, -0.46, 2.55))
+			for pair in [[fwl, xfl], [fwr, xfr]]:
+				var wm: Mesh = pair[0]; var wxf: Transform3D = pair[1]
+				if wm == null: continue
+				for si in range(wm.get_surface_count()):
+					var warr := wm.surface_get_arrays(si)
+					if warr.is_empty(): continue
+					var wva: PackedVector3Array = warr[Mesh.ARRAY_VERTEX]
+					var wia: PackedInt32Array = warr[Mesh.ARRAY_INDEX]
+					var wnt := (wia.size() / 3) if not wia.is_empty() else (wva.size() / 3)
+					for wti in range(wnt):
+						var wv0: Vector3 = wxf * (wva[wia[wti * 3]] if not wia.is_empty() else wva[wti * 3])
+						var wv1: Vector3 = wxf * (wva[wia[wti * 3 + 1]] if not wia.is_empty() else wva[wti * 3 + 1])
+						var wv2: Vector3 = wxf * (wva[wia[wti * 3 + 2]] if not wia.is_empty() else wva[wti * 3 + 2])
+						var wbi := tris.size()
+						tris.append(wv0); tris.append(wv1); tris.append(wv2)
+						if sw_deg < 10.0:
+							all_verts.append(wv0)
+						var wbx0 := int(floor(minf(wv0.x, minf(wv1.x, wv2.x))))
+						var wbx1 := int(floor(maxf(wv0.x, maxf(wv1.x, wv2.x))))
+						for wbx in range(wbx0, wbx1 + 1):
+							if not x_bins.has(wbx): x_bins[wbx] = [wbi]
+							else: (x_bins[wbx] as Array).append(wbi)
 
 	# Build deterministic ~520-vertex skin point cloud covering full silhouette for O(1) damage snapping!
 	var surf_pts := PackedVector3Array()
@@ -498,21 +523,84 @@ func query_skin_bottom(spec: Dictionary, x_min: float, x_max: float, z_min: floa
 	return {"found": hits > 0, "min_y": low_y, "z_min": hit_z_min, "z_max": hit_z_max}
 
 
+func query_skin_band(spec: Dictionary, x_min: float, x_max: float, z_min: float, z_max: float, y_ceil: float = 4.0) -> Dictionary:
+	# Exact column-wise wing/hull thickness query across an XZ footprint:
+	# - min_y: lowest underside surface point (weapon clearance ceiling!)
+	# - min_top_y: lowest local upper-skin point across all hit columns (pylon anti-poke ceiling!)
+	# - max_y: highest upper-skin point across the box
+	var g := _get_mesh_geom(spec)
+	var tris: PackedVector3Array = g["tris"]
+	var x_bins: Dictionary = g["x_bins"]
+	var seen := {}
+	var cand: Array[int] = []
+	for bx in range(int(floor(x_min - 0.12)), int(floor(x_max + 0.12)) + 1):
+		if not x_bins.has(bx):
+			continue
+		var pb: Array = x_bins[bx]
+		for k in range(pb.size()):
+			var ti: int = int(pb[k])
+			if seen.has(ti):
+				continue
+			seen[ti] = true
+			var v0 := tris[ti]; var v1 := tris[ti + 1]; var v2 := tris[ti + 2]
+			if maxf(v0.x, maxf(v1.x, v2.x)) < x_min or minf(v0.x, minf(v1.x, v2.x)) > x_max:
+				continue
+			if maxf(v0.z, maxf(v1.z, v2.z)) < z_min or minf(v0.z, minf(v1.z, v2.z)) > z_max:
+				continue
+			if minf(v0.y, minf(v1.y, v2.y)) > y_ceil:
+				continue
+			cand.append(ti)
+	var lo := 1e9; var hi := -1e9; var min_top := 1e9
+	var hit_z0 := 1e9; var hit_z1 := -1e9
+	var hits := 0
+	for ti in cand:
+		var tv0 := tris[ti]; var tv1 := tris[ti + 1]; var tv2 := tris[ti + 2]
+		for vv in [tv0, tv1, tv2]:
+			var vp: Vector3 = vv
+			if vp.x >= x_min and vp.x <= x_max and vp.z >= z_min and vp.z <= z_max and vp.y < y_ceil:
+				if vp.y < lo: lo = vp.y
+				if vp.y > hi: hi = vp.y
+				if vp.z < hit_z0: hit_z0 = vp.z
+				if vp.z > hit_z1: hit_z1 = vp.z
+				hits += 1
+	var nx := 5; var nz := 7
+	for ix in range(nx):
+		var px := lerpf(x_min, x_max, float(ix) / float(nx - 1))
+		for iz in range(nz):
+			var pz := lerpf(z_min, z_max, float(iz) / float(nz - 1))
+			var col_lo := 1e9; var col_hi := -1e9
+			for ti in cand:
+				var yy := _tri_y_at_xz(tris[ti], tris[ti + 1], tris[ti + 2], px, pz)
+				if yy < y_ceil:
+					if yy < col_lo: col_lo = yy
+					if yy > col_hi: col_hi = yy
+			if col_lo < 1e8:
+				hits += 1
+				if col_lo < lo: lo = col_lo
+				if col_hi > hi: hi = col_hi
+				if col_hi < min_top: min_top = col_hi
+				if pz < hit_z0: hit_z0 = pz
+				if pz > hit_z1: hit_z1 = pz
+	return {"found": hits > 0, "min_y": lo, "max_y": hi, "min_top_y": min_top, "z_min": hit_z0, "z_max": hit_z1}
+
+
 func get_wingtip_edge(spec: Dictionary, side_sign: float, default_pt: Vector3) -> Vector3:
+	# Mirror-symmetric wingtip query so left & right tip missiles always align to identical Z & Y!
 	var g := _get_mesh_geom(spec)
 	var verts: PackedVector3Array = g["all_verts"]
 	var exh_z := float(g["exhaust_z"])
 	var max_ax := 0.0
 	for i in range(verts.size()):
 		var v := verts[i]
-		if v.x * side_sign > max_ax and v.z < exh_z - 1.5 and v.y < 2.2:
-			max_ax = v.x * side_sign
+		var ax := absf(v.x)
+		if ax > max_ax and v.z < exh_z - 1.5 and v.y < 2.2:
+			max_ax = ax
 	if max_ax < 3.0:
 		return default_pt
 	var sy := 0.0; var sz := 0.0; var cnt := 0
 	for i in range(verts.size()):
 		var v := verts[i]
-		if v.x * side_sign >= max_ax - 0.55 and v.z < exh_z - 1.5 and v.y < 2.2:
+		if absf(v.x) >= max_ax - 0.50 and v.z < exh_z - 1.5 and v.y < 2.2:
 			sy += v.y; sz += v.z; cnt += 1
 	if cnt == 0:
 		return default_pt
@@ -1076,6 +1164,11 @@ func get_livery_mat(spec: Dictionary, is_wing: bool = false, wing_side: float = 
 	sm.set_shader_parameter("canopy_z1", float(sh.get("canopy_z1", -2.0)))
 	sm.set_shader_parameter("canopy_x", float(sh.get("canopy_x", 1.0)))
 	sm.set_shader_parameter("canopy_y", float(sh.get("canopy_y", 0.32)))
+	sm.set_shader_parameter("canopy_floor_y", float(sh.get("canopy_floor_y", float(sh.get("canopy_y", 0.32)) - 0.12)))
+	sm.set_shader_parameter("canopy_z_front_y_drop", float(sh.get("canopy_z_front_y_drop", 0.0)))
+	sm.set_shader_parameter("has_bow_arch", 0.0 if id in ["f16c", "f22"] else 1.0)
+	var int_c := CockpitBuilderScript.get_interior_palette_color(id, String(spec.get("faction", "RU")))
+	sm.set_shader_parameter("interior_col", int_c)
 	sm.set_shader_parameter("exhaust_z", float(sh.get("exhaust_z", 7.4)))
 	sm.set_shader_parameter("exhaust_y_max", float(sh.get("exhaust_y_max", 0.25)))
 	sm.set_shader_parameter("exhaust_x_max", float(sh.get("exhaust_x_max", 3.05)))
@@ -1100,6 +1193,8 @@ func get_canopy_glass_mat(spec: Dictionary) -> ShaderMaterial:
 	gm.set_shader_parameter("canopy_z1", float(sh.get("canopy_z1", -2.0)))
 	gm.set_shader_parameter("canopy_x", float(sh.get("canopy_x", 1.0)))
 	gm.set_shader_parameter("canopy_y", float(sh.get("canopy_y", 0.32)))
+	gm.set_shader_parameter("canopy_z_front_y_drop", float(sh.get("canopy_z_front_y_drop", 0.0)))
+	gm.set_shader_parameter("has_bow_arch", 0.0 if id in ["f16c", "f22"] else 1.0)
 	canopy_mat_cache[id] = gm
 	return gm
 
@@ -1356,93 +1451,375 @@ static func build_parachute_canopy() -> Node3D:
 	return root
 
 
+func _sample_fuselage_hull_hw(spec: Dictionary, z_model: float, y_lo_model: float, y_hi_model: float, fallback_hw: float) -> float:
+	if spec.is_empty():
+		return fallback_hw
+	var g := _get_mesh_geom(spec)
+	var verts: PackedVector3Array = g["all_verts"]
+	var zc := z_model * 1.5
+	var y0 := y_lo_model * 1.5
+	var y1 := y_hi_model * 1.5
+	for band in [0.28, 0.58, 1.05]:
+		var max_w := 0.0
+		var cnt := 0
+		for i in range(verts.size()):
+			var v := verts[i]
+			if absf(v.z - zc) <= float(band) and v.y >= y0 and v.y <= y1 and absf(v.x) < 2.25:
+				var ax := absf(v.x)
+				if ax > max_w:
+					max_w = ax
+				cnt += 1
+		if cnt >= 2 and max_w > 0.18:
+			return max_w / 1.5
+	return fallback_hw
+
+
+func _sample_canopy_roof_y(spec: Dictionary, z_model: float, cx_model: float, cy_model: float, fallback_roof: float) -> float:
+	if spec.is_empty():
+		return fallback_roof
+	var g := _get_mesh_geom(spec)
+	var verts: PackedVector3Array = g["all_verts"]
+	var zc := z_model * 1.5
+	var x_lim := maxf(0.28, cx_model * 0.45) * 1.5
+	var y_min := (cy_model - 0.02) * 1.5
+	for band in [0.28, 0.62, 1.15]:
+		var max_y := -1e9
+		var cnt := 0
+		for i in range(verts.size()):
+			var v := verts[i]
+			if absf(v.z - zc) <= float(band) and absf(v.x) <= x_lim and v.y >= y_min and v.y < (fallback_roof + 0.35) * 1.5:
+				if v.y > max_y:
+					max_y = v.y
+				cnt += 1
+		if cnt >= 1 and max_y > -1e8:
+			return clampf(max_y / 1.5, cy_model + 0.12, fallback_roof + 0.05)
+	return fallback_roof
+
+
+func _hull_slice_hw_exact(ctris: PackedVector3Array, z_m: float, y_m: float, x_cap: float) -> float:
+	# Exact triangle-plane intersection with z = z_m then y = y_m in model space (x1.0).
+	# Returns conservative symmetric outer fuselage wall half-width, or -1.0 if unhit.
+	var max_pos := -1.0
+	var max_neg := -1.0
+	var n := ctris.size()
+	var i := 0
+	while i + 2 < n:
+		var v0 := ctris[i]; var v1 := ctris[i + 1]; var v2 := ctris[i + 2]
+		i += 3
+		if (v0.z < z_m and v1.z < z_m and v2.z < z_m) or (v0.z > z_m and v1.z > z_m and v2.z > z_m):
+			continue
+		if (v0.y < y_m and v1.y < y_m and v2.y < y_m) or (v0.y > y_m and v1.y > y_m and v2.y > y_m):
+			continue
+		var p_cnt := 0
+		var ax0 := 0.0; var ay0 := 0.0
+		var ax1 := 0.0; var ay1 := 0.0
+		var d0 := v0.z - z_m; var d1 := v1.z - z_m; var d2 := v2.z - z_m
+		if (d0 <= 0.0 and d1 >= 0.0) or (d0 >= 0.0 and d1 <= 0.0):
+			var den := d0 - d1
+			if absf(den) > 1e-6:
+				var t := d0 / den
+				ax0 = lerpf(v0.x, v1.x, t); ay0 = lerpf(v0.y, v1.y, t); p_cnt = 1
+		if (d1 <= 0.0 and d2 >= 0.0) or (d1 >= 0.0 and d2 <= 0.0):
+			var den2 := d1 - d2
+			if absf(den2) > 1e-6:
+				var t2 := d1 / den2
+				var px := lerpf(v1.x, v2.x, t2); var py := lerpf(v1.y, v2.y, t2)
+				if p_cnt == 0:
+					ax0 = px; ay0 = py; p_cnt = 1
+				elif absf(px - ax0) + absf(py - ay0) > 1e-5:
+					ax1 = px; ay1 = py; p_cnt = 2
+		if p_cnt < 2 and ((d2 <= 0.0 and d0 >= 0.0) or (d2 >= 0.0 and d0 <= 0.0)):
+			var den3 := d2 - d0
+			if absf(den3) > 1e-6:
+				var t3 := d2 / den3
+				var px3 := lerpf(v2.x, v0.x, t3); var py3 := lerpf(v2.y, v0.y, t3)
+				if p_cnt == 0:
+					ax0 = px3; ay0 = py3; p_cnt = 1
+				else:
+					ax1 = px3; ay1 = py3; p_cnt = 2
+		if p_cnt < 2:
+			continue
+		var dy0 := ay0 - y_m; var dy1 := ay1 - y_m
+		if (dy0 <= 0.0 and dy1 >= 0.0) or (dy0 >= 0.0 and dy1 <= 0.0):
+			var deny := dy0 - dy1
+			var hx := (ax0 + ax1) * 0.5 if absf(deny) < 1e-6 else lerpf(ax0, ax1, dy0 / deny)
+			if hx > 0.04 and hx <= x_cap and hx > max_pos:
+				max_pos = hx
+			elif hx < -0.04 and -hx <= x_cap and -hx > max_neg:
+				max_neg = -hx
+	if max_pos > 0.0 and max_neg > 0.0:
+		return minf(max_pos, max_neg)
+	if max_pos > 0.0:
+		return max_pos
+	return max_neg
+
+
+func _hull_top_y_exact(ctris: PackedVector3Array, z_m: float, x_m: float, fallback: float) -> float:
+	var best_y := -1e9
+	var n := ctris.size()
+	var i := 0
+	while i + 2 < n:
+		var v0 := ctris[i]; var v1 := ctris[i + 1]; var v2 := ctris[i + 2]
+		i += 3
+		var y := _tri_y_at_xz(v0, v1, v2, x_m, z_m)
+		if y > -1e8 and y > best_y:
+			best_y = y
+	return best_y if best_y > -1e8 else fallback
+
+
 func _build_external_cockpit_tub(rig: Dictionary, faction: String = "RU", spec: Dictionary = {}) -> Node3D:
-	# Watertight recessed 3D cockpit tub (full canopy-cutout floor, side consoles, front/aft bulkheads, 3 MFDs, HUD + pilot!)
+	# 20-slice exact triangle-hugged watertight 3D cockpit bathtub spanning PAST [canopy_z0..canopy_z1]
+	# strictly inside the real .obj painted fuselage cross-section (inset ~0.028 m):
+	# - ZERO gaps/holes looking from inside the cockpit into the hollow aircraft hull from ANY angle!
+	# - ZERO dark rim/console triangles poking outside the exterior painted fuselage on ANY of the 12 jets!
 	var tub := Node3D.new()
 	var sh: Dictionary = rig.get("shader", {})
 	var cz0: float = float(sh.get("canopy_z0", -6.2))
 	var cz1: float = float(sh.get("canopy_z1", -2.0))
-	var cx: float = float(sh.get("canopy_x", 0.95))
-	var cy: float = float(sh.get("canopy_y", 0.32))
-	var floor_y: float = float(sh.get("canopy_floor_y", cy - 0.10))
+	var cx: float = float(sh.get("canopy_x", 0.65))
+	var cy: float = float(sh.get("canopy_y", 0.25))
+	var y_drop: float = float(sh.get("canopy_z_front_y_drop", 0.0))
+	var floor_y: float = float(sh.get("canopy_floor_y", cy - 0.11))
 	var roof_y: float = float(sh.get("canopy_roof_y", cy + 0.42))
-	var headroom: float = maxf(0.18, roof_y - floor_y)
-	var z_mid := lerpf(cz0, cz1, 0.50)
 	var clen := maxf(0.8, cz1 - cz0)
-	var cw := minf(0.42, cx * 0.44)
-	var hull_hw := get_fuselage_half_width(spec, cz0 + clen * 0.18, cz1 - clen * 0.18, floor_y) if not spec.is_empty() else cw
-	var safe_w := minf(cw * 1.06, hull_hw * 1.08)
+	var ac_id := String(spec.get("id", ""))
 
-	# Contoured recessed opaque floor pan tucked strictly INSIDE the curved canopy sill (ZERO exterior box poking!)
-	var floor_mi := MeshInstance3D.new()
-	var fm := BoxMesh.new(); fm.size = Vector3(safe_w, 0.08, clen * 0.56)
-	floor_mi.mesh = fm; floor_mi.material_override = cockpit_dark_mat
-	floor_mi.position = Vector3(0.0, floor_y - 0.06, z_mid + clen * 0.02)
-	floor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	tub.add_child(floor_mi)
+	# Double-sided matte cockpit interior liner painted in each jet's authentic real-world cockpit color!
+	var liner_col := CockpitBuilderScript.get_interior_palette_color(ac_id, faction).darkened(0.42)
+	var liner_mat := StandardMaterial3D.new()
+	liner_mat.albedo_color = liner_col
+	liner_mat.roughness = 0.90
+	liner_mat.metallic = 0.16
+	liner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-	# Narrower recessed sub-floor backing sealing front/rear tapered tips of the canopy cutout safely inside hull!
-	var sub_floor := MeshInstance3D.new()
-	var sfm := BoxMesh.new(); sfm.size = Vector3(safe_w * 0.70, 0.07, clen * 0.72)
-	sub_floor.mesh = sfm; sub_floor.material_override = cockpit_dark_mat
-	sub_floor.position = Vector3(0.0, floor_y - 0.09, z_mid)
-	sub_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	tub.add_child(sub_floor)
+	# Pre-filter cached .obj triangles around canopy envelope into model space (x1.0) for fast exact slicing
+	var ctris := PackedVector3Array()
+	var inv_s := 1.0 / 1.5
+	var x_cap := clampf(maxf(cx * 1.45, 0.72), 0.55, 1.15)
+	var deep_y := floor_y - 0.30
+	if not spec.is_empty():
+		var g := _get_mesh_geom(spec)
+		var tris: PackedVector3Array = g["tris"]
+		var zb0 := (cz0 - 0.55) * 1.5
+		var zb1 := (cz1 + 0.55) * 1.5
+		var xb := (x_cap + 0.35) * 1.5
+		var yb := (deep_y - 0.35) * 1.5
+		var ti := 0
+		var tn := tris.size()
+		while ti + 2 < tn:
+			var a := tris[ti]; var b := tris[ti + 1]; var c := tris[ti + 2]
+			ti += 3
+			if maxf(a.z, maxf(b.z, c.z)) < zb0 or minf(a.z, minf(b.z, c.z)) > zb1:
+				continue
+			if maxf(a.y, maxf(b.y, c.y)) < yb:
+				continue
+			if minf(absf(a.x), minf(absf(b.x), absf(c.x))) > xb:
+				continue
+			ctris.append(a * inv_s); ctris.append(b * inv_s); ctris.append(c * inv_s)
 
-	# Compact inner avionics side consoles + snug rear headrest bulkhead strictly inside cockpit rim
-	var wall_h := clampf(headroom * 0.24, 0.05, 0.11)
-	var side_m := BoxMesh.new(); side_m.size = Vector3(maxf(0.04, safe_w * 0.12), wall_h, clen * 0.44)
-	for sx in [-1.0, 1.0]:
-		var sw := MeshInstance3D.new(); sw.mesh = side_m; sw.material_override = cockpit_dark_mat
-		sw.position = Vector3(float(sx) * (safe_w * 0.40), floor_y + wall_h * 0.30 - 0.03, z_mid + clen * 0.04)
-		sw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		tub.add_child(sw)
-	var aft_bh := MeshInstance3D.new()
-	var abm := BoxMesh.new(); abm.size = Vector3(safe_w * 0.72, wall_h * 1.45, 0.10)
-	aft_bh.mesh = abm; aft_bh.material_override = cockpit_dark_mat
-	aft_bh.position = Vector3(0.0, floor_y + wall_h * 0.45 - 0.02, lerpf(cz0, cz1, 0.74))
-	aft_bh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	tub.add_child(aft_bh)
+	# Helper to probe conservative minimum outer hull width around (zm, ym) so curved hull never gets pierced!
+	var probe_hw := func(zm: float, ym: float, fb: float) -> float:
+		var best := 1e9
+		var hits := 0
+		for dz in [-0.06, 0.0, 0.06]:
+			for dy in [-0.025, 0.0, 0.025]:
+				var w := _hull_slice_hw_exact(ctris, zm + float(dz), ym + float(dy), x_cap)
+				if w > 0.06:
+					if w < best:
+						best = w
+					hits += 1
+		if hits > 0:
+			return best
+		return fb
 
-	var dash_h := minf(0.11, headroom * 0.25)
-	var dash_z := lerpf(cz0, cz1, 0.29)
-	var dash := MeshInstance3D.new()
-	var dm := BoxMesh.new(); dm.size = Vector3(cw * 0.84, dash_h, 0.22)
-	dash.mesh = dm; dash.material_override = cockpit_dark_mat
-	dash.position = Vector3(0.0, floor_y + dash_h * 0.45, dash_z)
-	dash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	tub.add_child(dash)
+	# 20 watertight slices extending 0.30 m PAST front & rear canopy cutout lips (buried inside nose/spine!)
+	var n_outer := 20
+	var z_ext_f := minf(0.24, clen * 0.10)
+	var z_ext_r := minf(0.26, clen * 0.11)
+	var oz_start := cz0 - z_ext_f
+	var oz_end := cz1 + z_ext_r
+	var ozs: Array[float] = []
+	var ow_top: Array[float] = []
+	var ow_mid: Array[float] = []
+	var ow_bot: Array[float] = []
+	var oy_top: Array[float] = []
+	var oy_mid: Array[float] = []
+	var oy_bot: Array[float] = []
+	var inset := 0.042 # ~6.3 cm at x1.5 strictly inside outer painted skin -> zero flank poke-through!
+	var fb_hw := clampf(cx * 0.72, 0.22, 0.48)
 
-	for mx in [-cw * 0.24, 0.0, cw * 0.24]:
-		var mfd := MeshInstance3D.new()
-		var mm := PlaneMesh.new(); mm.size = Vector2(cw * 0.19, 0.068)
-		mfd.mesh = mm; mfd.material_override = cockpit_glow_mat
-		mfd.rotation_degrees.x = 65.0
-		mfd.position = Vector3(mx, floor_y + dash_h * 0.72, dash_z + 0.10)
-		mfd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		tub.add_child(mfd)
+	for i in range(n_outer + 1):
+		var u := float(i) / float(n_outer)
+		var zm := lerpf(oz_start, oz_end, u)
+		ozs.append(zm)
+		var f_drop_t := clampf((cz0 + 0.72 - zm) / 0.72, 0.0, 1.0)
+		var f_drop := y_drop * f_drop_t * f_drop_t * (3.0 - 2.0 * f_drop_t)
+		var local_sill := cy - f_drop
+		# Check real hull roof height near centerline & mid-cheek so buried nose/tail ends stay strictly below skin!
+		var top_c := _hull_top_y_exact(ctris, zm, 0.0, roof_y)
+		var top_s := minf(
+			_hull_top_y_exact(ctris, zm, cx * 0.45, top_c),
+			_hull_top_y_exact(ctris, zm, -cx * 0.45, top_c)
+		)
+		var in_cutout := (zm >= cz0 + 0.04 and zm <= cz1 - 0.04)
+		var rim_target := local_sill + (0.026 if in_cutout else -0.055)
+		var roof_pad := 0.048 if in_cutout else 0.085
+		var yt := minf(rim_target, minf(top_c, top_s) - roof_pad)
+		if zm < cz0 + 0.04:
+			var t_f := clampf((zm - oz_start) / maxf(0.05, cz0 + 0.04 - oz_start), 0.0, 1.0)
+			yt = minf(yt, lerpf(deep_y + 0.08, local_sill - 0.015, t_f * t_f))
+		elif zm > cz1 - 0.04:
+			var t_r := clampf((oz_end - zm) / maxf(0.05, oz_end - (cz1 - 0.04)), 0.0, 1.0)
+			yt = minf(yt, lerpf(deep_y + 0.10, local_sill - 0.015, t_r * t_r))
+		var yb := minf(deep_y, yt - 0.14)
+		var ym := lerpf(yb, yt, 0.54)
+		var wt_raw: float = probe_hw.call(zm, yt, fb_hw)
+		var wm_raw: float = probe_hw.call(zm, ym, wt_raw)
+		var wb_raw: float = probe_hw.call(zm, yb, wm_raw)
+		# Clamp aggressively against wing/LERX expansion so liner only hugs fuselage cockpit cavity
+		var hw_lim := clampf(cx * 1.16, 0.34, 0.78)
+		var wt := clampf(minf(wt_raw, hw_lim) - inset, 0.05, hw_lim - inset)
+		var wm := clampf(minf(wm_raw, hw_lim) - inset, 0.07, hw_lim - inset)
+		var wb := clampf(minf(wb_raw, hw_lim) - inset, 0.06, hw_lim - inset)
+		# Also verify shoulder vertex (wt, yt) itself lies strictly BELOW exact fuselage skin above it!
+		var skin_at_wt := minf(
+			_hull_top_y_exact(ctris, zm, wt, yt + 0.2),
+			_hull_top_y_exact(ctris, zm, -wt, yt + 0.2)
+		)
+		var skin_at_wm := minf(
+			_hull_top_y_exact(ctris, zm, wm, ym + 0.2),
+			_hull_top_y_exact(ctris, zm, -wm, ym + 0.2)
+		)
+		if skin_at_wt < yt + 0.032:
+			yt = minf(yt, skin_at_wt - 0.045)
+			ym = lerpf(yb, yt, 0.54)
+		if skin_at_wm < ym + 0.028:
+			wm = maxf(0.06, wm * 0.84)
+		# Gentle taper at buried front/rear endcaps so bulkheads never touch converging nose/spine edges
+		if i <= 1 or i >= n_outer - 1:
+			var et := 0.58 if (i == 0 or i == n_outer) else 0.80
+			wt *= et; wm *= et; wb *= et
+		oy_top.append(yt); oy_mid.append(ym); oy_bot.append(yb)
+		ow_top.append(wt); ow_mid.append(wm); ow_bot.append(wb)
 
-	var hud_m := StandardMaterial3D.new()
-	hud_m.albedo_color = Color(0.18, 0.98, 0.56, 0.30)
-	hud_m.emission_enabled = true; hud_m.emission = Color(0.16, 0.96, 0.52); hud_m.emission_energy_multiplier = 1.6
-	hud_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; hud_m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var hud_g := MeshInstance3D.new()
-	var hm := PlaneMesh.new(); hm.size = Vector2(cw * 0.30, minf(0.10, headroom * 0.22))
-	hud_g.mesh = hm; hud_g.material_override = hud_m
-	hud_g.rotation_degrees.x = 46.0
-	hud_g.position = Vector3(0.0, floor_y + dash_h + 0.04, dash_z + 0.02)
-	hud_g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	tub.add_child(hud_g)
+	# Build continuous watertight outer hull-hugging bucket (left sill -> mid -> floor -> mid -> right sill)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var o_rings: Array = []
+	for i in range(n_outer + 1):
+		var zm := ozs[i]
+		var wt := ow_top[i]; var wm := ow_mid[i]; var wb := ow_bot[i]
+		var yt := oy_top[i]; var ym := oy_mid[i]; var yb := oy_bot[i]
+		# Inner horizontal coaming shelf bridging smoothly inward toward side consoles (seals oblique views!)
+		var w_shelf := wt * 0.76
+		var y_shelf := maxf(yb + 0.03, yt - 0.025)
+		o_rings.append([
+			Vector3(-wt, yt, zm),
+			Vector3(-wm, ym, zm),
+			Vector3(-wb, yb, zm),
+			Vector3( wb, yb, zm),
+			Vector3( wm, ym, zm),
+			Vector3( wt, yt, zm),
+		])
+		# Note: shelf vertices added as secondary ring pass below when inside cutout
+		var _unused := w_shelf + y_shelf
+	for i in range(n_outer):
+		var r0: Array = o_rings[i]
+		var r1: Array = o_rings[i + 1]
+		for k in range(5):
+			var p00: Vector3 = r0[k]; var p01: Vector3 = r0[k + 1]
+			var p10: Vector3 = r1[k]; var p11: Vector3 = r1[k + 1]
+			st.add_vertex(p00); st.add_vertex(p10); st.add_vertex(p11)
+			st.add_vertex(p00); st.add_vertex(p11); st.add_vertex(p01)
 
-	if headroom >= 0.28:
-		var seat_z := lerpf(cz0, cz1, 0.55)
-		var avail_h := maxf(0.18, (roof_y - 0.10) - floor_y)
-		var sc := clampf(minf(avail_h / 1.18, cw / 0.52), 0.22, 0.85)
-		var built_p := build_detailed_pilot_and_seat(faction, String(spec.get("id", "")))
-		var p_root: Node3D = built_p["root"]
-		p_root.scale = Vector3(sc, sc, sc)
-		p_root.position = Vector3(0.0, floor_y - 0.02, seat_z)
-		tub.add_child(p_root)
+	# Solid front & rear vertical bulkhead end-caps closing the bucket completely inside nose & spine!
+	for cap_i in [0, n_outer]:
+		var rc: Array = o_rings[cap_i]
+		var zm := ozs[cap_i]
+		var top_mid := Vector3(0.0, oy_top[cap_i] - 0.005, zm)
+		for k in range(5):
+			st.add_vertex(top_mid); st.add_vertex(rc[k]); st.add_vertex(rc[k + 1])
+
+	# Inner horizontal coaming ledges filling the exact strip between outer hull wall and recessed side consoles!
+	for side_s in [-1.0, 1.0]:
+		for i in range(n_outer):
+			var z0 := ozs[i]; var z1 := ozs[i + 1]
+			var o0 := float(side_s) * ow_top[i]; var o1 := float(side_s) * ow_top[i + 1]
+			var in0 := float(side_s) * (ow_top[i] * 0.62); var in1 := float(side_s) * (ow_top[i + 1] * 0.62)
+			var y0 := oy_top[i] - 0.028; var y1 := oy_top[i + 1] - 0.028
+			var yf0 := oy_mid[i] - 0.02; var yf1 := oy_mid[i + 1] - 0.02
+			# Horizontal outer shelf bridging hull wall -> console outer edge
+			var a0 := Vector3(o0, y0, z0); var a1 := Vector3(o1, y1, z1)
+			var b0 := Vector3(in0, y0 - 0.015, z0); var b1 := Vector3(in1, y1 - 0.015, z1)
+			st.add_vertex(a0); st.add_vertex(a1); st.add_vertex(b1)
+			st.add_vertex(a0); st.add_vertex(b1); st.add_vertex(b0)
+			# Vertical inner skirt closing down from shelf edge to lower footwell wall
+			var c0 := Vector3(in0 * 0.96, yf0, z0); var c1 := Vector3(in1 * 0.96, yf1, z1)
+			st.add_vertex(b0); st.add_vertex(b1); st.add_vertex(c1)
+			st.add_vertex(b0); st.add_vertex(c1); st.add_vertex(c0)
+
+	# Forward & aft internal horizontal deck roofs sealing the extreme nose/tail tips under buried hull!
+	for tip_rng in [[0, 3], [n_outer - 3, n_outer]]:
+		var ia: int = int(tip_rng[0]); var ib: int = int(tip_rng[1])
+		for i in range(ia, ib):
+			var p00 := Vector3(-ow_top[i], oy_top[i] - 0.008, ozs[i])
+			var p01 := Vector3( ow_top[i], oy_top[i] - 0.008, ozs[i])
+			var p10 := Vector3(-ow_top[i + 1], oy_top[i + 1] - 0.008, ozs[i + 1])
+			var p11 := Vector3( ow_top[i + 1], oy_top[i + 1] - 0.008, ozs[i + 1])
+			st.add_vertex(p00); st.add_vertex(p10); st.add_vertex(p11)
+			st.add_vertex(p00); st.add_vertex(p11); st.add_vertex(p01)
+
+	st.generate_normals()
+	var tub_mi := MeshInstance3D.new()
+	tub_mi.mesh = st.commit()
+	tub_mi.material_override = liner_mat
+	tub_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tub.add_child(tub_mi)
+
+	# Compute strictly-contained 11-slice arrays for CockpitBuilderScript.build_external_cockpit_interior()
+	# so ZERO side consoles, latch hooks, or glare cheeks ever poke outside the painted fuselage skin!
+	var n_slices := 10
+	var z_start := cz0 + minf(0.18, clen * 0.08)
+	var z_end := cz1 - minf(0.16, clen * 0.07)
+	var zs: Array[float] = []
+	var hws_rim: Array[float] = []
+	var hws_low: Array[float] = []
+	var roof_ys: Array[float] = []
+	for i in range(n_slices + 1):
+		var u := float(i) / float(n_slices)
+		var zm := lerpf(z_start, z_end, u)
+		zs.append(zm)
+		var ou := clampf((zm - oz_start) / maxf(0.1, oz_end - oz_start), 0.0, 1.0)
+		var oi_f := ou * float(n_outer)
+		var oi0 := clampi(int(floor(oi_f)), 0, n_outer - 1)
+		var ot := oi_f - float(oi0)
+		var wall_t := lerpf(ow_top[oi0], ow_top[oi0 + 1], ot)
+		var wall_m := lerpf(ow_mid[oi0], ow_mid[oi0 + 1], ot)
+		var end_taper := 1.0
+		if u < 0.20:
+			end_taper = lerpf(0.46, 1.0, u / 0.20)
+		elif u > 0.80:
+			end_taper = lerpf(1.0, 0.46, (u - 0.80) / 0.20)
+		var safe_r := clampf((wall_t - 0.036) * end_taper, 0.08, 0.43)
+		var safe_l := clampf((wall_m - 0.032) * lerpf(0.62, 1.0, end_taper), safe_r, 0.49)
+		hws_rim.append(safe_r)
+		hws_low.append(safe_l)
+		var raw_r := _sample_canopy_roof_y(spec, zm, cx, cy, roof_y)
+		var arch_f := sin(clampf(u, 0.06, 0.94) * PI)
+		var est_r := lerpf(cy + 0.14, roof_y, pow(arch_f, 0.42))
+		roof_ys.append(minf(raw_r, est_r + 0.06))
+	for _pass in range(2):
+		var sm_r := hws_rim.duplicate()
+		var sm_l := hws_low.duplicate()
+		var sm_ry := roof_ys.duplicate()
+		for i in range(1, n_slices):
+			sm_r[i] = minf(hws_rim[i], hws_rim[i - 1] * 0.25 + hws_rim[i] * 0.50 + hws_rim[i + 1] * 0.25)
+			sm_l[i] = minf(hws_low[i], hws_low[i - 1] * 0.25 + hws_low[i] * 0.50 + hws_low[i + 1] * 0.25)
+			sm_ry[i] = roof_ys[i - 1] * 0.25 + roof_ys[i] * 0.50 + roof_ys[i + 1] * 0.25
+		hws_rim = sm_r; hws_low = sm_l; roof_ys = sm_ry
+
+	# Populate full 1:1 authentic per-aircraft exterior cockpit equipment strictly inside watertight tub!
+	CockpitBuilderScript.build_external_cockpit_interior(tub, spec, rig, hws_rim, hws_low, roof_ys, zs)
 
 	return tub
 
@@ -1570,7 +1947,7 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 	canopy_mi.name = "CanopyGlassMesh"
 	canopy_mi.mesh = mi.mesh
 	canopy_mi.material_override = get_canopy_glass_mat(spec)
-	canopy_mi.scale = Vector3(1.002, 1.002, 1.002)
+	canopy_mi.scale = Vector3(1.0012, 1.0012, 1.0012)
 	canopy_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_child(canopy_mi)
 	var ext_tub := _build_external_cockpit_tub(rig, String(spec.get("faction", "RU")), spec)
@@ -2083,7 +2460,7 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 	var main_r: float = 0.84 if ac_id in ["su35", "su27sm", "su57", "f15ex", "f14d", "f22"] else (0.78 if ac_id in ["su25", "a10c", "f35"] else 0.70)
 	var gear_pivots := []
 	var gear_defs := [
-		[0.0, float(ng_arr[1]), float(ng_arr[2]), nose_r, 0.21, "nose"],
+		[float(ng_arr[0]), float(ng_arr[1]), float(ng_arr[2]), nose_r, 0.21, "nose"],
 		[-float(mg_arr[0]), float(mg_arr[1]), float(mg_arr[2]), main_r, 0.26, "left"],
 		[float(mg_arr[0]), float(mg_arr[1]), float(mg_arr[2]), main_r, 0.26, "right"]
 	]
@@ -2556,7 +2933,8 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 		var oa: AABB = waabbs[skey]
 		var ord_sc_m := 0.90 if cnt >= 3 else (0.92 if cnt == 2 else (0.96 if mkind == "shoulder" else 1.0))
 		var eff_sc := m_sc * ord_sc_m
-		var ord_top := maxf(0.14, oa.end.y * eff_sc.y)
+		var ord_top := maxf(0.0, oa.end.y * eff_sc.y)
+		var ord_body_h := maxf(0.22, oa.size.y * eff_sc.y)
 		var ord_hx := maxf(0.14, maxf(absf(oa.position.x), absf(oa.end.x)) * eff_sc.x)
 		var ord_z0 := oa.position.z * eff_sc.z
 		var ord_z1 := oa.end.z * eff_sc.z
@@ -2564,133 +2942,165 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 		var emit_local := lpos + Vector3(0.0, -0.52, 0.0)
 
 		if mkind == "tip":
-			# Snap wingtip launcher rail (APU-73 / LAU-129) DEAD FLUSH against real .obj wingtip outer edge!
+			# Sleek low-profile wingtip launcher rail (APU-73 / LAU-129) mounted STRICTLY outboard & flush under wingtip top!
 			var tip_pt := get_wingtip_edge(spec, float(side_i), lpos)
-			lpos = tip_pt
+			var q_tip := query_skin_band(spec, minf(tip_pt.x, tip_pt.x - float(side_i) * 0.65), maxf(tip_pt.x, tip_pt.x - float(side_i) * 0.65), tip_pt.z - 1.35, tip_pt.z + 1.35, 4.0)
+			var tip_bot := float(q_tip["min_y"]) if bool(q_tip["found"]) else (tip_pt.y - 0.06)
+			var tip_top := float(q_tip["min_top_y"]) if bool(q_tip["found"]) else (tip_pt.y + 0.04)
+			var rail_h := 0.095
+			var rail_w := 0.14
+			var rail_len := 2.75
+			# Place rail STRICTLY below wingtip upper surface and outboard of outer tip edge so NOTHING ever pokes up!
+			var rail_cy := minf(tip_bot - rail_h * 0.50, tip_top - rail_h * 0.55 - 0.03)
+			lpos = Vector3(tip_pt.x, rail_cy, tip_pt.z)
 			var holder := Node3D.new()
-			holder.position = Vector3(tip_pt.x + float(side_i) * 0.04, tip_pt.y, tip_pt.z)
+			holder.position = Vector3(tip_pt.x + float(side_i) * (rail_w * 0.5 + 0.04), rail_cy, tip_pt.z)
 			root.add_child(holder)
 			mount_node = holder
-			var rail := MeshInstance3D.new(); rail.mesh = rail_box; rail.material_override = pylon_mat
-			rail.position = Vector3(-float(side_i) * 0.04, 0.0, 0.0)
+			var rail := MeshInstance3D.new(); rail.mesh = eng_unit_box; rail.material_override = pylon_mat
+			rail.scale = Vector3(rail_w, rail_h, rail_len)
 			holder.add_child(rail)
-			var m_off_x := float(side_i) * (0.14 + ord_hx * 0.95)
+			# Slim under-wingtip flush mounting strap tying rail cleanly underneath tip chord (strictly <= tip_bot!)
+			var strap := MeshInstance3D.new(); strap.mesh = eng_unit_box; strap.material_override = pylon_mat
+			strap.scale = Vector3(0.28, 0.055, 1.45)
+			strap.position = Vector3(-float(side_i) * 0.14, 0.0, 0.0)
+			holder.add_child(strap)
+			# Hang wingtip missile cleanly outboard with its uppermost fin strictly below wingtip upper surface!
+			var m_off_x := float(side_i) * (rail_w * 0.5 + ord_hx * 1.02 + 0.04)
+			var m_off_y := minf(rail_h * 0.35 - ord_top, (tip_top - 0.04) - rail_cy - ord_top)
 			wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
-			wn1.scale = m_sc; wn1.position = Vector3(m_off_x, 0.0, -0.15)
+			wn1.scale = eff_sc; wn1.position = Vector3(m_off_x, m_off_y, -0.08)
 			holder.add_child(wn1)
-			emit_local = holder.position + wn1.position
+			emit_local = holder.position + wn1.position + Vector3(0.0, -ord_body_h * 0.5, 0.0)
 		elif mkind == "shoulder" and not is_internal:
-			# Snap shoulder sidewinder rail to real wing underside & brace horizontally to parent main pylon!
-			var q_sh := query_skin_bottom(spec, lpos.x - ord_hx * 0.65, lpos.x + ord_hx * 0.65, lpos.z + ord_z0 * 0.92, lpos.z + ord_z1 * 0.92, 2.4)
-			var skin_min := float(q_sh["min_y"]) if bool(q_sh["found"]) else lpos.y
-			var q_att := query_skin_bottom(spec, lpos.x - 0.16, lpos.x + 0.16, lpos.z - 0.85, lpos.z + 0.85, 2.4)
-			var att_y := float(q_att["min_y"]) if bool(q_att["found"]) else skin_min
-			var ord_y := minf(att_y - 0.42 - ord_top, skin_min - 0.14 - ord_top)
-			var rail_y := ord_y + ord_top + 0.06
+			# Snap shoulder sidewinder rail strictly beneath wing underside & brace horizontally to parent pylon!
+			var q_sh := query_skin_band(spec, lpos.x - ord_hx * 1.08, lpos.x + ord_hx * 1.08, lpos.z + ord_z0 * 1.04, lpos.z + ord_z1 * 1.04, 4.0)
+			var q_att := query_skin_band(spec, lpos.x - 0.18, lpos.x + 0.18, lpos.z - 0.92, lpos.z + 0.92, 4.0)
+			var skin_min := float(q_sh["min_y"]) if bool(q_sh["found"]) else (float(q_att["min_y"]) if bool(q_att["found"]) else lpos.y)
+			var att_bot := float(q_att["min_y"]) if bool(q_att["found"]) else skin_min
+			var att_top_lim := (float(q_att["min_top_y"]) - 0.035) if bool(q_att["found"]) else (att_bot - 0.02)
+			if bool(q_sh["found"]):
+				att_top_lim = minf(att_top_lim, float(q_sh["min_top_y"]) - 0.035)
+			var stub_top_y := minf(att_bot + 0.015, att_top_lim)
+			var ord_y := minf(stub_top_y - 0.36 - ord_top, skin_min - 0.16 - ord_top)
+			var rail_y := minf(ord_y + ord_top + 0.08, stub_top_y - 0.14)
 			var holder := Node3D.new(); holder.position = Vector3(lpos.x, rail_y, lpos.z); root.add_child(holder)
 			mount_node = holder
-			# Vertical stub bracket seated 6cm inside wing skin above so shoulder rail NEVER floats!
-			var stub_h := maxf(0.18, (att_y + 0.06) - rail_y)
+			# Vertical stub bracket capped STRICTLY below local wing upper skin (ZERO top-wing poke!)
+			var stub_h := maxf(0.06, stub_top_y - rail_y)
 			var stub := MeshInstance3D.new(); stub.mesh = eng_unit_box; stub.material_override = pylon_mat
-			stub.scale = Vector3(0.11, stub_h, 1.85)
+			stub.scale = Vector3(0.10, stub_h, 1.55)
 			stub.position = Vector3(0.0, stub_h * 0.5, 0.0)
 			holder.add_child(stub)
-			# Horizontal cross-brace arm tying shoulder rail cleanly toward adjacent main pylon
+			# Horizontal cross-brace arm tying shoulder rail cleanly toward adjacent main pylon (below wing skin!)
 			var parent_x := (float(side_i) * wt.x * 0.52) if ac_id == "f15ex" else (float(side_i) * 3.55)
 			var dx_par := parent_x - lpos.x
 			if absf(dx_par) > 0.18 and absf(dx_par) < 1.35:
 				var arm := MeshInstance3D.new(); arm.mesh = eng_unit_box; arm.material_override = pylon_mat
-				arm.scale = Vector3(absf(dx_par) + 0.10, 0.12, 1.35)
-				arm.position = Vector3(dx_par * 0.5, 0.06, 0.0)
+				arm.scale = Vector3(absf(dx_par) + 0.08, 0.10, 1.22)
+				arm.position = Vector3(dx_par * 0.5, minf(0.04, stub_h * 0.4), 0.0)
 				holder.add_child(arm)
-			var rail := MeshInstance3D.new(); rail.mesh = rail_box; rail.material_override = pylon_mat
-			rail.scale = Vector3(0.76, 0.72, 0.84)
+			var rail := MeshInstance3D.new(); rail.mesh = eng_unit_box; rail.material_override = pylon_mat
+			rail.scale = Vector3(0.15, 0.11, 2.45)
 			holder.add_child(rail)
-			# Flush launcher shoe reaching straight to the missile body spine (zero air gap below fin clearance!)
-			var shoe_sh := maxf(0.08, rail_y - ord_y)
+			var shoe_sh := maxf(0.08, (rail_y - ord_y) + ord_body_h * 0.28)
 			var sh_m := MeshInstance3D.new(); sh_m.mesh = eng_unit_box; sh_m.material_override = pylon_mat
-			sh_m.scale = Vector3(0.09, shoe_sh, 1.85)
+			sh_m.scale = Vector3(0.085, shoe_sh, 1.70)
 			sh_m.position = Vector3(0.0, -shoe_sh * 0.5, -0.08)
 			holder.add_child(sh_m)
 			wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
 			wn1.scale = eff_sc; wn1.position = Vector3(0.0, ord_y - rail_y, -0.10)
 			holder.add_child(wn1)
-			emit_local = holder.position + wn1.position
+			emit_local = holder.position + wn1.position + Vector3(0.0, -ord_body_h * 0.5, 0.0)
 		elif mkind == "conformal" and not is_internal:
-			# Semi-recessed conformal belly / intake / F-14 Phoenix pallet adapter — ZERO fuselage clipping, ZERO gap!
+			# Semi-recessed conformal belly / intake / F-14 Phoenix pallet — full-footprint clearance, ZERO dorsal poke!
 			var sp_x_c := maxf(0.32, ord_hx + 0.08)
-			var lat_r := (sp_x_c + ord_hx * 0.72) if cnt >= 2 else (ord_hx * 0.65)
-			var q_att := query_skin_bottom(spec, lpos.x - 0.24, lpos.x + 0.24, lpos.z - 0.85, lpos.z + 0.85, 2.2)
-			var q_spn := query_skin_bottom(spec, lpos.x - lat_r, lpos.x + lat_r, lpos.z + ord_z0 * 0.92, lpos.z + ord_z1 * 0.92, 2.2)
-			var att_y := float(q_att["min_y"]) if bool(q_att["found"]) else (float(q_spn["min_y"]) if bool(q_spn["found"]) else lpos.y)
-			var min_y := float(q_spn["min_y"]) if bool(q_spn["found"]) else att_y
-			var ord_y := min_y - 0.14 - ord_top
-			var pad_bot_y := ord_y + ord_top + 0.02
-			var pad_top_y := maxf(att_y + 0.08, pad_bot_y + 0.22)
+			var lat_r := (sp_x_c + ord_hx * 1.08) if cnt >= 2 else (ord_hx * 1.08)
+			var pad_w := 0.64 if cnt >= 2 else 0.22
+			var pad_len := 2.05
+			var q_att := query_skin_band(spec, lpos.x - pad_w * 0.5, lpos.x + pad_w * 0.5, lpos.z - pad_len * 0.5, lpos.z + pad_len * 0.5, 4.0)
+			var q_spn := query_skin_band(spec, lpos.x - lat_r, lpos.x + lat_r, lpos.z + ord_z0 * 1.04, lpos.z + ord_z1 * 1.04, 4.0)
+			var att_bot := float(q_att["min_y"]) if bool(q_att["found"]) else (float(q_spn["min_y"]) if bool(q_spn["found"]) else lpos.y)
+			var min_y := float(q_spn["min_y"]) if bool(q_spn["found"]) else att_bot
+			var top_lim := (float(q_att["min_top_y"]) - 0.04) if bool(q_att["found"]) else (att_bot - 0.02)
+			var pad_top_y := minf(att_bot + 0.02, top_lim)
+			var ord_y := minf(min_y - 0.14 - ord_top, pad_top_y - 0.24 - ord_top)
+			var pad_bot_y := minf(ord_y + ord_top + 0.04, pad_top_y - 0.14)
 			var holder := Node3D.new(); holder.position = Vector3(lpos.x, pad_bot_y, lpos.z); root.add_child(holder)
 			mount_node = holder
-			var pad_h := clampf(pad_top_y - pad_bot_y, 0.20, 1.85)
+			var pad_h := clampf(pad_top_y - pad_bot_y, 0.12, 1.65)
 			var pad := MeshInstance3D.new(); pad.mesh = eng_unit_box; pad.material_override = pylon_mat
-			pad.scale = Vector3(0.68 if cnt >= 2 else 0.24, pad_h, 2.35)
+			pad.scale = Vector3(pad_w, pad_h, pad_len)
 			pad.position = Vector3(0.0, pad_h * 0.5, 0.0)
 			holder.add_child(pad)
 			if cnt >= 2:
 				var tb_c := MeshInstance3D.new(); tb_c.mesh = ter_bar; tb_c.material_override = pylon_mat
-				tb_c.scale = Vector3(0.76, 0.85, 0.88); tb_c.position = Vector3(0.0, 0.04, 0.0); holder.add_child(tb_c)
-				var sh_c := maxf(0.08, pad_bot_y - ord_y)
+				tb_c.scale = Vector3(0.76, 0.85, 0.88); tb_c.position = Vector3(0.0, 0.0, 0.0); holder.add_child(tb_c)
+				var sh_c := maxf(0.08, (pad_bot_y - ord_y) + ord_body_h * 0.28)
 				for sxx in [-sp_x_c, sp_x_c]:
 					var clamp_c := MeshInstance3D.new(); clamp_c.mesh = eng_unit_box; clamp_c.material_override = pylon_mat
-					clamp_c.scale = Vector3(0.09, sh_c, 1.25); clamp_c.position = Vector3(float(sxx), -sh_c * 0.5, 0.0)
+					clamp_c.scale = Vector3(0.085, sh_c, 1.20); clamp_c.position = Vector3(float(sxx), -sh_c * 0.5, 0.0)
 					holder.add_child(clamp_c)
 				wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
 				wn1.scale = eff_sc; wn1.position = Vector3(-sp_x_c, ord_y - pad_bot_y, 0.0); holder.add_child(wn1)
 				wn2 = MeshInstance3D.new(); wn2.mesh = wmeshes[skey]; wn2.material_override = wmats[skey]
 				wn2.scale = eff_sc; wn2.position = Vector3( sp_x_c, ord_y - pad_bot_y, 0.0); holder.add_child(wn2)
 			else:
-				var sh_c1 := maxf(0.08, pad_bot_y - ord_y)
+				var sh_c1 := maxf(0.08, (pad_bot_y - ord_y) + ord_body_h * 0.28)
 				var clamp_c1 := MeshInstance3D.new(); clamp_c1.mesh = eng_unit_box; clamp_c1.material_override = pylon_mat
-				clamp_c1.scale = Vector3(0.10, sh_c1, 1.85); clamp_c1.position = Vector3(0.0, -sh_c1 * 0.5, 0.0)
+				clamp_c1.scale = Vector3(0.095, sh_c1, 1.72); clamp_c1.position = Vector3(0.0, -sh_c1 * 0.5, 0.0)
 				holder.add_child(clamp_c1)
 				wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
 				wn1.scale = eff_sc; wn1.position = Vector3(0.0, ord_y - pad_bot_y, 0.0); holder.add_child(wn1)
-			emit_local = Vector3(lpos.x, ord_y, lpos.z)
+			emit_local = Vector3(lpos.x, ord_y - ord_body_h * 0.5, lpos.z)
 		elif mkind == "pylon" and not is_internal:
-			# Verify station lies directly beneath real wing chord (auto-nudge Z onto swept wing if off edge!)
-			var q_chk := query_skin_bottom(spec, lpos.x - 0.22, lpos.x + 0.22, lpos.z - 0.65, lpos.z + 0.65, 2.4)
-			if not bool(q_chk["found"]):
+			# Slim aerodynamic pylon footprint: always seated strictly BELOW the local upper wing skin (pushes DOWN, never UP!)
+			var py_sx := 0.54
+			var py_sz := 0.74
+			var py_hx := maxf(absf(py_aabb.position.x), absf(py_aabb.end.x)) * py_sx
+			var py_hz := maxf(absf(py_aabb.position.z), absf(py_aabb.end.z)) * py_sz
+			var q_pyl := query_skin_band(spec, lpos.x - py_hx, lpos.x + py_hx, lpos.z - py_hz, lpos.z + py_hz, 4.0)
+			if not bool(q_pyl["found"]):
 				var wsl := get_wing_slice(spec, lpos.x)
 				if bool(wsl["ok"]):
 					lpos.z = float(wsl["z_mid"])
-					q_chk = query_skin_bottom(spec, lpos.x - 0.25, lpos.x + 0.25, lpos.z - 0.85, lpos.z + 0.85, 2.4)
-			var rack_lat := (0.44 + ord_hx * 0.65) if cnt >= 3 else ((0.34 + ord_hx * 0.65) if cnt == 2 else (ord_hx * 0.62))
-			var q_spn := query_skin_bottom(spec, lpos.x - rack_lat, lpos.x + rack_lat, lpos.z + ord_z0 * 0.92, lpos.z + ord_z1 * 0.92, 2.4)
-			var att_y := float(q_chk["min_y"]) if bool(q_chk["found"]) else (float(q_spn["min_y"]) if bool(q_spn["found"]) else lpos.y)
-			var min_y := float(q_spn["min_y"]) if bool(q_spn["found"]) else att_y
+					q_pyl = query_skin_band(spec, lpos.x - py_hx, lpos.x + py_hx, lpos.z - py_hz, lpos.z + py_hz, 4.0)
+			var sp3 := maxf(0.42, ord_hx + 0.10)
+			var sp2 := maxf(0.32, ord_hx + 0.08)
+			var rack_lat := (sp3 + ord_hx * 1.08) if cnt >= 3 else ((sp2 + ord_hx * 1.08) if cnt == 2 else (ord_hx * 1.08))
+			var q_spn := query_skin_band(spec, lpos.x - rack_lat, lpos.x + rack_lat, lpos.z + ord_z0 * 1.05, lpos.z + ord_z1 * 1.05, 4.0)
+			var att_bot := float(q_pyl["min_y"]) if bool(q_pyl["found"]) else (float(q_spn["min_y"]) if bool(q_spn["found"]) else lpos.y)
+			var min_y := float(q_spn["min_y"]) if bool(q_spn["found"]) else att_bot
+			# Strict upper-skin ceiling: pylon top NEVER pierces thin swept/outer airfoil upper skin!
+			var top_ceil := (float(q_pyl["min_top_y"]) - 0.035) if bool(q_pyl["found"]) else (att_bot - 0.02)
+			var py_top_y := minf(att_bot + 0.02, top_ceil)
 			var rack_extra := 0.14 if cnt >= 2 else 0.0
-			var ord_y := minf(att_y - 0.42 - ord_top - rack_extra, min_y - 0.14 - ord_top)
-			var mount_y := ord_y + ord_top + 0.04 + rack_extra
-			var py_top_y := maxf(att_y + 0.08, mount_y + 0.34)
-			var py_h := clampf(py_top_y - mount_y, 0.32, 1.75)
+			var ord_y := minf(py_top_y - 0.36 - ord_top - rack_extra, min_y - 0.16 - ord_top)
+			var mount_y := minf(ord_y + ord_top + 0.05 + rack_extra, py_top_y - 0.28)
+			# If mount_y was pushed down to fit pylon height below top_ceil, keep ord_y below mount_y!
+			ord_y = minf(ord_y, mount_y - ord_top - 0.05 - rack_extra)
+			var py_h := clampf(py_top_y - mount_y, 0.26, 1.65)
+			mount_y = py_top_y - py_h
+			ord_y = minf(ord_y, mount_y - ord_top - 0.05 - rack_extra)
 
 			var holder := Node3D.new(); holder.position = Vector3(lpos.x, mount_y, lpos.z); root.add_child(holder)
 			mount_node = holder
 			var py := MeshInstance3D.new(); py.mesh = pylon_mesh; py.material_override = pylon_mat
 			var sy_py := py_h / py_h_raw
-			py.scale = Vector3(0.84, sy_py, 0.86)
+			py.scale = Vector3(py_sx, sy_py, py_sz)
 			py.position = Vector3(0.0, -py_aabb.position.y * sy_py, 0.0)
 			holder.add_child(py)
 			pylon_mount_y_by_x.append(Vector2(lpos.x, mount_y))
 
 			if cnt >= 3:
 				# Authentic Triple Ejector Rack (TER — A-10C 3x Mk-82 cluster, flush ejector sway-braces, zero weapon gap!)
-				var sp3 := maxf(0.42, ord_hx + 0.10)
 				var tb := MeshInstance3D.new(); tb.mesh = ter_bar; tb.material_override = pylon_mat
 				tb.position = Vector3(0.0, -0.05, 0.0); holder.add_child(tb)
-				var drop3 := maxf(0.08, mount_y - ord_y)
+				var drop3 := maxf(0.08, (mount_y - ord_y) + ord_body_h * 0.25)
 				for s3x in [-sp3, sp3]:
 					var sw3 := MeshInstance3D.new(); sw3.mesh = eng_unit_box; sw3.material_override = pylon_mat
 					sw3.scale = Vector3(0.08, drop3, 1.15); sw3.position = Vector3(float(s3x), -drop3 * 0.5, 0.0); holder.add_child(sw3)
-				var drop3c := drop3 + ord_top * 1.15 + 0.04
+				var drop3c := drop3 + ord_body_h * 0.85 + 0.06
 				var sw3c := MeshInstance3D.new(); sw3c.mesh = eng_unit_box; sw3c.material_override = pylon_mat
 				sw3c.scale = Vector3(0.10, drop3c, 1.25); sw3c.position = Vector3(0.0, -drop3c * 0.5, 0.0); holder.add_child(sw3c)
 				wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
@@ -2698,28 +3108,27 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 				wn2 = MeshInstance3D.new(); wn2.mesh = wmeshes[skey]; wn2.material_override = wmats[skey]
 				wn2.scale = eff_sc; wn2.position = Vector3( sp3, ord_y - mount_y, 0.0); holder.add_child(wn2)
 				wn3 = MeshInstance3D.new(); wn3.mesh = wmeshes[skey]; wn3.material_override = wmats[skey]
-				wn3.scale = eff_sc; wn3.position = Vector3(0.0, (ord_y - mount_y) - ord_top * 1.15 - 0.06, 0.0); holder.add_child(wn3)
+				wn3.scale = eff_sc; wn3.position = Vector3(0.0, (ord_y - mount_y) - ord_body_h * 0.85 - 0.06, 0.0); holder.add_child(wn3)
 			elif cnt == 2:
 				# Dual ejector rack (APU-60-II / BRU-42 twin rack with flush sway-brace shoes!)
-				var sp2 := maxf(0.32, ord_hx + 0.08)
 				var tb := MeshInstance3D.new(); tb.mesh = ter_bar; tb.material_override = pylon_mat
 				tb.scale = Vector3(0.76, 0.9, 0.88); tb.position = Vector3(0.0, -0.04, 0.0); holder.add_child(tb)
-				var drop2 := maxf(0.08, mount_y - ord_y)
+				var drop2 := maxf(0.08, (mount_y - ord_y) + ord_body_h * 0.25)
 				for s2x in [-sp2, sp2]:
 					var sw2 := MeshInstance3D.new(); sw2.mesh = eng_unit_box; sw2.material_override = pylon_mat
-					sw2.scale = Vector3(0.085, drop2, 1.35); sw2.position = Vector3(float(s2x), -drop2 * 0.5, 0.0); holder.add_child(sw2)
+					sw2.scale = Vector3(0.085, drop2, 1.30); sw2.position = Vector3(float(s2x), -drop2 * 0.5, 0.0); holder.add_child(sw2)
 				wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
 				wn1.scale = eff_sc; wn1.position = Vector3(-sp2, ord_y - mount_y, 0.0); holder.add_child(wn1)
 				wn2 = MeshInstance3D.new(); wn2.mesh = wmeshes[skey]; wn2.material_override = wmats[skey]
 				wn2.scale = eff_sc; wn2.position = Vector3( sp2, ord_y - mount_y, 0.0); holder.add_child(wn2)
 			else:
 				# Slim central launcher rail shoe reaching straight to missile/bomb body spine (ZERO air gap!)
-				var drop1 := maxf(0.08, mount_y - ord_y)
+				var drop1 := maxf(0.08, (mount_y - ord_y) + ord_body_h * 0.26)
 				var shoe := MeshInstance3D.new(); shoe.mesh = eng_unit_box; shoe.material_override = pylon_mat
-				shoe.scale = Vector3(0.095, drop1, 1.85); shoe.position = Vector3(0.0, -drop1 * 0.5, 0.0); holder.add_child(shoe)
+				shoe.scale = Vector3(0.09, drop1, 1.72); shoe.position = Vector3(0.0, -drop1 * 0.5, 0.0); holder.add_child(shoe)
 				wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
 				wn1.scale = eff_sc; wn1.position = Vector3(0.0, ord_y - mount_y, 0.0); holder.add_child(wn1)
-			emit_local = Vector3(lpos.x, ord_y, lpos.z)
+			emit_local = Vector3(lpos.x, ord_y - ord_body_h * 0.5, lpos.z)
 
 		for wn_i in [wn1, wn2, wn3]:
 			if wn_i != null:

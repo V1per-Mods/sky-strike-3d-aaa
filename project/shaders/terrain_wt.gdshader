@@ -212,9 +212,13 @@ void fragment() {
 		vec3 urb_pad = mix(vec3(0.42, 0.36, 0.28), vec3(0.35, 0.31, 0.26), fine_n);
 		vec3 urb_asph = vec3(0.11, 0.105, 0.10) * (0.85 + 0.30 * fine_n);
 		if (cam_d < 5200.0) {
+			float cd_aa_y = max(fwidth(wp.y * 0.045), 0.02);
+			float cd_aa_x = max(fwidth(wp.x * 0.045), 0.02);
+			float fy_d = fract(wp.y * 0.045);
+			float fx_d = fract(wp.x * 0.045);
 			float c_dash = max(
-				smoothstep(0.008, 0.002, abs(0.5 - cg.x)) * step(0.45, fract(wp.y * 0.045)),
-				smoothstep(0.008, 0.002, abs(0.5 - cg.y)) * step(0.45, fract(wp.x * 0.045))
+				smoothstep(0.008 + max(fwidth(cg.x), 0.002), 0.002, abs(0.5 - cg.x)) * smoothstep(0.45 - cd_aa_y, 0.45 + cd_aa_y, fy_d) * smoothstep(1.0, 1.0 - cd_aa_y, fy_d),
+				smoothstep(0.008 + max(fwidth(cg.y), 0.002), 0.002, abs(0.5 - cg.y)) * smoothstep(0.45 - cd_aa_x, 0.45 + cd_aa_x, fx_d) * smoothstep(1.0, 1.0 - cd_aa_x, fx_d)
 			) * (1.0 - smoothstep(1200.0, 5200.0, cam_d));
 			urb_asph = mix(urb_asph, vec3(0.68, 0.64, 0.52), c_dash * 0.72);
 		}
@@ -278,8 +282,12 @@ void fragment() {
 					+ smoothstep(0.60, 0.88, fbm_t(wp * 0.0028 + vec2(3.2, -1.7))) * 0.38;
 				r_alb = mix(r_alb, vec3(0.58, 0.45, 0.28), clamp(sand_drift * 0.58, 0.0, 0.72));
 				float mark_fade = (1.0 - smoothstep(1800.0, 9500.0, cam_d)) * (0.76 + 0.24 * r_wear.b);
-				float edge_line = smoothstep(0.85, 0.28, abs(rd_min - 15.6)) * mark_fade;
-				float center_dash = smoothstep(0.75, 0.24, rd_min) * step(0.42, fract(rd_s * 0.028)) * mark_fade;
+				float rd_aa = max(fwidth(rd_min), 0.15);
+				float ds_aa = max(fwidth(rd_s * 0.028), 0.02);
+				float f_rds = fract(rd_s * 0.028);
+				float edge_line = smoothstep(0.85 + rd_aa, 0.28, abs(rd_min - 15.6)) * mark_fade;
+				float dash_m = mix(smoothstep(0.42 - ds_aa, 0.42 + ds_aa, f_rds) * smoothstep(1.0, 1.0 - ds_aa, f_rds), 0.58, clamp(ds_aa * 2.2, 0.0, 1.0));
+				float center_dash = smoothstep(0.75 + rd_aa, 0.24, rd_min) * dash_m * mark_fade;
 				r_alb = mix(r_alb, vec3(0.82, 0.80, 0.74), edge_line * 0.82);
 				r_alb = mix(r_alb, vec3(0.92, 0.76, 0.28), center_dash * 0.88);
 				col = mix(col, r_alb, road_m);

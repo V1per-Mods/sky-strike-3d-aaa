@@ -6,14 +6,14 @@
     "max_y": 3.4485,
     "ground_y": -5.5985,
     "nose_gear": [
-      0.0,
-      -3.3636,
-      -7.1058
+      0.24,
+      -1.89,
+      -9.8
     ],
     "main_gear": [
-      3.6,
-      -1.5329,
-      1.6398
+      3.72,
+      -1.50,
+      2.05
     ],
     "airbrake": [
       0.0,
@@ -290,17 +290,18 @@
     "tvc": false,
     "shader": {
       "radome_z": -7.6,
-      "canopy_z0": -6.6,
-      "canopy_z1": -3.2,
-      "canopy_x": 0.82,
-      "canopy_y": 0.56,
+      "canopy_z0": -7.06,
+      "canopy_z1": -3.88,
+      "canopy_x": 0.64,
+      "canopy_y": 0.66,
       "exhaust_z": 4.35,
       "roundel_x": 5.8,
       "roundel_z": 0.062,
       "canopy_roof_y": 1.384,
-      "canopy_floor_y": 0.46,
+      "canopy_floor_y": 0.52,
       "exhaust_y_max": 1.187,
-      "exhaust_x_max": 2.55
+      "exhaust_x_max": 2.55,
+      "canopy_z_front_y_drop": 0.24
     }
   },
   "res://assets/models/b1b.obj": {
@@ -1187,15 +1188,15 @@
     "tvc": false,
     "shader": {
       "radome_z": -7.2,
-      "canopy_z0": -6.8,
-      "canopy_z1": -2.1,
-      "canopy_x": 0.98,
-      "canopy_y": 0.3,
+      "canopy_z0": -6.42,
+      "canopy_z1": -2.48,
+      "canopy_x": 0.6,
+      "canopy_y": 0.36,
       "exhaust_z": 7.88,
       "roundel_x": 3.75,
       "roundel_z": 1.486,
       "canopy_roof_y": 0.982,
-      "canopy_floor_y": 0.2,
+      "canopy_floor_y": 0.24,
       "exhaust_y_max": -0.307,
       "exhaust_x_max": 2.243
     }
@@ -1208,7 +1209,7 @@
     "ground_y": -6.1308,
     "nose_gear": [
       0.0,
-      -2.4758,
+      -2.06,
       -7.8
     ],
     "main_gear": [
@@ -1491,15 +1492,15 @@
     "tvc": false,
     "shader": {
       "radome_z": -7.2,
-      "canopy_z0": -6.7,
-      "canopy_z1": -2.3,
-      "canopy_x": 0.94,
-      "canopy_y": 0.24,
+      "canopy_z0": -6.26,
+      "canopy_z1": -2.52,
+      "canopy_x": 0.62,
+      "canopy_y": 0.29,
       "exhaust_z": 6.75,
       "roundel_x": 3.745,
       "roundel_z": 3.257,
       "canopy_roof_y": 0.855,
-      "canopy_floor_y": 0.14,
+      "canopy_floor_y": 0.17,
       "exhaust_y_max": -0.36,
       "exhaust_x_max": 1.603
     }
@@ -1781,15 +1782,15 @@
     "tvc": false,
     "shader": {
       "radome_z": -7.3,
-      "canopy_z0": -5.4,
-      "canopy_z1": -1.7,
-      "canopy_x": 0.72,
-      "canopy_y": -0.4,
+      "canopy_z0": -5.26,
+      "canopy_z1": -2.22,
+      "canopy_x": 0.56,
+      "canopy_y": -0.34,
       "exhaust_z": 7.15,
       "roundel_x": 3.887,
       "roundel_z": 2.549,
-      "canopy_roof_y": 0.227,
-      "canopy_floor_y": -0.5,
+      "canopy_roof_y": 0.23,
+      "canopy_floor_y": -0.44,
       "exhaust_y_max": -0.493,
       "exhaust_x_max": 0.91
     }
@@ -1802,7 +1803,7 @@
     "ground_y": -5.4073,
     "nose_gear": [
       0.0,
-      -2.9306,
+      -2.54,
       -7.8
     ],
     "main_gear": [
@@ -2085,15 +2086,15 @@
     "tvc": true,
     "shader": {
       "radome_z": -6.9,
-      "canopy_z0": -6.4,
-      "canopy_z1": -2.0,
-      "canopy_x": 0.92,
-      "canopy_y": 0.02,
+      "canopy_z0": -6.56,
+      "canopy_z1": -3.58,
+      "canopy_x": 0.48,
+      "canopy_y": 0.07,
       "exhaust_z": 6.45,
       "roundel_x": 3.97,
       "roundel_z": 3.257,
-      "canopy_roof_y": 0.423,
-      "canopy_floor_y": -0.08,
+      "canopy_roof_y": 0.43,
+      "canopy_floor_y": -0.04,
       "exhaust_y_max": -0.613,
       "exhaust_x_max": 1.47
     }
@@ -2383,15 +2384,15 @@
     "tvc": false,
     "shader": {
       "radome_z": -7.1,
-      "canopy_z0": -6.2,
-      "canopy_z1": -2.0,
-      "canopy_x": 0.92,
-      "canopy_y": 0.14,
+      "canopy_z0": -5.5,
+      "canopy_z1": -3.52,
+      "canopy_x": 0.66,
+      "canopy_y": 0.22,
       "exhaust_z": 6.48,
       "roundel_x": 3.665,
       "roundel_z": 3.611,
       "canopy_roof_y": 0.62,
-      "canopy_floor_y": 0.04,
+      "canopy_floor_y": 0.1,
       "exhaust_y_max": -0.253,
       "exhaust_x_max": 0.91
     }
@@ -2979,15 +2980,15 @@
     "tvc": false,
     "shader": {
       "radome_z": -8.2,
-      "canopy_z0": -4.8,
-      "canopy_z1": -2.0,
-      "canopy_x": 0.68,
-      "canopy_y": 0.08,
+      "canopy_z0": -4.58,
+      "canopy_z1": -2.56,
+      "canopy_x": 0.5,
+      "canopy_y": 0.14,
       "exhaust_z": 6.88,
       "roundel_x": 2.618,
       "roundel_z": 2.194,
-      "canopy_roof_y": 0.598,
-      "canopy_floor_y": -0.02,
+      "canopy_roof_y": 0.6,
+      "canopy_floor_y": 0.03,
       "exhaust_y_max": -0.093,
       "exhaust_x_max": 0.883
     }
@@ -3000,7 +3001,7 @@
     "ground_y": -6.0902,
     "nose_gear": [
       0.0,
-      -1.4574,
+      -1.22,
       -7.8
     ],
     "main_gear": [
@@ -3283,15 +3284,15 @@
     "tvc": false,
     "shader": {
       "radome_z": -7.1,
-      "canopy_z0": -6.3,
-      "canopy_z1": -2.1,
-      "canopy_x": 0.94,
-      "canopy_y": 0.34,
+      "canopy_z0": -5.22,
+      "canopy_z1": -2.36,
+      "canopy_x": 0.6,
+      "canopy_y": 0.44,
       "exhaust_z": 7.08,
       "roundel_x": 3.825,
       "roundel_z": 3.611,
-      "canopy_roof_y": 1.126,
-      "canopy_floor_y": 0.24,
+      "canopy_roof_y": 1.13,
+      "canopy_floor_y": 0.32,
       "exhaust_y_max": -0.213,
       "exhaust_x_max": 1.79
     }
@@ -3891,15 +3892,15 @@
     "tvc": false,
     "shader": {
       "radome_z": -7.8,
-      "canopy_z0": -6.1,
-      "canopy_z1": -3.0,
-      "canopy_x": 0.78,
-      "canopy_y": 0.06,
+      "canopy_z0": -5.56,
+      "canopy_z1": -3.68,
+      "canopy_x": 0.52,
+      "canopy_y": 0.14,
       "exhaust_z": 4.08,
       "roundel_x": 5.384,
       "roundel_z": 1.486,
-      "canopy_roof_y": 0.652,
-      "canopy_floor_y": -0.04,
+      "canopy_roof_y": 0.65,
+      "canopy_floor_y": 0.03,
       "exhaust_y_max": -0.947,
       "exhaust_x_max": 1.77
     }
@@ -4195,15 +4196,15 @@
     "tvc": false,
     "shader": {
       "radome_z": -7.0,
-      "canopy_z0": -6.2,
-      "canopy_z1": -2.2,
-      "canopy_x": 0.9,
-      "canopy_y": -0.04,
+      "canopy_z0": -6.26,
+      "canopy_z1": -3.5,
+      "canopy_x": 0.48,
+      "canopy_y": 0.03,
       "exhaust_z": 6.22,
       "roundel_x": 4.006,
       "roundel_z": 2.903,
-      "canopy_roof_y": 0.374,
-      "canopy_floor_y": -0.14,
+      "canopy_roof_y": 0.39,
+      "canopy_floor_y": -0.07,
       "exhaust_y_max": -0.667,
       "exhaust_x_max": 1.963
     }
@@ -4499,15 +4500,15 @@
     "tvc": true,
     "shader": {
       "radome_z": -7.0,
-      "canopy_z0": -6.2,
-      "canopy_z1": -2.2,
-      "canopy_x": 0.9,
-      "canopy_y": -0.05,
+      "canopy_z0": -5.8,
+      "canopy_z1": -2.98,
+      "canopy_x": 0.49,
+      "canopy_y": -0.01,
       "exhaust_z": 7.08,
       "roundel_x": 3.886,
       "roundel_z": 3.966,
-      "canopy_roof_y": 0.351,
-      "canopy_floor_y": -0.15,
+      "canopy_roof_y": 0.35,
+      "canopy_floor_y": -0.11,
       "exhaust_y_max": -0.693,
       "exhaust_x_max": 1.87
     }
@@ -4803,15 +4804,15 @@
     "tvc": true,
     "shader": {
       "radome_z": -6.8,
-      "canopy_z0": -6.4,
-      "canopy_z1": -2.0,
-      "canopy_x": 0.9,
-      "canopy_y": 0.04,
+      "canopy_z0": -6.12,
+      "canopy_z1": -3.4,
+      "canopy_x": 0.52,
+      "canopy_y": 0.07,
       "exhaust_z": 6.82,
       "roundel_x": 3.386,
       "roundel_z": 3.257,
-      "canopy_roof_y": 0.469,
-      "canopy_floor_y": -0.06,
+      "canopy_roof_y": 0.47,
+      "canopy_floor_y": -0.04,
       "exhaust_y_max": 0.24,
       "exhaust_x_max": 1.897
     }

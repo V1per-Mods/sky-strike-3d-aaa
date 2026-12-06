@@ -11,6 +11,8 @@ uniform float canopy_z0 = -6.3;
 uniform float canopy_z1 = -2.0;
 uniform float canopy_x = 1.0;
 uniform float canopy_y = 0.32;
+uniform float canopy_z_front_y_drop = 0.0;
+uniform float has_bow_arch = 1.0;
 
 varying vec3 v_lpos;
 varying vec3 v_lnorm;
@@ -22,22 +24,22 @@ void vertex() {
 
 void fragment() {
 	vec3 lp = v_lpos;
-	vec3 ln = normalize(v_lnorm);
+	float sill_y = canopy_y - canopy_z_front_y_drop * smoothstep(canopy_z0 + 0.72, canopy_z0, lp.z);
 
-	float c_zf = smoothstep(canopy_z0 - 0.12, canopy_z0 + 0.18, lp.z);
-	float c_zr = smoothstep(canopy_z1 + 0.14, canopy_z1 - 0.20, lp.z);
-	float c_x  = smoothstep(canopy_x + 0.06, canopy_x * 0.76, abs(lp.x));
-	float c_y  = smoothstep(canopy_y - 0.04, canopy_y + 0.12, lp.y) * smoothstep(0.05, 0.26, ln.y);
+	float c_zf = smoothstep(canopy_z0 - 0.08, canopy_z0 + 0.14, lp.z);
+	float c_zr = smoothstep(canopy_z1 + 0.08, canopy_z1 - 0.16, lp.z);
+	float c_x  = smoothstep(canopy_x + 0.04, canopy_x * 0.78, abs(lp.x));
+	float c_y  = smoothstep(sill_y - 0.03, sill_y + 0.08, lp.y);
 	float canopy_m = c_zf * c_zr * c_x * c_y;
 
 	float glass_f = smoothstep(0.32, 0.56, canopy_m);
-	float z_arch = mix(canopy_z0, canopy_z1, 0.38);
-	float bow_mid = smoothstep(0.095, 0.032, abs(lp.z - z_arch));
-	float bow_rim = smoothstep(0.50, 0.34, canopy_m);
-	float frame_m = max(bow_mid, bow_rim) * glass_f;
+	float z_arch = mix(canopy_z0, canopy_z1, 0.36);
+	float bow_mid = has_bow_arch * smoothstep(0.068, 0.022, abs(lp.z - z_arch));
+	float bow_rim = smoothstep(0.54, 0.34, canopy_m);
+	float frame_m = max(bow_mid, bow_rim) * smoothstep(0.24, 0.44, canopy_m);
 
-	// Discard everything outside the crisp glass window (opaque hull & metallic canopy bows stay on main mesh!)
-	if (glass_f < 0.46 || frame_m > 0.48) {
+	// Generous overlap past hull discard (0.50 / 0.42) so glass seats flush against metal bezel with ZERO edge gaps!
+	if (glass_f < 0.30 || frame_m > 0.62) {
 		discard;
 	}
 

@@ -97,8 +97,8 @@ var terrain_detail: int = 2              # 0=low(96), 1=med(136), 2=high(172)
 var water_quality: int = 3               # 0=simple, 1=std, 2=high(3D+shore), 3=movie
 var draw_distance: float = 72000.0       # 28000..96000 (vast 84x84 km desert)
 var render_scale: float = 1.0            # 0.50 .. 1.00
-var aa_mode: String = "fsr2_native"      # off | fxaa | taa | fsr2_native | fsr2_quality | fsr2_balanced | fsr2_perf | msaa2 | msaa4_taa
-var fsr_sharpness: float = 0.35          # 0.0 (sharpest) .. 2.0 (softest)
+var aa_mode: String = "msaa2_taa"        # off | fxaa | taa | fsr2_native | fsr2_quality | fsr2_balanced | fsr2_perf | msaa2 | msaa2_taa | msaa4_taa
+var fsr_sharpness: float = 0.85          # 0.0 (sharpest, strong RCAS) .. 2.0 (softest, zero ringing)
 var anisotropy: int = 4                  # 0=1x, 1=2x, 2=4x, 3=8x, 4=16x
 var tonemap_mode: String = "agx"         # agx | aces | linear
 var exposure_bias: float = 1.0           # 0.75 .. 1.35
@@ -128,13 +128,14 @@ var weather: String = "clear"            # Locked: bright high-noon sunny desert
 const AA_OPTIONS := [
 	["off",           "Выкл (макс. FPS)"],
 	["fxaa",          "FXAA (лёгкое)"],
-	["taa",           "TAA (убирает мерцание)"],
-	["fsr2_native",   "FSR 2.2 — Нативное AA ★ (без мерцания)"],
+	["taa",           "TAA + FXAA (убирает мерцание)"],
+	["fsr2_native",   "FSR 2.2 — Нативное AA (мягкое)"],
 	["fsr2_quality",  "FSR 2.2 — Качество (67% → 100%)"],
 	["fsr2_balanced", "FSR 2.2 — Баланс (59% → 100%)"],
 	["fsr2_perf",     "FSR 2.2 — Производительность (50% → 100%)"],
 	["msaa2",         "2× MSAA + FXAA"],
-	["msaa4_taa",     "4× MSAA + TAA (макс. чёткость)"],
+	["msaa2_taa",     "2× MSAA + TAA + FXAA ★ (гладкий Full HD)"],
+	["msaa4_taa",     "4× MSAA + TAA + FXAA (ультра Full HD)"],
 ]
 
 const TONEMAP_OPTIONS := [
@@ -397,33 +398,37 @@ func apply_quality_preset(preset: String) -> void:
 			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 0
 		"low":
 			shadow_quality = 1; terrain_detail = 0; water_quality = 1
-			draw_distance = 45000.0; render_scale = 0.80
-			aa_mode = "fxaa"; anisotropy = 2; tonemap_mode = "aces"
+			draw_distance = 45000.0; render_scale = 0.85
+			aa_mode = "fxaa"; fsr_sharpness = 0.75; pixel_scale_mode = "auto"
+			anisotropy = 2; tonemap_mode = "aces"
 			debanding_enabled = false; fog_enabled = true; bloom_enabled = false
 			ssao_enabled = false; ssil_enabled = false; ssr_enabled = false
 			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 0
 		"medium":
 			shadow_quality = 2; terrain_detail = 1; water_quality = 2
 			draw_distance = 60000.0; render_scale = 1.0
-			aa_mode = "taa"; anisotropy = 3; tonemap_mode = "agx"
+			aa_mode = "taa"; fsr_sharpness = 0.85; pixel_scale_mode = "auto"
+			anisotropy = 3; tonemap_mode = "agx"
 			debanding_enabled = true; fog_enabled = true; bloom_enabled = true
 			ssao_enabled = true; ssil_enabled = false; ssr_enabled = false
 			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 0
 		"high":
 			shadow_quality = 3; terrain_detail = 2; water_quality = 3
 			draw_distance = 76000.0; render_scale = 1.0
-			aa_mode = "fsr2_native"; anisotropy = 4; tonemap_mode = "agx"
+			aa_mode = "msaa2_taa"; fsr_sharpness = 0.85; pixel_scale_mode = "auto"
+			anisotropy = 4; tonemap_mode = "agx"
 			debanding_enabled = true; fog_enabled = true; bloom_enabled = true
 			ssao_enabled = true; ssil_enabled = false; ssr_enabled = true
-			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 0
+			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 1
 		_:
 			quality_preset = "movie"
 			shadow_quality = 3; terrain_detail = 2; water_quality = 3
 			draw_distance = 86000.0; render_scale = 1.0
-			aa_mode = "fsr2_native"; anisotropy = 4; tonemap_mode = "agx"
+			aa_mode = "msaa4_taa"; fsr_sharpness = 0.85; pixel_scale_mode = "auto"
+			anisotropy = 4; tonemap_mode = "agx"
 			debanding_enabled = true; fog_enabled = true; bloom_enabled = true
 			ssao_enabled = true; ssil_enabled = false; ssr_enabled = true
-			volumetric_fog = true; ray_tracing_enabled = true; msaa_level = 0
+			volumetric_fog = true; ray_tracing_enabled = true; msaa_level = 2
 
 
 func get_sysreq_text(preset: String = "") -> String:
@@ -692,52 +697,76 @@ func apply_display(viewport: Viewport) -> void:
 		var user_rs := clampf(render_scale, 0.25, 2.0)
 		var res_ratio := 1.0
 		if resolution != "native":
-			res_ratio = clampf(float(target_res.y) / maxf(1.0, float(base_win.y)), 0.25, 2.0)
+			# Exact monitor resolution in maximized/windowed keeps crisp 1:1 native pixel grid (no fractional 1.038x shimmer!)
+			if target_res == msz and window_mode == "maximized":
+				res_ratio = 1.0
+			else:
+				res_ratio = clampf(float(target_res.y) / maxf(1.0, float(base_win.y)), 0.25, 2.0)
+
+		var eff_scale := clampf(res_ratio * user_rs, 0.25, 2.0)
+		var raw_pixel_mode := (pixel_scale_mode == "pixel_crisp") and (eff_scale < 0.99 or aa_mode == "off")
 
 		var win_node := viewport as Window
 		if win_node != null:
 			# Keep UI/HUD 100% readable & clickable at all resolutions (even 640x360!)
 			win_node.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 			win_node.content_scale_size = Vector2i.ZERO
-			win_node.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST if pixel_scale_mode == "pixel_crisp" else Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR
+			win_node.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST if raw_pixel_mode else Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR
 
-		var eff_scale := clampf(res_ratio * user_rs, 0.25, 2.0)
 		last_eff_scale = eff_scale
 		last_render_px = Vector2i(maxi(160, int(round(float(base_win.x) * eff_scale))), maxi(90, int(round(float(base_win.y) * eff_scale))))
 
 		# Reset AA cleanly BEFORE setting scaling_3d_mode (prevents FSR2 + TAA warning!)
+		# IMPORTANT: Keep msaa_2d DISABLED on root 3D+2D viewport — in Godot 4.7.2 Forward+ Vulkan,
+		# msaa_2d > 0 combined with scaling_3d_scale != 1.0 (e.g. 1440p SSAA or FSR upscaling) breaks
+		# _render_pass_create ("resolve attachments (1) != color attachments (0)"), skipping the 3D blit
+		# and causing un-cleared 2D HUD / atmosphere overlay trails ("Solitaire" orange screen bug).
 		viewport.msaa_3d = Viewport.MSAA_DISABLED
+		viewport.msaa_2d = Viewport.MSAA_DISABLED
 		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 		viewport.use_taa = false
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		viewport.scaling_3d_scale = eff_scale
 
 		var want_fsr2 := aa_mode in ["fsr2_native", "fsr2_quality", "fsr2_balanced", "fsr2_perf"]
-		if pixel_scale_mode == "pixel_crisp":
-			# Raw un-antialiased exact 3D pixels (FSR1 max sharpness if < 1.0, zero blur/TAA!)
+		if raw_pixel_mode:
+			# Raw un-antialiased exact 3D pixels at reduced resolutions (e.g. 640x360 / 960x540 retro look!)
 			viewport.fsr_sharpness = 0.0
 			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if eff_scale < 0.995 else Viewport.SCALING_3D_MODE_BILINEAR
 			viewport.scaling_3d_scale = eff_scale
 		elif pixel_scale_mode == "fsr1" and eff_scale < 0.995:
 			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
 			viewport.scaling_3d_scale = eff_scale
-			if aa_mode in ["fxaa", "taa", "msaa2"]:
+			if aa_mode == "msaa4_taa":
+				viewport.msaa_3d = Viewport.MSAA_4X
+			elif aa_mode in ["msaa2", "msaa2_taa"]:
+				viewport.msaa_3d = Viewport.MSAA_2X
+			if aa_mode != "off":
 				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		elif pixel_scale_mode == "bilinear":
 			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 			viewport.scaling_3d_scale = eff_scale
-			if aa_mode in ["taa", "msaa4_taa"]:
-				viewport.use_taa = true
+			if aa_mode == "msaa4_taa":
+				viewport.msaa_3d = Viewport.MSAA_4X; viewport.use_taa = true; viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			elif aa_mode == "msaa2_taa":
+				viewport.msaa_3d = Viewport.MSAA_2X; viewport.use_taa = true; viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			elif aa_mode == "msaa2":
+				viewport.msaa_3d = Viewport.MSAA_2X; viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			elif aa_mode == "taa":
+				viewport.use_taa = true; viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 			elif aa_mode == "fxaa":
 				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		elif want_fsr2 and eff_scale <= 1.001:
-			# Godot FSR 2.2 accepts 0.25 .. 1.0 (honors user's real resolution & render_scale!)
+			# Godot FSR 2.2 accepts 0.25 .. 1.0 (gentle RCAS + FXAA eliminates 1080p edge jaggies without TAA conflict!)
 			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
 			viewport.scaling_3d_scale = clampf(eff_scale, 0.25, 1.0)
+			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		elif want_fsr2 and eff_scale > 1.001:
-			# Real supersampling (> 100%, e.g. 1440p/4K SSAA on a 1080p monitor) via bilinear downsample + TAA!
+			# Real supersampling (> 100%, e.g. 1440p/4K SSAA on a 1080p monitor) via bilinear downsample + TAA + FXAA!
 			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 			viewport.scaling_3d_scale = eff_scale
 			viewport.use_taa = true
+			viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 		else:
 			match aa_mode:
 				"off":
@@ -755,13 +784,21 @@ func apply_display(viewport: Viewport) -> void:
 					viewport.msaa_3d = Viewport.MSAA_2X
 					viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 					viewport.scaling_3d_scale = eff_scale
+				"msaa2_taa":
+					viewport.scaling_3d_scale = eff_scale
+					viewport.msaa_3d = Viewport.MSAA_2X
+					viewport.use_taa = true
+					viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 				"msaa4_taa":
 					viewport.scaling_3d_scale = eff_scale
 					viewport.msaa_3d = Viewport.MSAA_4X
 					viewport.use_taa = true
+					viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 				_:
 					viewport.scaling_3d_scale = eff_scale
+					viewport.msaa_3d = Viewport.MSAA_2X
 					viewport.use_taa = true
+					viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 
 
 func apply_shadow_size(sun: DirectionalLight3D) -> void:
@@ -792,7 +829,7 @@ func apply_shadow_size(sun: DirectionalLight3D) -> void:
 			sun.directional_shadow_split_2 = 0.115
 			sun.directional_shadow_split_3 = 0.34
 			sun.directional_shadow_max_distance = 3200.0
-			sun.shadow_blur = 0.65
+			sun.shadow_blur = 0.88
 		3:
 			RenderingServer.directional_shadow_atlas_set_size(4096, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
@@ -801,7 +838,7 @@ func apply_shadow_size(sun: DirectionalLight3D) -> void:
 			sun.directional_shadow_split_2 = 0.105
 			sun.directional_shadow_split_3 = 0.36
 			sun.directional_shadow_max_distance = 4400.0
-			sun.shadow_blur = 0.42
+			sun.shadow_blur = 0.74
 		_:
 			RenderingServer.directional_shadow_atlas_set_size(8192, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
@@ -810,7 +847,7 @@ func apply_shadow_size(sun: DirectionalLight3D) -> void:
 			sun.directional_shadow_split_2 = 0.082
 			sun.directional_shadow_split_3 = 0.30
 			sun.directional_shadow_max_distance = 6800.0
-			sun.shadow_blur = 0.36
+			sun.shadow_blur = 0.62
 
 
 func find_conflicts(target_action: String, keycode: int) -> Array:

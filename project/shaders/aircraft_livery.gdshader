@@ -41,6 +41,10 @@ uniform float canopy_z0 = -6.3;
 uniform float canopy_z1 = -2.0;
 uniform float canopy_x = 1.0;
 uniform float canopy_y = 0.32;
+uniform float canopy_floor_y = 0.16;
+uniform float canopy_z_front_y_drop = 0.0;
+uniform float has_bow_arch = 1.0;
+uniform vec3 interior_col : source_color = vec3(0.09, 0.11, 0.13);
 uniform float exhaust_z = 7.4;
 uniform float exhaust_y_max = 0.25;
 uniform float exhaust_x_max = 3.05;
@@ -67,6 +71,7 @@ instance uniform vec4 tear_cuts = vec4(99.0, 99.0, 99.0, 0.0); // x=left cut |x|
 
 varying vec3 v_lpos;
 varying vec3 v_lnorm;
+varying vec3 v_cam_lpos;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -144,6 +149,7 @@ float draw_bort_number(vec2 uv, int num) {
 void vertex() {
 	v_lpos = VERTEX;
 	v_lnorm = normalize(NORMAL);
+	v_cam_lpos = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
 }
 
 void fragment() {
@@ -204,12 +210,15 @@ void fragment() {
 		float edge_hi = smoothstep(roundel_x * 0.80, roundel_x * 1.30, abs(lp.x)) * smoothstep(-1.4, 0.4, lp.z) * smoothstep(6.4, 4.4, lp.z);
 		col = mix(col, camo_col2, edge_hi * 0.34);
 	} else if (camo_type == 3) {
-		// Have-Glass V Stealth with sawtooth RAM seam tape (F-35A / F-117A)
+		// Have-Glass V Stealth with anti-aliased sawtooth RAM seam tape (F-35A / F-117A)
 		vec2 p = xz * 0.48;
 		float zigzag = abs(fract(p.x + p.y * 0.82) - 0.5);
-		float seam_x = smoothstep(0.056, 0.0, abs(fract(lp.x * 0.34) - 0.5));
-		float seam_z = smoothstep(0.056, 0.0, abs(fract(lp.z * 0.24) - 0.5));
-		float ram_tape = max(seam_x, seam_z) * smoothstep(0.16, 0.30, zigzag);
+		float s_aa_x = max(fwidth(lp.x * 0.34), 0.008);
+		float s_aa_z = max(fwidth(lp.z * 0.24), 0.008);
+		float seam_x = smoothstep(0.056 + s_aa_x, max(0.0, 0.012 - s_aa_x), abs(fract(lp.x * 0.34) - 0.5));
+		float seam_z = smoothstep(0.056 + s_aa_z, max(0.0, 0.012 - s_aa_z), abs(fract(lp.z * 0.24) - 0.5));
+		float ram_fade = 1.0 - clamp((s_aa_x + s_aa_z) * 4.5, 0.0, 0.85);
+		float ram_tape = max(seam_x, seam_z) * smoothstep(0.16, 0.30, zigzag) * ram_fade;
 		col = mix(base_col, camo_col, smoothstep(0.38, 0.62, fbm(xz * 0.28)));
 		col = mix(col, camo_col2, ram_tape * 0.72);
 	} else if (camo_type == 4) {
@@ -249,10 +258,11 @@ void fragment() {
 	// Apply real riveted sheet-metal albedo texture + panel variations + operational weathering
 	col = (col + vec3(panel_tone)) * mix(vec3(1.0), pan_alb, 0.82);
 
-	// Matte dark anti-glare strip right ahead of windshield (real fighter cockpit detail!)
+	// Matte dark anti-glare strip right ahead of windshield (never overlaps canopy glass!)
+	float sill_y_ref = canopy_y - canopy_z_front_y_drop * smoothstep(canopy_z0 + 0.72, canopy_z0, lp.z);
 	float ag_mask = 0.0;
-	if (is_wing < 0.5 && is_ctrl < 0.5 && ln.y > 0.35) {
-		float ag_z = smoothstep(radome_z + 0.15, radome_z + 0.55, lp.z) * smoothstep(canopy_z0 + 0.35, canopy_z0 - 0.15, lp.z);
+	if (is_wing < 0.5 && is_ctrl < 0.5 && ln.y > 0.35 && lp.z < canopy_z0 + 0.04) {
+		float ag_z = smoothstep(radome_z + 0.15, radome_z + 0.55, lp.z) * smoothstep(canopy_z0 + 0.04, canopy_z0 - 0.22, lp.z);
 		float ag_x = smoothstep(canopy_x * 0.92, canopy_x * 0.45, abs(lp.x));
 		ag_mask = ag_z * ag_x * smoothstep(0.35, 0.70, ln.y);
 		col = mix(col, vec3(0.08, 0.09, 0.10), ag_mask * 0.88);
@@ -265,19 +275,21 @@ void fragment() {
 	if (is_wing < 0.5 && is_ctrl < 0.5 && abs(ln.x) > 0.60 && lp.y > 0.65 && lp.z > 3.2 && lp.z < 9.5) {
 		float fin_stripe = smoothstep(0.12, 0.03, abs(lp.y - 1.52));
 		col = mix(col, accent_col, fin_stripe * 0.90);
-		// Red star on vertical tail fin (VKS RF!)
+		// Red star on vertical tail fin (VKS RF — analytical fwidth anti-aliasing for crisp 1080p!)
 		if (faction_id == 0) {
 			vec2 fp = vec2((lp.z - 6.3) * 0.95, (lp.y - 2.35) * 0.95);
 			if (length(fp) < 0.85) {
-				if (sd_star5(fp, 0.46, 0.40) < 0.0) col = vec3(0.84, 0.10, 0.10);
-				if (sd_star5(fp, 0.38, 0.40) < 0.0) col = vec3(0.96, 0.97, 0.99);
-				if (sd_star5(fp, 0.30, 0.40) < 0.0) col = vec3(0.88, 0.11, 0.11);
+				float faa = max(length(vec2(fwidth(fp.x), fwidth(fp.y))) * 0.85, 0.006);
+				col = mix(col, vec3(0.84, 0.10, 0.10), smoothstep(faa, -faa, sd_star5(fp, 0.46, 0.40)));
+				col = mix(col, vec3(0.96, 0.97, 0.99), smoothstep(faa, -faa, sd_star5(fp, 0.38, 0.40)));
+				col = mix(col, vec3(0.88, 0.11, 0.11), smoothstep(faa, -faa, sd_star5(fp, 0.30, 0.40)));
 			}
 		}
 	}
 
-	// Stenciled 2-digit tactical BORT NUMBER on nose flanks!
-	if (is_wing < 0.5 && is_ctrl < 0.5 && abs(ln.x) > 0.52 && lp.y > -0.65 && lp.y < 0.65) {
+	// Stenciled 2-digit tactical BORT NUMBER on nose flanks (excluded from canopy rim & glass!)
+	bool near_canopy_mask = (lp.y > sill_y_ref - 0.08 && lp.z > canopy_z0 - 0.16 && lp.z < canopy_z1 + 0.12 && abs(lp.x) < canopy_x + 0.14);
+	if (is_wing < 0.5 && is_ctrl < 0.5 && !near_canopy_mask && abs(ln.x) > 0.52 && lp.y > -0.65 && lp.y < 0.65) {
 		float nz0 = mix(radome_z, canopy_z0, 0.25);
 		float nz1 = nz0 + 1.55;
 		if (lp.z > nz0 && lp.z < nz1) {
@@ -292,19 +304,28 @@ void fragment() {
 		}
 	}
 
-	// Technical warning stencils: red/yellow DANGER triangles near air intakes + NO STEP wing strips
-	if (is_wing < 0.5 && is_ctrl < 0.5 && abs(ln.x) > 0.58 && abs(lp.z - (canopy_z1 + 1.0)) < 0.42 && abs(lp.y + 0.15) < 0.32) {
-		float st_box = step(0.12, fract(lp.z * 6.0)) * step(0.25, fract(lp.y * 8.0));
+	// Technical warning stencils: anti-aliased DANGER blocks & dashed NO STEP wing strips (zero 1080p shimmer!)
+	if (is_wing < 0.5 && is_ctrl < 0.5 && abs(ln.x) > 0.58 && abs(lp.z - (canopy_z1 + 1.0)) < 0.44 && abs(lp.y + 0.15) < 0.34) {
+		float sz_aa = max(fwidth(lp.z * 6.0), 0.04);
+		float sy_aa = max(fwidth(lp.y * 8.0), 0.04);
+		float st_fade = 1.0 - clamp(max(sz_aa, sy_aa) * 1.4, 0.0, 0.88);
+		float fz = fract(lp.z * 6.0);
+		float fy = fract(lp.y * 8.0);
+		float st_box = smoothstep(0.12 - sz_aa, 0.12 + sz_aa, fz) * smoothstep(1.0, 1.0 - sz_aa, fz)
+			* smoothstep(0.25 - sy_aa, 0.25 + sy_aa, fy) * smoothstep(1.0, 1.0 - sy_aa, fy) * st_fade;
 		col = mix(col, vec3(0.92, 0.20, 0.14), st_box * 0.55);
 	}
-	if (is_ctrl < 0.5 && ln.y > 0.68 && abs(lp.x) > 2.2 && abs(lp.x) < roundel_x + 1.6 && abs(lp.z - (roundel_z - 1.25)) < 0.055) {
-		// Dashed red "NO STEP" wing warning line
-		if (fract(abs(lp.x) * 2.5) > 0.35) {
-			col = mix(col, vec3(0.82, 0.16, 0.14), 0.72);
-		}
+	if (is_ctrl < 0.5 && ln.y > 0.68 && abs(lp.x) > 2.2 && abs(lp.x) < roundel_x + 1.6 && abs(lp.z - (roundel_z - 1.25)) < 0.08) {
+		float ns_z_aa = max(fwidth(lp.z), 0.008);
+		float ns_x_aa = max(fwidth(abs(lp.x) * 2.5), 0.03);
+		float ns_line = smoothstep(0.055 + ns_z_aa, max(0.0, 0.055 - ns_z_aa), abs(lp.z - (roundel_z - 1.25)));
+		float fx_d = fract(abs(lp.x) * 2.5);
+		float ns_dash = smoothstep(0.35 - ns_x_aa, 0.35 + ns_x_aa, fx_d) * smoothstep(1.0, 1.0 - ns_x_aa, fx_d);
+		float ns_fade = 1.0 - clamp(ns_x_aa * 1.3, 0.0, 0.75);
+		col = mix(col, vec3(0.82, 0.16, 0.14), ns_line * ns_dash * ns_fade * 0.72);
 	}
 
-	// Wing National Insignia (RU Red Star / USAF Star-and-Bar) — calibrated per jet!
+	// Wing National Insignia (RU Red Star / USAF Star-and-Bar) — analytical fwidth AA (razor-smooth at 1080p!)
 	if (is_ctrl < 0.5 && ln.y > 0.52 && abs(lp.x) > 1.6 && lp.z > -1.0 && lp.z < 6.8) {
 		vec2 center = vec2(roundel_x, roundel_z);
 		if (is_wing > 0.5) {
@@ -312,24 +333,22 @@ void fragment() {
 		}
 		vec2 rp = (sym_xz - center);
 		rp.y = -rp.y;
-		if (length(rp) < 1.15) {
+		if (length(rp) < 1.18) {
+			float raa = max(length(vec2(fwidth(rp.x), fwidth(rp.y))) * 0.85, 0.006);
 			if (faction_id == 0) {
-				float d_outer = sd_star5(rp, 0.62, 0.40);
-				float d_white = sd_star5(rp, 0.52, 0.40);
-				float d_red   = sd_star5(rp, 0.42, 0.40);
-				if (d_outer < 0.0) col = vec3(0.84, 0.10, 0.10);
-				if (d_white < 0.0) col = vec3(0.95, 0.96, 0.98);
-				if (d_red   < 0.0) col = vec3(0.88, 0.11, 0.11);
+				col = mix(col, vec3(0.84, 0.10, 0.10), smoothstep(raa, -raa, sd_star5(rp, 0.62, 0.40)));
+				col = mix(col, vec3(0.95, 0.96, 0.98), smoothstep(raa, -raa, sd_star5(rp, 0.52, 0.40)));
+				col = mix(col, vec3(0.88, 0.11, 0.11), smoothstep(raa, -raa, sd_star5(rp, 0.42, 0.40)));
 			} else {
 				float r_circ = length(rp);
-				bool in_bar   = abs(rp.x) < 0.88 && abs(rp.y) < 0.20;
-				bool in_bar_w = abs(rp.x) < 0.79 && abs(rp.y) < 0.13;
-				bool in_bar_r = abs(rp.x) < 0.79 && abs(rp.y) < 0.05;
-				if (in_bar || r_circ < 0.44) col = vec3(0.10, 0.18, 0.42);
-				if (in_bar_w) col = vec3(0.94, 0.95, 0.98);
-				if (in_bar_r) col = vec3(0.82, 0.12, 0.14);
-				if (r_circ < 0.38) col = vec3(0.10, 0.18, 0.42);
-				if (sd_star5(rp, 0.33, 0.40) < 0.0) col = vec3(0.95, 0.96, 0.99);
+				float d_bar   = max(abs(rp.x) - 0.88, abs(rp.y) - 0.20);
+				float d_bar_w = max(abs(rp.x) - 0.79, abs(rp.y) - 0.13);
+				float d_bar_r = max(abs(rp.x) - 0.79, abs(rp.y) - 0.05);
+				col = mix(col, vec3(0.10, 0.18, 0.42), smoothstep(raa, -raa, min(d_bar, r_circ - 0.44)));
+				col = mix(col, vec3(0.94, 0.95, 0.98), smoothstep(raa, -raa, d_bar_w));
+				col = mix(col, vec3(0.82, 0.12, 0.14), smoothstep(raa, -raa, d_bar_r));
+				col = mix(col, vec3(0.10, 0.18, 0.42), smoothstep(raa, -raa, r_circ - 0.38));
+				col = mix(col, vec3(0.95, 0.96, 0.99), smoothstep(raa, -raa, sd_star5(rp, 0.33, 0.40)));
 			}
 		}
 	}
@@ -413,29 +432,67 @@ void fragment() {
 		col = mix(col, mix(vec3(0.42, 0.44, 0.48), accent_col, camo_type == 4 ? 0.85 : 0.30), nose_ring);
 		met = mix(met, 0.65, nose_ring * 0.6);
 
-		// ZONE B: CRISP TRANSPARENT CANOPY CUTOUT (pure glass on canopy_glass pass; razor-sharp metal bow frames stay solid!)
-		float c_zf = smoothstep(canopy_z0 - 0.12, canopy_z0 + 0.18, lp.z);
-		float c_zr = smoothstep(canopy_z1 + 0.14, canopy_z1 - 0.20, lp.z);
-		float c_x  = smoothstep(canopy_x + 0.06, canopy_x * 0.76, abs(lp.x));
-		float c_y  = smoothstep(canopy_y - 0.04, canopy_y + 0.12, lp.y) * smoothstep(0.05, 0.26, ln.y);
+		// ZONE B: CRISP WATERTIGHT TRANSPARENT CANOPY CUTOUT (matched 1:1 with canopy_glass.gdshader!)
+		// Note: Do NOT gate c_y on ln.y — steep vertical side panes, flat armored windscreens (A-10C/Su-25/F-14D),
+		// and inner double-walled .obj glass sheets MUST ALL be discarded so zero livery texture ever paints onto glass!
+		float c_zf = smoothstep(canopy_z0 - 0.08, canopy_z0 + 0.14, lp.z);
+		float c_zr = smoothstep(canopy_z1 + 0.08, canopy_z1 - 0.16, lp.z);
+		float c_x  = smoothstep(canopy_x + 0.04, canopy_x * 0.78, abs(lp.x));
+		float c_y  = smoothstep(sill_y_ref - 0.03, sill_y_ref + 0.08, lp.y);
 		float canopy_m = c_zf * c_zr * c_x * c_y;
-		if (canopy_m > 0.26) {
+		if (canopy_m > 0.24) {
 			float glass_f = smoothstep(0.32, 0.56, canopy_m);
-			float z_arch = mix(canopy_z0, canopy_z1, 0.38);
-			float bow_mid = smoothstep(0.095, 0.032, abs(lp.z - z_arch));
-			float bow_rim = smoothstep(0.50, 0.34, canopy_m);
-			float frame_m = max(bow_mid, bow_rim) * smoothstep(0.26, 0.44, canopy_m);
-			// Cut out pure glass window cleanly so NO hull texture ever covers the windshield!
-			if (glass_f > 0.48 && frame_m < 0.44) {
+			float z_arch = mix(canopy_z0, canopy_z1, 0.36);
+			float bow_mid = has_bow_arch * smoothstep(0.068, 0.022, abs(lp.z - z_arch));
+			float bow_rim = smoothstep(0.54, 0.34, canopy_m);
+			float frame_m = max(bow_mid, bow_rim) * smoothstep(0.24, 0.44, canopy_m);
+			// Cut out ONLY the pure glass interior; canopy_glass overlaps under frame_m so ZERO razor slits open at edges!
+			if (glass_f > 0.50 && frame_m < 0.42) {
 				discard;
 			}
-			// Crisp dark metallic titanium canopy frame & bezel rim
-			vec3 frame_c = vec3(0.13, 0.15, 0.19);
-			float fm_blend = clamp(max(frame_m, glass_f * 0.90), 0.0, 1.0);
+			// Crisp dark metallic titanium canopy frame & bezel rim (zero hull rivets/camo bleeding onto bezel!)
+			vec3 frame_c = vec3(0.10, 0.12, 0.15);
+			float fm_blend = clamp(max(frame_m, glass_f * 0.96), 0.0, 1.0);
 			col = mix(col, frame_c, fm_blend);
-			met = mix(met, 0.78, fm_blend);
+			met = mix(met, 0.74, fm_blend);
 			rgh = mix(rgh, 0.26, fm_blend);
-			normal_depth = mix(normal_depth, 0.10, fm_blend);
+			clearcoat_val = mix(clearcoat_val, 0.35, fm_blend);
+			normal_depth = mix(normal_depth, 0.03, fm_blend);
+		}
+		// Discard leftover baked low-poly .obj interior decks/bulkheads strictly inside the cockpit well
+		// (e.g. Su-27SM/MiG-21/F-22A/F-14D/A-10C/Su-25SM internal slabs); sealed watertight by ExtCockpitTub below!
+		float well_len = max(0.25, canopy_z1 - canopy_z0);
+		float well_u = clamp((lp.z - canopy_z0) / well_len, 0.0, 1.0);
+		float well_taper = mix(0.58, 1.0, sin(well_u * 3.14159265));
+		if (lp.z > canopy_z0 + 0.18 && lp.z < canopy_z1 - 0.12
+				&& abs(lp.x) < canopy_x * 0.78 * well_taper
+				&& lp.y > canopy_floor_y - 0.08 && lp.y < sill_y_ref + 0.12
+				&& abs(ln.x) < 0.80) {
+			discard;
+		}
+		// Winding-independent geometric INSIDE-wall test (immune to inverted/mixed .obj triangle winding!):
+		// Never paint sunlit exterior camo/rivets onto the inside wall of the fuselage seen through the canopy!
+		if (lp.z > canopy_z0 - 0.22 && lp.z < canopy_z1 + 0.45
+				&& abs(lp.x) < canopy_x * 1.18
+				&& lp.y > canopy_floor_y - 0.32) {
+			vec3 g_cross = cross(dFdx(v_lpos), dFdy(v_lpos));
+			if (dot(g_cross, g_cross) > 1e-12) {
+				vec3 fn = normalize(g_cross);
+				vec3 to_cam = v_cam_lpos - v_lpos;
+				if (dot(fn, to_cam) < 0.0) {
+					fn = -fn;
+				}
+				vec2 rad_xy = vec2(lp.x, lp.y - (canopy_floor_y - 0.22));
+				bool is_inner_side = (length(rad_xy) > 0.14 && dot(normalize(rad_xy), fn.xy) < -0.32);
+				bool is_inner_aft_cowl = (lp.z > canopy_z1 - 0.22 && abs(lp.x) < canopy_x * 0.96 && lp.y > canopy_y - 0.02 && (fn.y < -0.18 || fn.z < -0.58));
+				if (is_inner_side || is_inner_aft_cowl) {
+					col = interior_col * 0.54;
+					met = 0.14;
+					rgh = 0.90;
+					clearcoat_val = 0.0;
+					normal_depth = 0.0;
+				}
+			}
 		}
 
 		// ZONE C: HEAT-TEMPERED TITANIUM / STEEL ENGINE BAY & EXHAUST FAIRINGS (clamped strictly to engine nacelle height & width!)

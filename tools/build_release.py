@@ -1,6 +1,6 @@
 """
 Builds the single-file autonomous SkyStrike3D_Setup.exe (SFX GUI installer),
-native SkyStrike3D.exe launcher, and SHA256SUMS.txt for GitHub Releases (v2.2.0).
+native SkyStrike3D.exe launcher, and SHA256SUMS.txt for GitHub Releases (v2.2.5).
 Usage:
     python tools/build_release.py [--src "C:\\GAMES\\SkyStrike3D-AAA 2.0"] [--out "C:\\path\\to\\out"]
 """
@@ -51,7 +51,7 @@ def main():
     launcher_exe = os.path.join(src_root, "SkyStrike3D.exe")
     launcher2_exe = os.path.join(src_root, "SkyStrike3D_2.0.exe")
 
-    print("1/4 Compiling SkyStrike3D.exe launcher & Setup SFX stub (v2.2.0)...")
+    print("1/4 Compiling SkyStrike3D.exe launcher & Setup SFX stub (v2.2.5)...")
     compile_cs(
         os.path.join(tools_dir, "SkyStrikeLauncher.cs"),
         launcher_exe,

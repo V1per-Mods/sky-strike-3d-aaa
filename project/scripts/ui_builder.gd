@@ -559,7 +559,7 @@ func build_all(game) -> void:
 
 	var brand_vb := VBoxContainer.new(); brand_vb.add_theme_constant_override("separation", 0)
 	brand_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	var lb := Label.new(); lb.text = " SKY STRIKE 3D  //  2.2"
+	var lb := Label.new(); lb.text = " SKY STRIKE 3D  //  2.2.5"
 	lb.add_theme_font_size_override("font_size", 16); lb.add_theme_color_override("font_color", COL_STEEL_TXT)
 	var lsub := Label.new(); lsub.text = "  ТВД ИРАН · +44°C · VULKAN FORWARD+ · 1:1 COCKPITS"
 	lsub.add_theme_font_size_override("font_size", 9); lsub.add_theme_color_override("font_color", COL_AMBER_SOFT)
@@ -1036,9 +1036,11 @@ func _build_tab_graphics(game, parent: MarginContainer) -> void:
 	opt_aa.item_selected.connect(func(i: int):
 		var mode_k := String(SettingsManager.AA_OPTIONS[i][0])
 		game.settings.aa_mode = mode_k
+		if mode_k != "off" and game.settings.pixel_scale_mode == "pixel_crisp":
+			game.settings.pixel_scale_mode = "auto"
 		# Suggest standard scale ONCE on preset pick without locking manual slider!
 		match mode_k:
-			"fsr2_native": game.settings.render_scale = 1.0
+			"fxaa", "taa", "fsr2_native", "msaa2", "msaa2_taa", "msaa4_taa": game.settings.render_scale = 1.0
 			"fsr2_quality": game.settings.render_scale = 0.67
 			"fsr2_balanced": game.settings.render_scale = 0.59
 			"fsr2_perf": game.settings.render_scale = 0.50
@@ -1046,7 +1048,7 @@ func _build_tab_graphics(game, parent: MarginContainer) -> void:
 	)
 	opt_msaa = opt_aa
 
-	var rfs := _make_slider_row(aa_vb, "Резкость FSR / CAS:", 0.0, 2.0, 0.05, 178)
+	var rfs := _make_slider_row(aa_vb, "Мягкость FSR (0=резко):", 0.0, 2.0, 0.05, 178)
 	sl_fsr_sharp = rfs[0]; lv_fsr_sharp = rfs[1]
 	sl_fsr_sharp.value_changed.connect(func(v: float): game.settings.fsr_sharpness = v; lv_fsr_sharp.text = "%.2f" % v; game.settings.save_settings(); game.apply_all_graphics(false))
 
@@ -1814,7 +1816,7 @@ func show_brand_splash(game, duration: float = 4.2) -> void:
 	vb.add_theme_constant_override("separation", 4); tbox.add_child(vb)
 
 	var l_kicker := Label.new()
-	l_kicker.text = "V1PER-MODS  //  EDITION 2.2  ·  GODOT 4.7 VULKAN FORWARD+  ·  +44°C"
+	l_kicker.text = "V1PER-MODS  //  EDITION 2.2.5  ·  GODOT 4.7 VULKAN FORWARD+  ·  +44°C"
 	l_kicker.add_theme_font_size_override("font_size", 11); l_kicker.add_theme_color_override("font_color", COL_AMBER)
 	vb.add_child(l_kicker)
 
