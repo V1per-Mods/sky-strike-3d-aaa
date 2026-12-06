@@ -12,9 +12,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Sky Strike 3D — 2.0 Installer")]
 [assembly: AssemblyProduct("Sky Strike 3D — 2.0")]
-[assembly: AssemblyDescription("Автономный установщик Sky Strike 3D — 2.0 Vulkan Edition (v2.0.0)")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyDescription("Автономный установщик Sky Strike 3D — 2.0 Vulkan Edition (v2.1.0)")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 
 static class InstallerApp
 {
@@ -341,7 +341,7 @@ static class InstallEngine
                     if (key != null)
                     {
                         key.SetValue("DisplayName", "Sky Strike 3D — 2.0");
-                        key.SetValue("DisplayVersion", "2.0.0");
+                        key.SetValue("DisplayVersion", "2.1.0");
                         key.SetValue("Publisher", "V1per-Mods (Open-Source)");
                         key.SetValue("DisplayIcon", icoPath);
                         key.SetValue("InstallLocation", targetDir);
@@ -392,7 +392,7 @@ class SetupForm : Form
 
     public SetupForm()
     {
-        Text = "Установка Sky Strike 3D — 2.0 (v2.0.0)";
+        Text = "Установка Sky Strike 3D — 2.0 (v2.1.0)";
         Size = new Size(575, 430);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -431,8 +431,8 @@ class SetupForm : Form
         lblMode = new Label
         {
             Text = isSfx
-                ? string.Format("● Полный автономный установщик v2.0.0 ({0:0.0} МБ) · Нужно ~600 МБ на диске · Без прав админа", zL / (1024.0 * 1024.0))
-                : "● Установщик v2.0.0 · Нужно ~600 МБ на диске · Лицензия GNU GPL v3.0",
+                ? string.Format("● Полный автономный установщик v2.1.0 ({0:0.0} МБ) · Нужно ~600 МБ на диске · Без прав админа", zL / (1024.0 * 1024.0))
+                : "● Установщик v2.1.0 · Нужно ~600 МБ на диске · Лицензия GNU GPL v3.0",
             Font = new Font("Segoe UI", 8.3f),
             ForeColor = Color.FromArgb(135, 198, 235),
             Location = new Point(24, 104),

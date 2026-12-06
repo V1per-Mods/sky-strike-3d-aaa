@@ -267,6 +267,8 @@ func _ready() -> void:
 
 	ui_builder = UiBuilder.new()
 	ui_builder.build_all(self)
+	if rain_overlay_mat != null:
+		rain_overlay_mat.set_shader_parameter("fbm_tex", WorldBuilder.get_shared_fbm_tex(tex_cache))
 
 	_rebuild_world()
 	_build_hangar_stage()
@@ -615,9 +617,9 @@ func _build_hangar_stage() -> void:
 	hangar_refl_probe.position = Vector3(0.0, 6.0, 0.0)
 	hangar_refl_probe.size = Vector3(96.0, 56.0, 96.0)
 	hangar_refl_probe.box_projection = true
-	hangar_refl_probe.enable_shadows = true
+	hangar_refl_probe.enable_shadows = false
 	hangar_refl_probe.intensity = 1.0
-	hangar_refl_probe.max_distance = 160.0
+	hangar_refl_probe.max_distance = 120.0
 	hangar_refl_probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
 	hangar_refl_probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	hangar_root.add_child(hangar_refl_probe)
@@ -899,7 +901,7 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 	var tk_cb := settings.get_primary_key_name("cobra")
 	if sam_active:
 		var w_hint := "[1–2]: ЗУР/ЗСУ" if bool(sam_spec.get("has_gun", false)) else "[1]: ЗУР (1:1)"
-		_show_banner("🛡 ДЕЖУРСТВО ПВО · [WASD/Мышь]: наведение | [Space/ЛКМ]: огонь | %s | [%s]: в самолёт!" % [w_hint, settings.get_primary_key_name("switch_role")], Color(0.32, 0.96, 0.58), 5.5)
+		_show_banner("ДЕЖУРСТВО ПВО  //  [WASD/Мышь]: наведение · [Space/ЛКМ]: огонь · %s · [%s]: авиация" % [w_hint, settings.get_primary_key_name("switch_role")], Color(0.32, 0.94, 0.54), 5.5)
 	elif is_online:
 		_show_banner("ОНЛАЙН 6 НА 6 · [%s] / [%s]: ТЯГА И ФОРСАЖ ДЛЯ ВЗЛЁТА!" % [tk_up, tk_ab], Color(0.38, 0.92, 1.0), 5.0)
 	else:
@@ -1113,9 +1115,10 @@ func _process(delta: float) -> void:
 
 	# Sync animated jet meshes (control surfaces, TVC nozzles, iris petals, gear, airbrake, pylons)
 	var is_cp := (not sam_active and cam_mode == 1)
+	var cam_p := cam.position
 	for j in jets:
 		if j.state != "dead":
-			builder.sync_jet_visuals(j, dt, is_cp and j.is_player)
+			builder.sync_jet_visuals(j, dt, is_cp and j.is_player, j.pos.distance_squared_to(cam_p))
 
 	# Step pooled combat VFX
 	vfx.step_visual_fx(dt, cam.position)
@@ -2636,7 +2639,7 @@ func _step_jet_fires_and_debris(dt: float) -> void:
 					fn.queue_free()
 				j.fire_spots.remove_at(fi)
 				if j.is_player:
-					_show_banner("✓ ПОЖАР ПОТУШЕН!", Color(0.32, 0.96, 0.58), 2.2)
+					_show_banner("[ OK ] ПОЖАР ПОТУШЕН", Color(0.32, 0.94, 0.54), 2.2)
 				continue
 			if out_c != null and is_instance_valid(out_c):
 				var flk := 0.84 + 0.24 * sin(tm * 24.0 + ph) + 0.12 * cos(tm * 39.0 + ph * 1.7)
@@ -3230,7 +3233,7 @@ func _check_sonic_boom(j: AircraftSpecs.Jet, dt: float) -> void:
 			_play_sfx_bus("sonic_boom", -2.0 if j.is_player else lerpf(-16.0, -5.0, 1.0 - d / 4800.0), SettingsManager.BUS_ENV, 0.04)
 		if j.is_player:
 			shake_mag = maxf(shake_mag, 0.18)
-			_show_banner("⚡ ХЛОПОК ЗВУКОВОГО БАРЬЕРА · MACH %.2f!" % mach, Color(0.45, 0.92, 1.0), 2.4)
+			_show_banner("ЗВУКОВОЙ БАРЬЕР ПРОЙДЕН  //  MACH %.2f" % mach, Color(0.92, 0.74, 0.28), 2.4)
 	elif mach < 0.94:
 		j.was_supersonic = false
 	if mach >= 5.0 and not j.was_hypersonic:
@@ -3744,7 +3747,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				p.apu_active = false
 				p.throttle = maxf(p.throttle, 1.05)
-				_show_banner("🔥 ФОРСАЖ ВКЛЮЧЁН (118%)", Color(1.0, 0.68, 0.22), 1.6)
+				_show_banner("ФОРСАЖ ВКЛЮЧЁН  //  118%", Color(0.98, 0.66, 0.18), 1.6)
 		else:
 			p.throttle = minf(p.throttle, 0.94)
 			_show_banner("● МАКСИМАЛ / КРЕЙСЕР (94%)", Color(0.42, 0.90, 1.0), 1.4)
@@ -3888,11 +3891,24 @@ func _update_hud_panels() -> void:
 		var act_slot := 1 if (sam_wpn == 2 and has_gun_h) else 0
 		for i in range(6):
 			wpn_slot_titles[i].text = st[i]; wpn_slot_subs[i].text = ss[i]
-			wpn_slot_sbs[i].bg_color = Color(0.20, 0.78, 0.45, 0.44) if i == act_slot else (Color(0.18, 0.14, 0.14, 0.18) if (i == 1 and not has_gun_h) else Color(1, 1, 1, 0.06))
+			var ssb: StyleBoxFlat = wpn_slot_sbs[i]
+			if i == act_slot:
+				ssb.bg_color = Color(0.08, 0.20, 0.12, 0.92)
+				ssb.border_color = Color(0.28, 0.94, 0.52, 0.96)
+				ssb.border_width_top = 3
+			elif i == 1 and not has_gun_h:
+				ssb.bg_color = Color(0.05, 0.04, 0.04, 0.62)
+				ssb.border_color = Color(0.26, 0.20, 0.20, 0.45)
+				ssb.border_width_top = 1
+			else:
+				ssb.bg_color = Color(0.042, 0.050, 0.062, 0.84)
+				ssb.border_color = Color(0.24, 0.28, 0.34, 0.52)
+				ssb.border_width_top = 1
 		hud_alert_panel.visible = (locked_target != null and lock_progress >= 0.72 and sam_radar_on)
 		if hud_alert_panel.visible:
-			hud_alert_sb.bg_color = Color(0.68, 0.12, 0.12, 0.90)
-			lbl_alert.text = "ЗАХВАТ: %s (%.1f км) — ОГОНЬ!" % [String(locked_target.spec["name"]), Vector3(sam["pos"]).distance_to(locked_target.pos) / 1000.0]
+			hud_alert_sb.bg_color = Color(0.46, 0.08, 0.07, 0.92)
+			hud_alert_sb.border_color = Color(1.0, 0.28, 0.20, 0.96)
+			lbl_alert.text = "ЗАХВАТ: %s  (%.1f КМ)  //  ОГОНЬ" % [String(locked_target.spec["name"]), Vector3(sam["pos"]).distance_to(locked_target.pos) / 1000.0]
 		hud_banner_panel.visible = (banner_timer > 0.0 and banner_text != "")
 		if hud_banner_panel.visible:
 			lbl_banner.text = banner_text; lbl_banner.add_theme_color_override("font_color", banner_color)
@@ -3931,7 +3947,7 @@ func _update_hud_panels() -> void:
 		"СВЕРХМАНЁВР" if p.maneuver_mode else "ЭДСУ",
 		CAM_MODE_NAMES[cam_mode].split(" ")[0]
 	]
-	lbl_gear_apu.add_theme_color_override("font_color", Color(0.96, 0.54, 1.0) if p.maneuver_mode else (Color(0.98, 0.85, 0.35) if p.gear_down else Color(0.38, 0.92, 0.62)))
+	lbl_gear_apu.add_theme_color_override("font_color", Color(0.98, 0.68, 0.16) if p.maneuver_mode else (Color(0.95, 0.80, 0.30) if p.gear_down else Color(0.36, 0.90, 0.56)))
 
 	var eff_rcs := AircraftSpecs.effective_rcs(p)
 	var base_st := float(p.spec["stealth"])
@@ -3956,12 +3972,25 @@ func _update_hud_panels() -> void:
 	for i in range(6):
 		wpn_slot_titles[i].text = titles[i]; wpn_slot_subs[i].text = subs[i]
 		var act := (i == p.selected_wpn)
-		var bc := Color(0.22, 0.65, 0.95, 0.44) if act else Color(1, 1, 1, 0.06)
-		if act and i == 1: bc = Color(0.95, 0.78, 0.12, 0.38)
-		elif act and i == 2: bc = Color(0.95, 0.28, 0.28, 0.42)
-		elif act and i == 3: bc = Color(0.20, 0.85, 0.95, 0.42)
-		elif act and i == 4: bc = Color(0.22, 0.88, 0.42, 0.44)
-		wpn_slot_sbs[i].bg_color = bc
+		var ssb: StyleBoxFlat = wpn_slot_sbs[i]
+		if act:
+			var bg_a := Color(0.10, 0.13, 0.16, 0.94)
+			var bd_a := Color(0.84, 0.89, 0.94, 0.96)
+			if i == 1:
+				bg_a = Color(0.16, 0.12, 0.04, 0.94); bd_a = Color(0.96, 0.72, 0.18, 0.98)
+			elif i == 2:
+				bg_a = Color(0.20, 0.06, 0.05, 0.94); bd_a = Color(1.0, 0.28, 0.22, 0.98)
+			elif i == 3:
+				bg_a = Color(0.05, 0.14, 0.17, 0.94); bd_a = Color(0.32, 0.86, 0.96, 0.98)
+			elif i == 4:
+				bg_a = Color(0.06, 0.16, 0.09, 0.94); bd_a = Color(0.28, 0.92, 0.48, 0.98)
+			ssb.bg_color = bg_a
+			ssb.border_color = bd_a
+			ssb.border_width_top = 3
+		else:
+			ssb.bg_color = Color(0.042, 0.050, 0.062, 0.84)
+			ssb.border_color = Color(0.24, 0.28, 0.34, 0.52)
+			ssb.border_width_top = 1
 
 	# Alerts
 	var inc_arh := 99.0; var inc_ir := 99.0
@@ -3974,32 +4003,41 @@ func _update_hud_panels() -> void:
 	var d_home := p.pos.distance_to(home_p)
 	var show_a := true
 	if inc_arh < 12.0:
-		hud_alert_sb.bg_color = Color(0.70, 0.08, 0.08, 0.92)
-		lbl_alert.text = "⚠ АРГСН / ЗУР — %.1f с! ОТВОРОТ 90° + ДО [%s] / НИЖЕ 200м / ЗА ХРЕБЕТ!" % [inc_arh, k_cm]
+		hud_alert_sb.bg_color = Color(0.46, 0.06, 0.05, 0.94)
+		hud_alert_sb.border_color = Color(1.0, 0.24, 0.18, 0.98)
+		lbl_alert.text = "[ ! ] АРГСН / ЗУР — %.1f с  //  ОТВОРОТ 90° + ДО [%s] / НИЖЕ 200м" % [inc_arh, k_cm]
 	elif inc_ir < 10.0:
-		hud_alert_sb.bg_color = Color(0.68, 0.44, 0.04, 0.92)
-		lbl_alert.text = "⚠ ИК-РАКЕТА — %.1f с! СБРОСЬТЕ ФОРСАЖ + ЛТЦ [%s]!" % [inc_ir, k_cm] if not no_fl else "⚠ ИК-РАКЕТА — %.1f с! УХОДИТЕ НА ГИПЕРЗВУКЕ!" % inc_ir
+		hud_alert_sb.bg_color = Color(0.42, 0.24, 0.03, 0.94)
+		hud_alert_sb.border_color = Color(0.98, 0.72, 0.16, 0.98)
+		lbl_alert.text = "[ ! ] ИК-РАКЕТА — %.1f с  //  СБРОС ФОРСАЖА + ЛТЦ [%s]" % [inc_ir, k_cm] if not no_fl else "[ ! ] ИК-РАКЕТА — %.1f с  //  УХОД НА ГИПЕРЗВУКЕ" % inc_ir
 	elif p.cobra_phase != 0:
-		hud_alert_sb.bg_color = Color(0.46, 0.12, 0.56, 0.90)
-		lbl_alert.text = "🐍 КОБРА ПУГАЧЁВА · AoA %.0f° · СКР %d км/ч" % [rad_to_deg(p.aoa_rad), kmh]
+		hud_alert_sb.bg_color = Color(0.40, 0.12, 0.03, 0.94)
+		hud_alert_sb.border_color = Color(1.0, 0.38, 0.12, 0.98)
+		lbl_alert.text = "КОБРА ПУГАЧЁВА  //  AoA %.0f°  ·  СКР %d КМ/Ч" % [rad_to_deg(p.aoa_rad), kmh]
 	elif p.stall_factor > 0.45:
-		hud_alert_sb.bg_color = Color(0.72, 0.14, 0.08, 0.92)
-		lbl_alert.text = "⚠ СВАЛИВАНИЕ! НОС ВНИЗ [%s] И ПОЛНЫЙ ФОРСАЖ [%s]!" % [settings.get_primary_key_name("pitch_down"), settings.get_primary_key_name("afterburner")]
+		hud_alert_sb.bg_color = Color(0.48, 0.08, 0.05, 0.94)
+		hud_alert_sb.border_color = Color(1.0, 0.28, 0.18, 0.98)
+		lbl_alert.text = "[ ! ] СВАЛИВАНИЕ  //  НОС ВНИЗ [%s] + ФОРСАЖ [%s]" % [settings.get_primary_key_name("pitch_down"), settings.get_primary_key_name("afterburner")]
 	elif agl < 52 and p.vel.y < -22.0 and p.state == "flying":
-		hud_alert_sb.bg_color = Color(0.74, 0.12, 0.08, 0.94)
-		lbl_alert.text = "⚠ ОПАСНАЯ ВЫСОТА! ТЯНИТЕ НА СЕБЯ [%s]!" % settings.get_primary_key_name("pitch_up")
+		hud_alert_sb.bg_color = Color(0.50, 0.07, 0.05, 0.95)
+		hud_alert_sb.border_color = Color(1.0, 0.24, 0.16, 0.98)
+		lbl_alert.text = "[ ! ] ОПАСНАЯ ВЫСОТА  //  РУЧКУ НА СЕБЯ [%s]" % settings.get_primary_key_name("pitch_up")
 	elif p.state == "runway":
-		hud_alert_sb.bg_color = Color(0.08, 0.48, 0.26, 0.90)
-		lbl_alert.text = "ВПП ГОТОВА — УДЕРЖИВАЙТЕ [%s] ИЛИ НАЖМИТЕ [%s] ДЛЯ ВЗЛЁТА!" % [settings.get_primary_key_name("throttle_up"), settings.get_primary_key_name("afterburner")]
+		hud_alert_sb.bg_color = Color(0.06, 0.24, 0.14, 0.88)
+		hud_alert_sb.border_color = Color(0.32, 0.84, 0.50, 0.86)
+		lbl_alert.text = "ВПП ГОТОВА  //  УДЕРЖИВАЙТЕ [%s] ИЛИ [%s] ДЛЯ ВЗЛЁТА" % [settings.get_primary_key_name("throttle_up"), settings.get_primary_key_name("afterburner")]
 	elif p.state == "servicing":
-		hud_alert_sb.bg_color = Color(0.06, 0.46, 0.28, 0.90)
-		lbl_alert.text = "ОБСЛУЖИВАНИЕ НА ВПП: РЕМОНТ ПОДСИСТЕМ · ТОПЛИВО · ПИЛОНЫ (%d%%)" % int(p.service_prog * 100.0)
+		hud_alert_sb.bg_color = Color(0.06, 0.24, 0.15, 0.88)
+		hud_alert_sb.border_color = Color(0.34, 0.86, 0.54, 0.86)
+		lbl_alert.text = "ОБСЛУЖИВАНИЕ НА ВПП: РЕМОНТ · ТОПЛИВО · БК (%d%%)" % int(p.service_prog * 100.0)
 	elif p.state == "landing":
-		hud_alert_sb.bg_color = Color(0.06, 0.44, 0.26, 0.90)
-		lbl_alert.text = "АВТОПОСАДКА ILS · [%s] ОТМЕНА" % settings.get_primary_key_name("autoland")
+		hud_alert_sb.bg_color = Color(0.05, 0.22, 0.14, 0.88)
+		hud_alert_sb.border_color = Color(0.32, 0.84, 0.52, 0.86)
+		lbl_alert.text = "АВТОПОСАДКА ILS  //  [%s] ОТМЕНА" % settings.get_primary_key_name("autoland")
 	elif d_home < 4200.0 and p.state == "flying" and match_time > 20.0 and (p.forward().dot(((AircraftSpecs.BASE_RU if p.faction == "RU" else AircraftSpecs.BASE_US) - p.pos).normalized()) > 0.25 or p.gear_down):
-		hud_alert_sb.bg_color = Color(0.05, 0.38, 0.24, 0.88)
-		lbl_alert.text = "ГЛИССАДА ILS (%.1f км) · [%s] ШАССИ · [%s] АВТОПОСАДКА" % [d_home / 1000.0, settings.get_primary_key_name("gear_toggle"), settings.get_primary_key_name("autoland")]
+		hud_alert_sb.bg_color = Color(0.05, 0.20, 0.13, 0.86)
+		hud_alert_sb.border_color = Color(0.32, 0.84, 0.52, 0.82)
+		lbl_alert.text = "ГЛИССАДА ILS (%.1f км)  ·  [%s] ШАССИ  ·  [%s] АВТОПОСАДКА" % [d_home / 1000.0, settings.get_primary_key_name("gear_toggle"), settings.get_primary_key_name("autoland")]
 	else:
 		show_a = false
 	hud_alert_panel.visible = show_a
@@ -4012,10 +4050,10 @@ func _update_hud_panels() -> void:
 
 func _refresh_menu_cards() -> void:
 	if btn_fac_ru != null and btn_fac_us != null:
-		btn_fac_ru.text = "★ ПВО РФ (8 ЗРК)" if game_role == "sam" else "★ ВКС РФ (6 бортов)"
-		btn_fac_us.text = "✪ ПВО НАТО (8 ЗРК)" if game_role == "sam" else "✪ ВВС США (6 бортов)"
-		btn_fac_ru.add_theme_stylebox_override("normal", ui_builder.style_card_sel if selected_faction == "RU" else ui_builder.style_card_norm)
-		btn_fac_us.add_theme_stylebox_override("normal", ui_builder.style_card_sel if selected_faction == "US" else ui_builder.style_card_norm)
+		btn_fac_ru.text = "ПВО РФ  ·  8 ЗРК" if game_role == "sam" else "ВКС РФ  ·  6 БОРТОВ"
+		btn_fac_us.text = "ПВО НАТО  ·  8 ЗРК" if game_role == "sam" else "ВВС США  ·  6 БОРТОВ"
+		ui_builder._set_card_selected(btn_fac_ru, selected_faction == "RU")
+		ui_builder._set_card_selected(btn_fac_us, selected_faction == "US")
 
 	if game_role == "sam":
 		var slist: Array = GroundBuilder.SAM_ROSTER.get(selected_faction, GroundBuilder.SAM_ROSTER["RU"])
@@ -4026,10 +4064,10 @@ func _refresh_menu_cards() -> void:
 			if i < slist.size():
 				var sp: Dictionary = slist[i]
 				var sel := (String(sp["id"]) == selected_sam_id)
-				var cold_b := " ❄" if String(sp.get("launch_style", "")) == "vls_cold" else ""
+				var cold_b := " [ВПУ]" if String(sp.get("launch_style", "")) == "vls_cold" else ""
 				b.visible = true
-				b.text = "%s%s%s\n%s · РЛС %.0f км" % ["▶ " if sel else "", String(sp["name"]), cold_b, String(sp["short"]), float(sp["radar_km"])]
-				b.add_theme_stylebox_override("normal", ui_builder.style_card_sel if sel else ui_builder.style_card_norm)
+				b.text = "%s%s%s\n%s · РЛС %.0f км" % ["▸ " if sel else "", String(sp["name"]), cold_b, String(sp["short"]), float(sp["radar_km"])]
+				ui_builder._set_card_selected(b, sel)
 			else:
 				b.visible = false
 	else:
@@ -4039,15 +4077,15 @@ func _refresh_menu_cards() -> void:
 			if i < list.size():
 				var sp: Dictionary = list[i]
 				var sel := (String(sp["id"]) == selected_ac_id)
-				var cbadge := " 🐍" if int(sp.get("cobra_tier", 0)) >= 2 else ""
+				var cbadge := " [УВТ]" if bool(sp.get("tvc", false)) else (" [СМ]" if int(sp.get("cobra_tier", 0)) >= 2 else "")
 				b.visible = true
-				b.text = "%s%s%s\n%s · %d км/ч" % ["▶ " if sel else "", String(sp["name"]), cbadge, String(sp["role"]), int(sp["kmh"])]
-				b.add_theme_stylebox_override("normal", ui_builder.style_card_sel if sel else ui_builder.style_card_norm)
+				b.text = "%s%s%s\n%s · %d км/ч" % ["▸ " if sel else "", String(sp["name"]), cbadge, String(sp["role"]), int(sp["kmh"])]
+				ui_builder._set_card_selected(b, sel)
 			else:
 				b.visible = false
 
-	btn_role_pilot.add_theme_stylebox_override("normal", ui_builder.style_card_sel if game_role == "pilot" else ui_builder.style_card_norm)
-	btn_role_sam.add_theme_stylebox_override("normal", ui_builder.style_card_sel if game_role == "sam" else ui_builder.style_card_norm)
+	ui_builder._set_card_selected(btn_role_pilot, game_role == "pilot")
+	ui_builder._set_card_selected(btn_role_sam, game_role == "sam")
 
 	if game_role == "sam":
 		var sp: Dictionary = sam_spec
@@ -4104,14 +4142,12 @@ func _refresh_menu_cards() -> void:
 			]
 		)
 
-	var w_map := {"clear": "Ясно 4K", "sunset": "Закат 4K", "storm": "Гроза"}
-	var g_map := {"low": "Низкие", "medium": "Средние (WT)", "high": "Высокие", "ultra": "Ультра"}
+	var g_map := {"ulq": "ULQ", "low": "Низкие", "medium": "Средние", "high": "Высокие", "movie": "Кино + RT"}
 	var cm_map := {"kb_assisted": "Клавиатура (СДУ)", "kb_full": "Клавиатура (Full-Real)", "mouse_kb": "Мышь + Клав."}
-	lbl_menu_status.text = "Сложность: %s · %s\nПогода: %s · Графика: %s" % [
-		settings.get_diff_label(),
+	lbl_menu_status.text = "СЛОЖНОСТЬ: %s  ·  %s\nГРАФИКА: %s  ·  ТВД: ИРАН 84×84" % [
+		settings.get_diff_label().to_upper(),
 		String(cm_map.get(settings.control_mode, "Клавиатура")),
-		String(w_map.get(settings.weather, "Ясно")),
-		String(g_map.get(settings.quality_preset, "Средние"))
+		String(g_map.get(settings.quality_preset, "Высокие"))
 	]
 
 
@@ -4181,14 +4217,14 @@ func _format_ip_summary() -> String:
 		lines.append("• Внешний IP (UPnP открыт!): %s" % net_ext_ip)
 	if lines.is_empty():
 		lines.append("• Локальный IP: 127.0.0.1")
-	lines.append("• Как играть с другом: 1) Хост жмёт «Создать лобби» → «📋 Мой IP». 2) Друг вставляет IP и жмёт «Подключиться». Через интернет: UPnP или Radmin VPN.")
+	lines.append("• Инструкция: 1) Хост жмёт «Создать лобби» → «Копир. IP». 2) Друг вставляет IP и жмёт «Подключиться». Через интернет: UPnP или Radmin VPN.")
 	return "\n".join(lines)
 
 
 func _copy_host_ip_to_clipboard() -> void:
 	var best_ip := net_ext_ip if net_ext_ip != "" else _get_local_lan_ip()
 	DisplayServer.clipboard_set(best_ip)
-	_update_net_ui("📋 Скопировано в буфер: %s (отправьте другу!)" % best_ip)
+	_update_net_ui("[ OK ] Скопировано в буфер: %s (отправьте другу)" % best_ip)
 
 
 func _toggle_net_duel_mode() -> void:
@@ -4196,7 +4232,7 @@ func _toggle_net_duel_mode() -> void:
 		return
 	net_duel_only = not net_duel_only
 	if btn_net_mode_toggle:
-		btn_net_mode_toggle.text = "🎯 РЕЖИМ БОЯ: ЧИСТАЯ ДУЭЛЬ 1v1 (БЕЗ БОТОВ И ПВО)" if net_duel_only else "⚔ РЕЖИМ БОЯ: 6 НА 6 (С БОТАМИ И ПВО)"
+		btn_net_mode_toggle.text = "РЕЖИМ БОЯ: ДУЭЛЬ 1v1  (БЕЗ БОТОВ И ПВО)" if net_duel_only else "РЕЖИМ БОЯ: 6 × 6  (С БОТАМИ И ПВО)"
 	if net_mode == "host" and net_friend_id != 0:
 		_rpc_host_pick_ac.rpc_id(net_friend_id, selected_ac_id, net_duel_only)
 
@@ -4228,13 +4264,13 @@ func _host_online_lobby() -> void:
 	net_peer = ENetMultiplayerPeer.new()
 	var err := net_peer.create_server(port, 1)
 	if err != OK:
-		net_peer = null; _update_net_ui("❌ Ошибка запуска сервера на порту %d (код %d)" % [port, err]); return
+		net_peer = null; _update_net_ui("[ ! ] Ошибка запуска сервера на порту %d (код %d)" % [port, err]); return
 	multiplayer.multiplayer_peer = net_peer
 	net_mode = "host"; net_friend_id = 0; selected_faction = "RU"
 	if String(AircraftSpecs.find_spec("RU", selected_ac_id)["id"]) != selected_ac_id: selected_ac_id = "su35"
 	net_host_ac_id = selected_ac_id
 	_refresh_menu_cards(); _rebuild_hangar_preview()
-	_update_net_ui("● ЛОББИ СОЗДАНО (1/2) · ХОСТ: ВКС РФ · IP %s:%d (жмём «📋 Мой IP»)" % [_get_local_lan_ip(), port])
+	_update_net_ui("ЛОББИ СОЗДАНО (1/2)  ·  ХОСТ: ВКС РФ  ·  IP %s:%d" % [_get_local_lan_ip(), port])
 	# Non-blocking background UPnP attempt for direct internet play!
 	if net_upnp_thread != null and net_upnp_thread.is_started():
 		net_upnp_thread.wait_to_finish()
@@ -4250,12 +4286,12 @@ func _join_online_lobby() -> void:
 	settings.net_last_ip = ip_s; settings.net_last_port = port; settings.save_settings()
 	net_peer = ENetMultiplayerPeer.new()
 	if net_peer.create_client(ip_s, port) != OK:
-		net_peer = null; _update_net_ui("❌ Не удалось подключиться к %s:%d" % [ip_s, port]); return
+		net_peer = null; _update_net_ui("[ ! ] Не удалось подключиться к %s:%d" % [ip_s, port]); return
 	multiplayer.multiplayer_peer = net_peer
 	net_mode = "client"; selected_faction = "US"
 	if String(AircraftSpecs.find_spec("US", selected_ac_id)["id"]) != selected_ac_id: selected_ac_id = "f22"
 	_refresh_menu_cards(); _rebuild_hangar_preview()
-	_update_net_ui("⏳ ПОДКЛЮЧЕНИЕ К %s:%d (USAF)..." % [ip_s, port])
+	_update_net_ui("[ ... ] ПОДКЛЮЧЕНИЕ К %s:%d (USAF)..." % [ip_s, port])
 
 
 func _leave_online_lobby() -> void:
@@ -4276,21 +4312,21 @@ func _update_net_ui(status_msg: String = "") -> void:
 	if lbl_net_status and status_msg != "": lbl_net_status.text = status_msg
 	if btn_net_start:
 		btn_net_start.visible = (net_mode == "host"); btn_net_start.disabled = (net_friend_id == 0)
-		btn_net_start.text = "🚀 ЗАПУСТИТЬ ОНЛАЙН (2/2)!" if net_friend_id != 0 else "⏳ ОЖИДАНИЕ ДРУГА (1/2)..."
+		btn_net_start.text = "ЗАПУСТИТЬ ОНЛАЙН  (2/2)" if net_friend_id != 0 else "ОЖИДАНИЕ ДРУГА  (1/2)..."
 	if btn_net_leave: btn_net_leave.visible = (net_mode != "solo")
 	if btn_net_host: btn_net_host.disabled = (net_mode != "solo")
 	if btn_net_join: btn_net_join.disabled = (net_mode != "solo")
 	if btn_net_mode_toggle:
 		btn_net_mode_toggle.disabled = (net_mode == "client")
-		btn_net_mode_toggle.text = "🎯 РЕЖИМ БОЯ: ЧИСТАЯ ДУЭЛЬ 1v1 (БЕЗ БОТОВ И ПВО)" if net_duel_only else "⚔ РЕЖИМ БОЯ: 6 НА 6 (С БОТАМИ И ПВО)"
+		btn_net_mode_toggle.text = "РЕЖИМ БОЯ: ДУЭЛЬ 1v1  (БЕЗ БОТОВ И ПВО)" if net_duel_only else "РЕЖИМ БОЯ: 6 × 6  (С БОТАМИ И ПВО)"
 	if btn_start_main:
 		if net_mode == "host":
-			btn_start_main.text = "🚀 СТАРТ ОНЛАЙН (2/2)" if net_friend_id != 0 else "⏳ ЖДЁМ ДРУГА..."
+			btn_start_main.text = "СТАРТ ОНЛАЙН  //  2/2" if net_friend_id != 0 else "ОЖИДАНИЕ ДРУГА..."
 			btn_start_main.disabled = (net_friend_id == 0)
 		elif net_mode == "client":
-			btn_start_main.text = "⏳ ОЖИДАНИЕ ХОСТА..."; btn_start_main.disabled = true
+			btn_start_main.text = "ОЖИДАНИЕ ХОСТА..."; btn_start_main.disabled = true
 		else:
-			btn_start_main.text = "🛡 ЗАСТУПИТЬ НА ПВО (6 НА 6)" if game_role == "sam" else "🛫 ВЗЛЁТ В БОЙ (6 НА 6)"
+			btn_start_main.text = "ДЕЖУРСТВО ПВО  //  6 × 6" if game_role == "sam" else "В БОЙ  //  6 × 6"
 			btn_start_main.disabled = false
 
 
@@ -4298,27 +4334,27 @@ func _on_net_peer_connected(id: int) -> void:
 	if net_mode == "host":
 		net_friend_id = id
 		_rpc_host_pick_ac.rpc_id(id, selected_ac_id, net_duel_only)
-		_update_net_ui("✅ ДРУГ ПОДКЛЮЧЁН (2/2)! ВЫБИРАЙТЕ САМОЛЁТЫ И ЖМИТЕ СТАРТ!")
+		_update_net_ui("[ OK ] ДРУГ ПОДКЛЮЧЁН (2/2)  ·  ВЫБИРАЙТЕ БОРТЫ И ЖМИТЕ СТАРТ")
 
 
 func _on_net_peer_disconnected(id: int) -> void:
 	if net_mode == "host" and id == net_friend_id:
 		net_friend_id = 0
 		if remote_player_jet: remote_player_jet.is_remote_human = false; remote_player_jet = null
-		_update_net_ui("⚠ ДРУГ ОТКЛЮЧИЛСЯ — БОРТ ПЕРЕДАН БОТУ")
+		_update_net_ui("[ ! ] ДРУГ ОТКЛЮЧИЛСЯ — БОРТ ПЕРЕДАН БОТУ")
 
 
 func _on_net_connected_ok() -> void:
 	_rpc_client_pick_ac.rpc_id(1, selected_ac_id)
-	_update_net_ui("✅ ПОДКЛЮЧЕНО (2/2)! ВЫ ЗА USAF. ВЫБЕРИТЕ САМОЛЁТ В АНГАРЕ И ЖДИТЕ СТАРТА!")
+	_update_net_ui("[ OK ] ПОДКЛЮЧЕНО (2/2)  ·  ВЫ ЗА USAF  ·  ОЖИДАЙТЕ СТАРТА")
 
 
 func _on_net_connection_failed() -> void:
-	_leave_online_lobby(); _update_net_ui("❌ НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ — ПРОВЕРЬТЕ IP, ПОРТ И ФАЕРВОЛ/RADMIN VPN")
+	_leave_online_lobby(); _update_net_ui("[ ! ] ОШИБКА ПОДКЛЮЧЕНИЯ — ПРОВЕРЬТЕ IP, ПОРТ И RADMIN VPN")
 
 
 func _on_net_server_disconnected() -> void:
-	_leave_online_lobby(); _update_net_ui("⚠ ХОСТ ЗАКРЫЛ ЛОББИ")
+	_leave_online_lobby(); _update_net_ui("[ ! ] ХОСТ ЗАКРЫЛ ЛОББИ")
 	if running: open_pause_menu(false)
 
 
@@ -4356,7 +4392,7 @@ func _send_net_sync() -> void:
 func _rpc_client_pick_ac(ac_id: String) -> void:
 	if net_mode == "host":
 		net_friend_ac_id = ac_id
-		_update_net_ui("✅ ДРУГ (USAF) ВЫБРАЛ %s · МОЖНО СТАРТОВАТЬ!" % ac_id.to_upper())
+		_update_net_ui("[ OK ] ДРУГ (USAF) ВЫБРАЛ %s  ·  ГОТОВ К СТАРТУ" % ac_id.to_upper())
 
 
 @rpc("authority", "reliable")
@@ -4365,7 +4401,7 @@ func _rpc_host_pick_ac(ac_id: String, duel_only: bool) -> void:
 		net_host_ac_id = ac_id
 		net_duel_only = duel_only
 		var mode_s := "ДУЭЛЬ 1v1" if duel_only else "БОЙ 6 НА 6"
-		_update_net_ui("✅ ПОДКЛЮЧЕНО · ХОСТ (ВКС РФ): %s · РЕЖИМ: %s" % [ac_id.to_upper(), mode_s])
+		_update_net_ui("[ OK ] ПОДКЛЮЧЕНО  ·  ХОСТ (ВКС РФ): %s  ·  %s" % [ac_id.to_upper(), mode_s])
 
 
 @rpc("authority", "call_local", "reliable")

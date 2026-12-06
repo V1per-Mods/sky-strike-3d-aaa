@@ -73,6 +73,104 @@ static var _max_col_y: float = 220.0
 static var _bridges: Array = []
 
 
+static func get_shared_fbm_tex(tex_cache: Dictionary) -> Texture2D:
+	if tex_cache.has("_fbm_256") and tex_cache["_fbm_256"] is Texture2D:
+		return tex_cache["_fbm_256"]
+	var fnl := FastNoiseLite.new()
+	fnl.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fnl.fractal_type = FastNoiseLite.FRACTAL_FBM
+	fnl.fractal_octaves = 4
+	fnl.fractal_lacunarity = 2.02
+	fnl.fractal_gain = 0.50
+	fnl.frequency = 0.032
+	fnl.seed = 202607
+	var img: Image = fnl.get_seamless_image(256, 256, false, false, 0.25)
+	if img == null:
+		img = Image.create(256, 256, false, Image.FORMAT_L8)
+		img.fill(Color(0.5, 0.5, 0.5))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	tex_cache["_fbm_256"] = tex
+	return tex
+
+
+static func _apply_world_lod_rec(node: Node, parent_basis: Basis, skip: Dictionary) -> void:
+	if node == null or skip.has(node):
+		return
+	var cur_basis := parent_basis
+	if node is Node3D:
+		cur_basis = parent_basis * (node as Node3D).transform.basis
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null and mi.visibility_range_end <= 0.0:
+			var aabb_sz := mi.mesh.get_aabb().size
+			var sx := (cur_basis.x * aabb_sz.x).length()
+			var sy := (cur_basis.y * aabb_sz.y).length()
+			var sz := (cur_basis.z * aabb_sz.z).length()
+			var max_dim := maxf(sx, maxf(sy, sz))
+			if max_dim < 1.8:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_end = 1100.0
+			elif max_dim < 3.8:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_end = 3600.0
+			elif max_dim < 8.0:
+				mi.visibility_range_end = 8500.0
+	for ch in node.get_children():
+		_apply_world_lod_rec(ch, cur_basis, skip)
+
+
+static func _add_chunked_multimesh(
+		world_root: Node3D, base_name: String, mesh: Mesh, mat: Material,
+		xfs: Array, cols: Array, cast_sh: GeometryInstance3D.ShadowCastingSetting,
+		vis_end: float = 0.0, cell_size: float = 7000.0) -> void:
+	if xfs.is_empty():
+		return
+	var use_col := (cols.size() == xfs.size())
+	var buckets := {}
+	for i in range(xfs.size()):
+		var xf: Transform3D = xfs[i]
+		var cx := int(floor(xf.origin.x / cell_size))
+		var cz := int(floor(xf.origin.z / cell_size))
+		var key := Vector2i(cx, cz)
+		if not buckets.has(key):
+			buckets[key] = [[], []]
+		var bk: Array = buckets[key]
+		(bk[0] as Array).append(xf)
+		if use_col:
+			(bk[1] as Array).append(cols[i])
+	var grp := Node3D.new()
+	grp.name = base_name
+	world_root.add_child(grp)
+	for key in buckets.keys():
+		var bk: Array = buckets[key]
+		var b_xfs: Array = bk[0]
+		var b_cols: Array = bk[1]
+		var ctr := Vector3.ZERO
+		for xf in b_xfs:
+			ctr += (xf as Transform3D).origin
+		ctr /= float(b_xfs.size())
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = use_col
+		mm.mesh = mesh
+		mm.instance_count = b_xfs.size()
+		for i in range(b_xfs.size()):
+			var lx: Transform3D = b_xfs[i]
+			lx.origin -= ctr
+			mm.set_instance_transform(i, lx)
+			if use_col:
+				mm.set_instance_color(i, b_cols[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "%s_%d_%d" % [base_name, (key as Vector2i).x, (key as Vector2i).y]
+		mmi.position = ctr
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		mmi.cast_shadow = cast_sh
+		mmi.visibility_range_end = vis_end
+		grp.add_child(mmi)
+
+
 static func clear_colliders() -> void:
 	_col_cells.clear()
 	_col_count = 0
@@ -608,6 +706,7 @@ static func build_world(
 	terrain_mat.set_shader_parameter("road_diff", tex_cache["asphalt_diff_4k"])
 	terrain_mat.set_shader_parameter("road_nor", tex_cache["asphalt_nor_4k"])
 	terrain_mat.set_shader_parameter("road_wear", tex_cache["road_wear_4k"])
+	terrain_mat.set_shader_parameter("fbm_tex", get_shared_fbm_tex(tex_cache))
 	terrain_mat.set_shader_parameter("base_ru_xz", Vector2(BASE_RU.x, BASE_RU.z))
 	terrain_mat.set_shader_parameter("base_us_xz", Vector2(BASE_US.x, BASE_US.z))
 	terrain_mi.material_override = terrain_mat
@@ -704,6 +803,13 @@ static func build_world(
 
 	# 3D GPU-instanced blowing desert sand & dust volume (strict >=9.0m camera exclusion, 1 draw call!)
 	var dust_node := _build_desert_dust_volume(world_root)
+
+	# Zero-loss native C++ visibility_range culling for distant sub-pixel ground details & micro-shadows
+	var lod_skip := {terrain_mi: true, ocean: true, ils_gates: true, ccip_node: true, dust_node: true}
+	for cg_n in cloud_nodes:
+		lod_skip[cg_n] = true
+	_apply_world_lod_rec(world_root, Basis.IDENTITY, lod_skip)
+
 	return {
 		"terrain_mat": terrain_mat,
 		"ocean_mat": ocean_mat,
@@ -916,74 +1022,34 @@ static func _build_desert_cities(
 
 	if not bld_xf.is_empty():
 		var bm := BoxMesh.new(); bm.size = Vector3.ONE
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true; mm.mesh = bm; mm.instance_count = bld_xf.size()
-		for i in range(bld_xf.size()):
-			mm.set_instance_transform(i, bld_xf[i])
-			mm.set_instance_color(i, bld_col[i])
-		var mmi := MultiMeshInstance3D.new(); mmi.name = "DesertCityBuildings"
-		mmi.multimesh = mm; mmi.material_override = bld_mat
-		mmi.cast_shadow = cast_sh; mmi.visibility_range_end = 0.0
-		world_root.add_child(mmi)
+		_add_chunked_multimesh(world_root, "DesertCityBuildings", bm, bld_mat, bld_xf, bld_col, cast_sh, 0.0, 6500.0)
 
 	var roof_mat := StandardMaterial3D.new()
 	roof_mat.albedo_color = Color(0.56, 0.53, 0.48); roof_mat.roughness = 0.84; roof_mat.metallic = 0.14
 	if not roof_xf.is_empty():
 		var rm := BoxMesh.new(); rm.size = Vector3.ONE
-		var mm_r := MultiMesh.new(); mm_r.transform_format = MultiMesh.TRANSFORM_3D
-		mm_r.mesh = rm; mm_r.instance_count = roof_xf.size()
-		for i in range(roof_xf.size()): mm_r.set_instance_transform(i, roof_xf[i])
-		var mmi_r := MultiMeshInstance3D.new(); mmi_r.name = "CityRooftopUnits"
-		mmi_r.multimesh = mm_r; mmi_r.material_override = roof_mat
-		mmi_r.cast_shadow = cast_detail; mmi_r.visibility_range_end = 0.0
-		world_root.add_child(mmi_r)
+		_add_chunked_multimesh(world_root, "CityRooftopUnits", rm, roof_mat, roof_xf, [], cast_detail, 13000.0, 6500.0)
 
 	if not dome_xf.is_empty():
 		var dm := SphereMesh.new(); dm.radius = 1.0; dm.height = 2.0; dm.radial_segments = 16; dm.rings = 10
 		var dmat := StandardMaterial3D.new()
 		dmat.vertex_color_use_as_albedo = true; dmat.metallic = 0.62; dmat.roughness = 0.22; dmat.clearcoat_enabled = true; dmat.clearcoat = 0.8
-		var mm_d := MultiMesh.new(); mm_d.transform_format = MultiMesh.TRANSFORM_3D
-		mm_d.use_colors = true; mm_d.mesh = dm; mm_d.instance_count = dome_xf.size()
-		for i in range(dome_xf.size()):
-			mm_d.set_instance_transform(i, dome_xf[i])
-			mm_d.set_instance_color(i, dome_col[i])
-		var mmi_d := MultiMeshInstance3D.new(); mmi_d.name = "MosqueDomes"
-		mmi_d.multimesh = mm_d; mmi_d.material_override = dmat
-		mmi_d.cast_shadow = cast_sh; mmi_d.visibility_range_end = 0.0
-		world_root.add_child(mmi_d)
+		_add_chunked_multimesh(world_root, "MosqueDomes", dm, dmat, dome_xf, dome_col, cast_sh, 0.0, 6500.0)
 
 	if not min_xf.is_empty():
 		var cm := CylinderMesh.new(); cm.top_radius = 0.72; cm.bottom_radius = 1.0; cm.height = 1.0; cm.radial_segments = 10
 		var cmat := StandardMaterial3D.new(); cmat.albedo_color = Color(0.84, 0.78, 0.66); cmat.roughness = 0.78; cmat.metallic = 0.12
-		var mm_m := MultiMesh.new(); mm_m.transform_format = MultiMesh.TRANSFORM_3D
-		mm_m.mesh = cm; mm_m.instance_count = min_xf.size()
-		for i in range(min_xf.size()): mm_m.set_instance_transform(i, min_xf[i])
-		var mmi_m := MultiMeshInstance3D.new(); mmi_m.name = "MinaretsAndTowers"
-		mmi_m.multimesh = mm_m; mmi_m.material_override = cmat
-		mmi_m.cast_shadow = cast_sh; mmi_m.visibility_range_end = 0.0
-		world_root.add_child(mmi_m)
+		_add_chunked_multimesh(world_root, "MinaretsAndTowers", cm, cmat, min_xf, [], cast_sh, 0.0, 6500.0)
 
 	if not tank_xf.is_empty():
 		var tm := CylinderMesh.new(); tm.top_radius = 1.0; tm.bottom_radius = 1.0; tm.height = 1.0; tm.radial_segments = 16
 		var tmat := StandardMaterial3D.new(); tmat.albedo_color = Color(0.86, 0.83, 0.77); tmat.roughness = 0.44; tmat.metallic = 0.36
-		var mm_t := MultiMesh.new(); mm_t.transform_format = MultiMesh.TRANSFORM_3D
-		mm_t.mesh = tm; mm_t.instance_count = tank_xf.size()
-		for i in range(tank_xf.size()): mm_t.set_instance_transform(i, tank_xf[i])
-		var mmi_t := MultiMeshInstance3D.new(); mmi_t.name = "OilRefineryTanks"
-		mmi_t.multimesh = mm_t; mmi_t.material_override = tmat
-		mmi_t.cast_shadow = cast_sh; mmi_t.visibility_range_end = 0.0
-		world_root.add_child(mmi_t)
+		_add_chunked_multimesh(world_root, "OilRefineryTanks", tm, tmat, tank_xf, [], cast_sh, 0.0, 6500.0)
 
 	if not mast_xf.is_empty():
 		var spm := CylinderMesh.new(); spm.top_radius = 0.25; spm.bottom_radius = 1.0; spm.height = 1.0; spm.radial_segments = 6
 		var spmat := StandardMaterial3D.new(); spmat.albedo_color = Color(0.75, 0.75, 0.76); spmat.metallic = 0.7; spmat.roughness = 0.38
-		var mm_s := MultiMesh.new(); mm_s.transform_format = MultiMesh.TRANSFORM_3D
-		mm_s.mesh = spm; mm_s.instance_count = mast_xf.size()
-		for i in range(mast_xf.size()): mm_s.set_instance_transform(i, mast_xf[i])
-		var mmi_s := MultiMeshInstance3D.new(); mmi_s.name = "SkyscraperSpires"
-		mmi_s.multimesh = mm_s; mmi_s.material_override = spmat
-		mmi_s.cast_shadow = cast_detail; mmi_s.visibility_range_end = 0.0
-		world_root.add_child(mmi_s)
+		_add_chunked_multimesh(world_root, "SkyscraperSpires", spm, spmat, mast_xf, [], cast_detail, 14000.0, 6500.0)
 
 	# Glowing orange gas-flare tips atop refinery stacks!
 	var fmat := StandardMaterial3D.new()
@@ -1372,22 +1438,8 @@ static func _build_oasis_groves(world_root: Node3D, tex_cache: Dictionary, detai
 	]:
 		var sname: String = spec[0]; var xfs: Array = spec[1]; var cols: Array = spec[2]
 		if xfs.is_empty(): continue
-		var mm_w := MultiMesh.new(); mm_w.transform_format = MultiMesh.TRANSFORM_3D
-		mm_w.mesh = spec[3]; mm_w.instance_count = xfs.size()
-		var mm_l := MultiMesh.new(); mm_l.transform_format = MultiMesh.TRANSFORM_3D
-		mm_l.use_colors = true; mm_l.mesh = spec[4]; mm_l.instance_count = xfs.size()
-		for i in range(xfs.size()):
-			mm_w.set_instance_transform(i, xfs[i])
-			mm_l.set_instance_transform(i, xfs[i])
-			mm_l.set_instance_color(i, cols[i])
-		var mmi_w := MultiMeshInstance3D.new(); mmi_w.name = sname + "Trunks"
-		mmi_w.multimesh = mm_w; mmi_w.material_override = bark_mat
-		mmi_w.cast_shadow = cast_sh; mmi_w.visibility_range_end = 0.0
-		world_root.add_child(mmi_w)
-		var mmi_l := MultiMeshInstance3D.new(); mmi_l.name = sname + "Foliage4K"
-		mmi_l.multimesh = mm_l; mmi_l.material_override = spec[5]
-		mmi_l.cast_shadow = cast_sh; mmi_l.visibility_range_end = 0.0
-		world_root.add_child(mmi_l)
+		_add_chunked_multimesh(world_root, sname + "Trunks", spec[3], bark_mat, xfs, [], cast_sh, 24000.0, 5500.0)
+		_add_chunked_multimesh(world_root, sname + "Foliage4K", spec[4], spec[5], xfs, cols, cast_sh, 24000.0, 5500.0)
 
 	return [palm_mat, oak_mat]
 
@@ -1978,7 +2030,7 @@ static func apply_environment(
 	var env := Environment.new()
 	var sky := Sky.new()
 	sky.radiance_size = Sky.RADIANCE_SIZE_128 if is_ulq else (Sky.RADIANCE_SIZE_256 if not is_rt else Sky.RADIANCE_SIZE_512)
-	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL if is_low else Sky.PROCESS_MODE_QUALITY
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = load("res://shaders/sky_atmosphere.gdshader")
@@ -2011,8 +2063,8 @@ static func apply_environment(
 	var base_exp := 0.90 if settings.tonemap_mode == "agx" else 0.78
 	env.tonemap_exposure = base_exp * clampf(settings.exposure_bias, 0.75, 1.35)
 	env.adjustment_enabled = not is_ulq
-	env.adjustment_contrast = clampf(settings.contrast_val * 1.04, 0.90, 1.32)
-	env.adjustment_saturation = clampf(settings.saturation_val * 1.02, 0.75, 1.35)
+	env.adjustment_contrast = clampf(settings.contrast_val * 1.07, 0.90, 1.35)
+	env.adjustment_saturation = clampf(settings.saturation_val * 1.03, 0.75, 1.35)
 
 	env.glow_enabled = settings.bloom_enabled
 	env.glow_normalized = true
@@ -2025,7 +2077,7 @@ static func apply_environment(
 	env.ssao_radius = 3.6 if is_rt else 3.0
 	env.ssao_intensity = 1.85 if is_rt else 1.55
 	env.ssao_power = 1.6
-	env.ssil_enabled = settings.ssil_enabled or is_rt
+	env.ssil_enabled = settings.ssil_enabled
 	env.ssil_intensity = 0.72 if is_rt else 0.55
 
 	env.ssr_enabled = settings.ssr_enabled or is_rt
@@ -2039,8 +2091,8 @@ static func apply_environment(
 		env.sdfgi_use_occlusion = false
 		env.sdfgi_read_sky_light = true
 		env.sdfgi_bounce_feedback = 0.52
-		env.sdfgi_cascades = 4
-		env.sdfgi_min_cell_size = 2.8
+		env.sdfgi_cascades = 3
+		env.sdfgi_min_cell_size = 4.2
 		env.sdfgi_normal_bias = 1.6
 		env.sdfgi_probe_bias = 1.4
 		env.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_75_PERCENT

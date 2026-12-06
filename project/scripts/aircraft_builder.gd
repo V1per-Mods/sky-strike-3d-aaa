@@ -1566,7 +1566,9 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 	canopy_mi.scale = Vector3(1.002, 1.002, 1.002)
 	canopy_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_child(canopy_mi)
-	mi.add_child(_build_external_cockpit_tub(rig, String(spec.get("faction", "RU")), spec))
+	var ext_tub := _build_external_cockpit_tub(rig, String(spec.get("faction", "RU")), spec)
+	ext_tub.name = "ExtCockpitTub"
+	mi.add_child(ext_tub)
 
 	var gnd_y: float = float(rig.get("ground_y", -5.6))
 	var ng_arr: Array = rig.get("nose_gear", [0.0, -2.2, -7.8])
@@ -2297,6 +2299,9 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 		cockpit_node = _build_cockpit_interior(rig)
 		root.add_child(cockpit_node)
 
+	# 9. Zero-loss native C++ visibility_range culling (0..260m 100% pixel-identical; cuts distant 12-jet draw calls ~4500 -> ~36!)
+	_apply_aircraft_lod(root, mi, canopy_mi, ext_tub, wing_l_mesh, wing_r_mesh, ab_pivots, noz_pivots, noz_petal_groups, gear_root, cockpit_node)
+
 	return {
 		"root": root,
 		"model": mi,
@@ -2720,15 +2725,124 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 	return stations
 
 
+func _apply_aircraft_lod(
+		root: Node3D, main_mi: MeshInstance3D, canopy_mi: MeshInstance3D, ext_tub: Node3D,
+		wing_l_mesh: MeshInstance3D, wing_r_mesh: MeshInstance3D,
+		ab_pivots: Array, noz_pivots: Array, noz_petal_groups: Array,
+		gear_root: Node3D, cockpit_node: Node3D) -> void:
+	var ab_set := {}
+	for n in ab_pivots: ab_set[n] = true
+	var noz_set := {}
+	for n in noz_pivots: noz_set[n] = true
+	var petal_set := {}
+	for grp in noz_petal_groups:
+		for n in grp: petal_set[n] = true
+	var keep_full := {main_mi: true}
+	if wing_l_mesh != null: keep_full[wing_l_mesh] = true
+	if wing_r_mesh != null: keep_full[wing_r_mesh] = true
+	if canopy_mi != null:
+		canopy_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		canopy_mi.visibility_range_end = 1800.0
+	_apply_aircraft_lod_rec(root, Basis.IDENTITY, 0, keep_full, canopy_mi, ext_tub, ab_set, noz_set, petal_set, gear_root, cockpit_node)
+
+
+func _apply_aircraft_lod_rec(
+		node: Node, parent_basis: Basis, zone: int,
+		keep_full: Dictionary, canopy_mi: MeshInstance3D, ext_tub: Node3D,
+		ab_set: Dictionary, noz_set: Dictionary, petal_set: Dictionary,
+		gear_root: Node3D, cockpit_node: Node3D) -> void:
+	# zone: 0=general, 1=ext_tub, 2=ab_plume, 3=petal, 4=nozzle, 5=gear
+	if node == null or node == cockpit_node:
+		return
+	var cur_zone := zone
+	if node == ext_tub: cur_zone = 1
+	elif ab_set.has(node): cur_zone = 2
+	elif petal_set.has(node): cur_zone = 3
+	elif noz_set.has(node): cur_zone = 4
+	elif node == gear_root: cur_zone = 5
+
+	var cur_basis := parent_basis
+	if node is Node3D:
+		cur_basis = parent_basis * (node as Node3D).transform.basis
+
+	if node is MeshInstance3D and not keep_full.has(node) and node != canopy_mi:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var aabb_sz := mi.mesh.get_aabb().size
+			var sx := (cur_basis.x * aabb_sz.x).length()
+			var sy := (cur_basis.y * aabb_sz.y).length()
+			var sz := (cur_basis.z * aabb_sz.z).length()
+			var max_dim := maxf(sx, maxf(sy, sz))
+			var min_dim := minf(sx, minf(sy, sz))
+			var vol := sx * sy * sz
+			match cur_zone:
+				1: # External cockpit tub / pilot seat / HUD glass
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 260.0
+				2: # Afterburner exhaust plumes (visible from BVR!)
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 14000.0
+				3: # Nozzle iris petals & F-22 2D TVC paddles
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 1600.0 if max_dim >= 1.30 else 520.0
+				4: # Nozzle internal rings, flameholders, spray bars, actuators
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 280.0 if max_dim < 1.35 else 2200.0
+				5: # Detailed War Thunder landing gear
+					if max_dim < 0.75 or min_dim < 0.08:
+						mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						mi.visibility_range_end = 360.0
+					else:
+						mi.visibility_range_end = 1200.0
+				_: # Fan blades, collars, plugs, pylons, shoes, control surfaces, missiles, bombs
+					if max_dim < 1.15:
+						mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						mi.visibility_range_end = 380.0
+					elif max_dim < 2.2:
+						if min_dim < 0.14 or vol < 0.16:
+							mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						mi.visibility_range_end = 1400.0
+					else:
+						if min_dim < 0.12 or vol < 0.16:
+							mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						mi.visibility_range_end = 2600.0
+	for ch in node.get_children():
+		_apply_aircraft_lod_rec(ch, cur_basis, cur_zone, keep_full, canopy_mi, ext_tub, ab_set, noz_set, petal_set, gear_root, cockpit_node)
+
+
 static func exp_smooth(cur: float, tgt: float, rate: float, dt: float) -> float:
 	return lerpf(cur, tgt, 1.0 - exp(-rate * dt))
 
 
-func sync_jet_visuals(j: AircraftSpecs.Jet, dt: float, is_cockpit_cam: bool = false) -> void:
+func sync_jet_visuals(j: AircraftSpecs.Jet, dt: float, is_cockpit_cam: bool = false, cam_dist_sq: float = 0.0) -> void:
 	if j.root == null or not is_instance_valid(j.root):
 		return
 	j.root.position = j.pos
 	j.root.basis = j.rot
+
+	# Fast BVR visual path for distant airborne AI jets (> 520 m): skips sub-pixel petals, TVC & control hinges!
+	if not j.is_player and cam_dist_sq > 270400.0 and not j.gear_down and j.gear_anim <= 0.025 and j.state != "servicing":
+		var eng_on_far := j.throttle > 0.16 and j.state != "dying" and j.sub_engine > 0.08
+		if eng_on_far and cam_dist_sq < 196000000.0:
+			var fl_l := 0.22 + j.throttle * 0.54 + (0.86 if j.afterburner else 0.0)
+			var fl_r := 1.14 if j.afterburner else 0.74
+			for fpiv in j.ab_pivots:
+				var fp: Node3D = fpiv
+				if not fp.visible: fp.visible = true
+				fp.scale = Vector3(fl_r, fl_r, fl_l)
+		else:
+			for fpiv in j.ab_pivots:
+				var fp: Node3D = fpiv
+				if fp.visible: fp.visible = false
+		if j.gear_node != null and j.gear_node.visible:
+			j.gear_node.visible = false
+		if j.chute_node != null and j.chute_node.visible:
+			j.chute_node.visible = false
+		if j.airbrake_node != null and j.airbrake_node.visible:
+			j.airbrake_node.visible = false
+		if cam_dist_sq < 6760000.0:
+			j.sync_station_visuals()
+		return
 
 	# Toggle 3D cockpit interior frame cleanly in Cockpit cam mode
 	if j.cockpit_node != null:

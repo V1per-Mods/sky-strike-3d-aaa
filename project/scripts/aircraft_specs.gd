@@ -426,6 +426,7 @@ class Jet:
 	var buffet_phase: float = 0.0
 	var cobra_hold_t: float = 0.0
 	var cobra_asym_seed: float = 1.0
+	var _last_station_sig: int = -1
 
 	# AI state
 	var ai_target_uid: String = ""
@@ -517,6 +518,12 @@ class Jet:
 		asym_yaw_torque = clampf((moment_drag / maxf(1.0, half_span * 0.5)) * 0.44, -0.32, 0.32)
 
 	func sync_station_visuals() -> void:
+		var sig: int = (1 if wing_l_torn else 0) | (2 if wing_r_torn else 0) | (4 if tail_torn else 0)
+		for st in stations:
+			sig = (sig << 2) | clampi(int(st["count"]), 0, 3)
+		if sig == _last_station_sig:
+			return
+		_last_station_sig = sig
 		for st in stations:
 			var cnt: int = int(st["count"])
 			var wn = st.get("node", null)
@@ -562,6 +569,7 @@ class Jet:
 				if par != null and par != root and par is Node3D:
 					(par as Node3D).visible = true
 		ai_ejected = false; crash_fire_cd = 0.0; cobra_hold_t = 0.0
+		_last_station_sig = -1
 		update_damage_shader()
 
 	func overall_damage() -> float:

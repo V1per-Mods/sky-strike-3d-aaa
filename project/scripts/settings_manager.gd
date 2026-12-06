@@ -96,7 +96,7 @@ var debanding_enabled: bool = true
 var fog_enabled: bool = true
 var bloom_enabled: bool = true
 var ssao_enabled: bool = true
-var ssil_enabled: bool = true
+var ssil_enabled: bool = false
 var ssr_enabled: bool = true
 var volumetric_fog: bool = false
 var ray_tracing_enabled: bool = false    # Real-time SDFGI + RT Reflections (Vulkan Forward+)
@@ -129,38 +129,38 @@ const TONEMAP_OPTIONS := [
 const SYSTEM_REQUIREMENTS := {
 	"ulq": {
 		"title": "УЛЬТРА-НИЗКИЕ / ULQ (720p · 60+ FPS)",
-		"cpu": "Intel i3-6100 / AMD Athlon / Ryzen 3",
-		"gpu": "GTX 750 Ti / Vega 8 / Intel Iris Xe (2 ГБ, Vulkan 1.2)",
-		"ram": "8 ГБ ОЗУ · 1.4 ГБ SSD",
+		"cpu": "Intel i3-6100 / AMD Athlon 3000G / Ryzen 3 1200",
+		"gpu": "NVIDIA GTX 750 Ti / AMD RX 550 (2 ГБ, Vulkan 1.2)",
+		"ram": "8 ГБ ОЗУ · 1.2 ГБ диск (538 МБ после установки)",
 		"notes": "Масштаб 65%, без теней и постобработки, простая вода, FOV-стриминг 8 км."
 	},
 	"low": {
 		"title": "НИЗКИЕ (1080p · 60+ FPS)",
-		"cpu": "Intel i3-8100 / Ryzen 3 2200G",
-		"gpu": "GTX 1050 / RX 560 (2–4 ГБ VRAM)",
-		"ram": "8 ГБ ОЗУ · 1.4 ГБ SSD",
+		"cpu": "Intel i3-8100 / AMD Ryzen 3 2200G",
+		"gpu": "NVIDIA GTX 960 / GTX 1050 / AMD RX 560 (2–4 ГБ)",
+		"ram": "8 ГБ ОЗУ · 1.2 ГБ диск",
 		"notes": "Масштаб 80%, тени 1K, FXAA, стандартная вода, FOV-стриминг 12 км."
 	},
 	"medium": {
-		"title": "СРЕДНИЕ (1080p · 60–90 FPS)",
-		"cpu": "Intel i5-10400 / Ryzen 5 3600",
-		"gpu": "GTX 1660 / RTX 2060 (6 ГБ VRAM)",
-		"ram": "16 ГБ ОЗУ · 1.4 ГБ SSD",
+		"title": "СРЕДНИЕ (1080p · 60–100 FPS)",
+		"cpu": "Intel i5-9400F / AMD Ryzen 5 2600",
+		"gpu": "NVIDIA GTX 1060 6 ГБ / GTX 1660 / AMD RX 580 (6 ГБ)",
+		"ram": "8–16 ГБ ОЗУ · 1.2 ГБ SSD",
 		"notes": "Нативные 100%, TAA, AgX, тени 2K, 3D-вода с берегом, SSAO + Bloom."
 	},
 	"high": {
-		"title": "ВЫСОКИЕ ★ (1080p/1440p · 70–110 FPS)",
-		"cpu": "Intel i5-12400 / Ryzen 5 5600X",
-		"gpu": "RTX 3060 / RX 6700 XT (8+ ГБ VRAM)",
-		"ram": "16 ГБ ОЗУ · 1.4 ГБ SSD",
-		"notes": "FSR 2.2 AA, AgX Кино, тени 4K, 16× AF, SSR + SSIL, вода Кино."
+		"title": "ВЫСОКИЕ ★ (1080p/1440p · 60–120+ FPS)",
+		"cpu": "Intel i5-10400 / AMD Ryzen 5 3600",
+		"gpu": "NVIDIA RTX 2060 / RTX 3060 / AMD RX 6600 XT (6–8 ГБ)",
+		"ram": "16 ГБ ОЗУ · 1.2 ГБ SSD",
+		"notes": "FSR 2.2 AA, AgX Кино, тени 4K, 16× AF, SSR + SSAO, вода Кино."
 	},
 	"movie": {
-		"title": "КИНО + RT (1080p/1440p · 60–90 FPS)",
-		"cpu": "Intel i7-12700 / Ryzen 7 5800X",
-		"gpu": "RTX 4060 / RTX 5060 / RX 7700 XT (8–12 ГБ VRAM)",
+		"title": "КИНО + RT (1080p/1440p · 60+ FPS)",
+		"cpu": "Intel i5-12400 / AMD Ryzen 5 5600X",
+		"gpu": "NVIDIA RTX 3060 Ti / RTX 4060 / RTX 5060 / AMD RX 7700 XT (8–12 ГБ)",
 		"ram": "16–32 ГБ ОЗУ · Vulkan 1.3",
-		"notes": "Трассировка SDFGI + RT-отражения, тени 8K, объёмный туман, FSR 2.2 AA, 38 км."
+		"notes": "Трассировка SDFGI + RT-отражения, тени 4K (8K вручную), объёмный туман, FSR 2.2 AA."
 	},
 }
 
@@ -390,8 +390,8 @@ func apply_quality_preset(preset: String) -> void:
 			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 0
 		_:
 			quality_preset = "movie"
-			shadow_quality = 4; terrain_detail = 2; water_quality = 3
-			draw_distance = 92000.0; render_scale = 1.0
+			shadow_quality = 3; terrain_detail = 2; water_quality = 3
+			draw_distance = 86000.0; render_scale = 1.0
 			aa_mode = "fsr2_native"; anisotropy = 4; tonemap_mode = "agx"
 			debanding_enabled = true; fog_enabled = true; bloom_enabled = true
 			ssao_enabled = true; ssil_enabled = false; ssr_enabled = true
@@ -519,10 +519,10 @@ func apply_display(viewport: Viewport) -> void:
 				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if eff_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
 				viewport.scaling_3d_scale = eff_scale
 			"taa":
-				viewport.use_taa = true
-				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 				viewport.scaling_3d_scale = eff_scale
+				viewport.use_taa = true
+				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 			"fsr2_native":
 				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
 				viewport.scaling_3d_scale = 1.0
@@ -545,14 +545,14 @@ func apply_display(viewport: Viewport) -> void:
 				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 				viewport.scaling_3d_scale = eff_scale
 			"msaa4_taa":
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+				viewport.scaling_3d_scale = eff_scale
 				viewport.msaa_3d = Viewport.MSAA_4X
 				viewport.use_taa = true
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-				viewport.scaling_3d_scale = eff_scale
 			_:
-				viewport.use_taa = true
 				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 				viewport.scaling_3d_scale = eff_scale
+				viewport.use_taa = true
 
 	# Never resize/switch fullscreen in headless mode or when user passes --windowed CLI tests
 	if DisplayServer.get_name() == "headless":
@@ -592,45 +592,45 @@ func apply_shadow_size(sun: DirectionalLight3D) -> void:
 	sun.shadow_opacity = 0.96
 	sun.shadow_bias = 0.016
 	sun.shadow_normal_bias = 0.92
-	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_fade_start = 0.84
-	sun.directional_shadow_pancake_size = 64.0
+	sun.directional_shadow_blend_splits = (shadow_quality >= 3)
+	sun.directional_shadow_fade_start = 0.82
+	sun.directional_shadow_pancake_size = 56.0
 	match shadow_quality:
 		0:
 			sun.directional_shadow_max_distance = 0.0
 		1:
+			RenderingServer.directional_shadow_atlas_set_size(1024, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_split_1 = 0.12
+			sun.directional_shadow_max_distance = 1800.0
+			sun.shadow_blur = 0.90
+		2:
 			RenderingServer.directional_shadow_atlas_set_size(2048, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
-			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			sun.directional_shadow_split_1 = 0.08
-			sun.directional_shadow_max_distance = 2600.0
-			sun.shadow_blur = 0.95
-		2:
-			RenderingServer.directional_shadow_atlas_set_size(4096, true)
-			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_split_1 = 0.022
-			sun.directional_shadow_split_2 = 0.095
-			sun.directional_shadow_split_3 = 0.30
-			sun.directional_shadow_max_distance = 5200.0
-			sun.shadow_blur = 0.72
+			sun.directional_shadow_split_1 = 0.028
+			sun.directional_shadow_split_2 = 0.115
+			sun.directional_shadow_split_3 = 0.34
+			sun.directional_shadow_max_distance = 3200.0
+			sun.shadow_blur = 0.65
 		3:
 			RenderingServer.directional_shadow_atlas_set_size(4096, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_split_1 = 0.016
-			sun.directional_shadow_split_2 = 0.088
-			sun.directional_shadow_split_3 = 0.34
-			sun.directional_shadow_max_distance = 6200.0
+			sun.directional_shadow_split_1 = 0.022
+			sun.directional_shadow_split_2 = 0.105
+			sun.directional_shadow_split_3 = 0.36
+			sun.directional_shadow_max_distance = 4400.0
 			sun.shadow_blur = 0.42
 		_:
 			RenderingServer.directional_shadow_atlas_set_size(8192, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_split_1 = 0.012
-			sun.directional_shadow_split_2 = 0.068
-			sun.directional_shadow_split_3 = 0.28
-			sun.directional_shadow_max_distance = 9800.0
+			sun.directional_shadow_split_1 = 0.016
+			sun.directional_shadow_split_2 = 0.082
+			sun.directional_shadow_split_3 = 0.30
+			sun.directional_shadow_max_distance = 6800.0
 			sun.shadow_blur = 0.36
 
 

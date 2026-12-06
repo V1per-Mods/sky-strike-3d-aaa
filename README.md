@@ -11,7 +11,7 @@
 <p>
   <img src="https://img.shields.io/badge/Engine-Godot%204.7.2%20Vulkan-478CBF?style=for-the-badge&logo=godotengine&logoColor=white" alt="Godot 4.7.2 Vulkan" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64" />
-  <img src="https://img.shields.io/badge/Release-v2.0.0-22C55E?style=for-the-badge" alt="Release v2.0.0" />
+  <img src="https://img.shields.io/badge/Release-v2.1.0-22C55E?style=for-the-badge" alt="Release v2.1.0" />
   <img src="https://img.shields.io/badge/Multiplayer-ENet%20UDP%20%2B%20UPnP-8B5CF6?style=for-the-badge" alt="Multiplayer" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-F59E0B?style=for-the-badge" alt="GPL-3.0" />
 </p>
@@ -82,9 +82,9 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: |
 | **⚪ ULQ** *(ультра-низк.)* | `720p` · 60+ | Core i3-6100 / i3-7100 | Athlon 3000G / Ryzen 3 1200 | GTX 750 Ti / GTX 950 / GT 1030 | RX 550 / RX 460 / R9 270X | **2 ГБ** | **8 ГБ** | **1.2 ГБ** |
 | **🟢 Минимальные** *(низк.)* | `1080p` · 60+ | Core i3-8100 / i5-6400 | Ryzen 3 2200G / Ryzen 3 3100 | GTX 1050 / GTX 1050 Ti / GTX 960 | RX 560 / RX 570 *(4 ГБ)* | **2–4 ГБ** | **8 ГБ** | **1.2 ГБ** |
-| **🟡 Средние** | `1080p` · 60–90 | Core i5-9400F / i5-10400 | Ryzen 5 2600 / Ryzen 5 3600 | GTX 1660 / Super / RTX 2060 | RX 580 *(8 ГБ)* / RX 5500 XT / RX 6600 | **6 ГБ** | **16 ГБ** | **1.2 ГБ SSD** |
-| **🔵 Высокие ★** *(реком.)* | `1080p/1440p` · 60–110 | Core i5-12400 / i5-13400 | Ryzen 5 5600 / Ryzen 5 5600X | RTX 3060 / Ti / RTX 4060 | RX 6600 XT / RX 6700 XT / RX 7600 | **8 ГБ+** | **16 ГБ** | **1.2 ГБ SSD** |
-| **🔥 Кино + RT** *(SDFGI)* | `1080p/1440p` · 60+ | Core i7-12700 / i7-13700 | Ryzen 7 5800X / Ryzen 7 7700X | RTX 4060 Ti / RTX 4070 / RTX 5060+ | RX 7700 XT / RX 7800 XT / RX 9070+ | **8–12 ГБ+** | **16–32 ГБ** | **1.5 ГБ SSD** |
+| **🟡 Средние** | `1080p` · 60–100+ | Core i5-9400F / i5-10400 | Ryzen 5 2600 / Ryzen 5 3600 | GTX 1060 *(6 ГБ)* / GTX 1660 / RTX 2060 | RX 580 *(8 ГБ)* / RX 5500 XT / RX 6600 | **6 ГБ** | **8–16 ГБ** | **1.2 ГБ SSD** |
+| **🔵 Высокие ★** *(реком.)* | `1080p/1440p` · 60–120+ | Core i5-10400 / i5-12400 | Ryzen 5 3600 / Ryzen 5 5600 | RTX 2060 / **RTX 3060** / RTX 4060 | RX 6600 XT / RX 6700 XT / RX 7600 | **6–8 ГБ+** | **16 ГБ** | **1.2 ГБ SSD** |
+| **🔥 Кино + RT** *(SDFGI)* | `1080p/1440p` · 60–100+ | Core i5-12400 / i7-12700 | Ryzen 5 5600X / Ryzen 7 5800X | RTX 3060 Ti / RTX 4060 / RTX 5060+ | RX 6800 / RX 7700 XT / RX 7800 XT+ | **8–12 ГБ+** | **16–32 ГБ** | **1.5 ГБ SSD** |
 
 ### ⚙️ Техническая информация и место на диске
 
@@ -98,7 +98,7 @@
 | **Свободно для установки** | **~1.1–1.2 ГБ** *(установщик + распаковка + `~50–150 МБ` кэша шейдеров Vulkan; после удаления `.exe` нужно `~0.7 ГБ`)* |
 | **Клон исходников (`git`)** | **~156.3 MiB** *(при первом импорте в Godot 4.7.2 создастся `~209 MiB` кэша)* |
 | **ОЗУ / Видеопамять** | Минимум **8 ГБ ОЗУ / 2–4 ГБ VRAM** · Рекомендуется **16 ГБ двухканал ОЗУ / 8 ГБ+ VRAM** · RT/4K: **16–32 ГБ / 12–16 ГБ** |
-| **Кодовая база и ассеты** | `11` скриптов GDScript (**14 685** строк) · `16` шейдеров (**2 362** строки) · `46` `.obj` · `25` `.wav` · `2 793` 3D-коллайдеров |
+| **Кодовая база и ассеты** | `11` скриптов GDScript (**15 285** строк) · `16` шейдеров (**2 374** строки) · `46` `.obj` · `25` `.wav` · `2 793` 3D-коллайдеров |
 | **Физика и карта** | Тикрейт **`60 Hz`** · карта **`84×84 км`** · сетка террейна `160² / 208² / 256²` · дальность `32–92 км` |
 | **Сеть / порты** | **ENet UDP `:24565`**, авто-UPnP, поддержка Radmin VPN *(для соло-игры интернет не нужен)* |
 | **Путь конфига** | `%APPDATA%\Godot\app_userdata\Sky Strike 3D — 2.0\settings_v2.cfg` |

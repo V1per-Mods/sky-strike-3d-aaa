@@ -54,8 +54,8 @@ static func toggle_maneuver_mode(j: AircraftSpecs.Jet) -> Dictionary:
 		return {
 			"ok": true,
 			"enabled": false,
-			"msg": "🛡 ОБЫЧНЫЙ РЕЖИМ (ЭДСУ ВКЛ · ОГРАНИЧИТЕЛЬ УА АКТИВЕН)",
-			"color": Color(0.32, 0.92, 0.62)
+			"msg": "ЭДСУ // НОРМ — ОГРАНИЧИТЕЛЬ УА АКТИВЕН",
+			"color": Color(0.30, 0.92, 0.56)
 		}
 
 	var tier: int = int(j.spec.get("cobra_tier", 0))
@@ -79,8 +79,8 @@ static func toggle_maneuver_mode(j: AircraftSpecs.Jet) -> Dictionary:
 	return {
 		"ok": true,
 		"enabled": true,
-		"msg": "⚡ МАНЕВРЕННЫЙ РЕЖИМ ВКЛ · УА БЕЗ ОГРАНИЧЕНИЙ! (ТЯНИТЕ РУЧКУ ВРУЧНУЮ ДЛЯ КОБРЫ)",
-		"color": Color(0.96, 0.46, 1.0)
+		"msg": "СВЕРХМАНЁВР // УА БЕЗ ОГРАНИЧЕНИЙ — ТЯНИТЕ РУЧКУ ДЛЯ КОБРЫ",
+		"color": Color(0.98, 0.70, 0.14)
 	}
 
 

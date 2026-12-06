@@ -51,7 +51,7 @@ def main():
     launcher_exe = os.path.join(src_root, "SkyStrike3D.exe")
     launcher2_exe = os.path.join(src_root, "SkyStrike3D_2.0.exe")
 
-    print("1/4 Compiling SkyStrike3D.exe launcher & Setup SFX stub (v2.0.0)...")
+    print("1/4 Compiling SkyStrike3D.exe launcher & Setup SFX stub (v2.1.0)...")
     compile_cs(
         os.path.join(tools_dir, "SkyStrikeLauncher.cs"),
         launcher_exe,
@@ -77,6 +77,7 @@ def main():
         "PLAY_SKY_STRIKE_3D.bat",
         "README_ДРУГУ.txt",
         "README.md",
+        "SYSTEM_REQUIREMENTS.md",
         "LICENSE",
         "CREDITS.md",
     ]
