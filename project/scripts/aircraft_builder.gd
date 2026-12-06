@@ -11,6 +11,8 @@ extends RefCounted
 # - Builds immersive 3D cockpit canopy bow & HUD combiner frame for Cockpit Cam
 # ============================================================================
 
+const CockpitBuilderScript = preload("res://scripts/cockpit_builder.gd")
+
 var livery_shader: Shader
 var ab_shader: Shader
 var canopy_shader: Shader
@@ -1102,9 +1104,14 @@ func get_canopy_glass_mat(spec: Dictionary) -> ShaderMaterial:
 	return gm
 
 
-static func build_detailed_pilot_and_seat(faction: String = "RU") -> Dictionary:
-	# Smooth sculpted high-segment 3D fighter pilot + molded K-36D (RU) / ACES II (US) ejection seat
-	# ZERO blocky cubes/squares — contoured capsules, spheres, tapered cylinders & torus loops!
+static func build_detailed_pilot_and_seat(faction: String = "RU", ac_id: String = "") -> Dictionary:
+	# Authentic 1:1 GPL FlightGear 3D fighter pilot (ZSh-7/HGU-55/HMDS Gen III + KM-34/MBU-20 mask + ribbed hose)
+	# seated in real K-36DM (RU) / ACES II (US) ejection seat (1 draw call, falls back to procedural if missing!)
+	var real_ps := CockpitBuilderScript.build_pilot_and_seat(faction, ac_id)
+	var p_n: Node3D = real_ps.get("pilot", null)
+	if p_n != null and p_n.get_child_count() > 0:
+		return real_ps
+	# Procedural fallback if .res assets unavailable
 	var root := Node3D.new()
 	root.name = "CockpitPilotSeat"
 
@@ -1431,7 +1438,7 @@ func _build_external_cockpit_tub(rig: Dictionary, faction: String = "RU", spec: 
 		var seat_z := lerpf(cz0, cz1, 0.55)
 		var avail_h := maxf(0.18, (roof_y - 0.10) - floor_y)
 		var sc := clampf(minf(avail_h / 1.18, cw / 0.52), 0.22, 0.85)
-		var built_p := build_detailed_pilot_and_seat(faction)
+		var built_p := build_detailed_pilot_and_seat(faction, String(spec.get("id", "")))
 		var p_root: Node3D = built_p["root"]
 		p_root.scale = Vector3(sc, sc, sc)
 		p_root.position = Vector3(0.0, floor_y - 0.02, seat_z)
@@ -2293,10 +2300,13 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 	# 7. Multi-Station Symmetric Underwing Hardpoints (real 3D ordnance with twin-rack counts!)
 	var stations := _build_ordnance_stations(spec, rig, root)
 
-	# 8. Optional 3D cockpit interior (for player jet)
+	# 8. Optional real 1:1 3D cockpit interior (for player jet — unique per all 12 aircraft!)
 	var cockpit_node: Node3D = null
+	var cockpit_refs: Dictionary = {}
 	if with_cockpit:
-		cockpit_node = _build_cockpit_interior(rig)
+		var pal_c: Array = _get_palette(String(spec["id"]))
+		cockpit_refs = CockpitBuilderScript.build_cockpit_interior(spec, rig, pal_c[0])
+		cockpit_node = cockpit_refs["root"]
 		root.add_child(cockpit_node)
 
 	# 9. Zero-loss native C++ visibility_range culling (0..260m 100% pixel-identical; cuts distant 12-jet draw calls ~4500 -> ~36!)
@@ -2329,6 +2339,7 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 		"rudders": rudders,
 		"stations": stations,
 		"cockpit": cockpit_node,
+		"cockpit_refs": cockpit_refs,
 		"wingtip_local": wingtip_local,
 	}
 

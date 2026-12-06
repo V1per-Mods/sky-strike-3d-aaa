@@ -2,18 +2,27 @@ class_name UiBuilder
 extends RefCounted
 
 # ============================================================================
-# SKY STRIKE 3D 2.0 — STRICT TACTICAL MILITARY UI & HANGAR CONSOLE BUILDER
-# - Matte obsidian-carbon (#080A0D), recessed gunmetal steel (#0E1218)
-# - Sharp 0 px machined corners, hairline cold steel borders
-# - NATO Tactical Amber / Desert Brass (#DC9F2E) with 3 px left accent bars
-# - Full normal / hover / pressed / focus StyleBoxFlat states across ALL controls
-# - Zero cartoon emojis, zero neon pink/cyan clashes, zero style churn in loop
+# SKY STRIKE 3D 2.2 — SUN-BAKED DESERT MILITARY UI & WAR THUNDER HANGAR BUILDER
+# - Warm obsidian-basalt armor plates (#0B0A08), recessed dark charcoal (#070605)
+# - Sharp 0 px machined corners, weathered bronze-steel hairline borders
+# - Radiant NATO Desert Brass / Solar Gold (#F2B238) + terracotta-crimson launch
+# - Structural layout:
+#     * Open 72%+ sunlit 3D hangar stage (NO bulky left sidebar blocking the jet!)
+#     * Floating upper-left hero callsign watermark & spec chips
+#     * Bottom horizontal War Thunder vehicle carousel (all 6 jets side-by-side!)
+#     * Sleek right TTX dossier card + flush bottom-right launch pod
+#     * Wide 2-column tactical command sheets for ГРАФИКА, ОНЛАЙН, ПОЛЁТ, etc.
+# - Live real monitor resolution & 3D pixel scaling telemetry
+# - Full 2-slot VS online briefing room, LAN/Radmin discovery & radio chat
 # ============================================================================
 
 var style_card_norm: StyleBoxFlat
 var style_card_hov: StyleBoxFlat
 var style_card_sel: StyleBoxFlat
 var style_card_press: StyleBoxFlat
+var style_car_norm: StyleBoxFlat
+var style_car_hov: StyleBoxFlat
+var style_car_sel: StyleBoxFlat
 var style_tab_norm: StyleBoxFlat
 var style_tab_hov: StyleBoxFlat
 var style_tab_act: StyleBoxFlat
@@ -37,7 +46,24 @@ var key_buttons: Dictionary = {} # action -> [btn_primary, btn_secondary]
 var lbl_rebind_hint: Label
 var lbl_ctrl_guide: Label
 
-# Dynamic control refs synced with SettingsManager
+# Dynamic layout containers
+var left_panel_ref: PanelContainer = null
+var hangar_dock_ref: PanelContainer = null
+var hero_watermark_ref: Control = null
+var lbl_top_fps: Label = null
+var hangar_weather_btns: Dictionary = {}
+
+# Launch intro splash refs
+var splash_overlay: Control = null
+var splash_timer: float = 0.0
+var splash_duration: float = 4.2
+var intro_top_bar: ColorRect = null
+var intro_bot_bar: ColorRect = null
+var intro_title_box: Control = null
+var intro_accent_line: ColorRect = null
+var intro_fade_rect: ColorRect = null
+
+# Flight controls refs
 var flight_mode_btns: Dictionary = {}
 var diff_btns: Dictionary = {}
 var lbl_diff_desc: Label
@@ -51,18 +77,8 @@ var sl_smooth: HSlider; var lv_smooth: Label
 var sl_assist: HSlider; var lv_assist: Label
 var sl_mouse_s: HSlider; var lv_mouse_s: Label
 var sl_mouse_sm: HSlider; var lv_mouse_sm: Label
-var splash_overlay: Control = null
-var splash_timer: float = 0.0
-var splash_duration: float = 4.2
-var intro_top_bar: ColorRect = null
-var intro_bot_bar: ColorRect = null
-var intro_title_box: Control = null
-var intro_accent_line: ColorRect = null
-var intro_fade_rect: ColorRect = null
-var left_panel_ref: PanelContainer = null
-var lbl_top_fps: Label = null
-var hangar_weather_btns: Dictionary = {}
 
+# Graphics & Real Monitor Display refs
 var gfx_preset_btns: Dictionary = {}
 var weather_btns: Dictionary = {}
 var opt_shadows: OptionButton
@@ -88,21 +104,27 @@ var chk_ray_tracing: CheckBox
 var chk_frustum_cull: CheckBox
 var opt_msaa: OptionButton
 var opt_res: OptionButton
+var _res_keys: Array[String] = []
+var opt_pixel_mode: OptionButton
 var opt_winmode: OptionButton
 var chk_vsync: CheckBox
 var opt_fps: OptionButton
+var lbl_disp_live: Label
 var lbl_sysreq: Label
 var lbl_gfx_status: Label
 
 var audio_sliders: Dictionary = {}
 var audio_labels: Dictionary = {}
 
-const COL_AMBER := Color(0.88, 0.64, 0.19)
-const COL_AMBER_SOFT := Color(0.84, 0.64, 0.25)
-const COL_STEEL_TXT := Color(0.88, 0.91, 0.94)
-const COL_MUTED_TXT := Color(0.62, 0.68, 0.74)
-const COL_DIM_TXT := Color(0.48, 0.54, 0.60)
-const COL_STEEL_BD := Color(0.25, 0.29, 0.35, 0.68)
+# Sun-Baked Basalt & Desert Brass Military Palette
+const COL_AMBER := Color(0.95, 0.70, 0.22)
+const COL_AMBER_SOFT := Color(0.88, 0.66, 0.28)
+const COL_STEEL_TXT := Color(0.95, 0.93, 0.88)
+const COL_MUTED_TXT := Color(0.74, 0.69, 0.60)
+const COL_DIM_TXT := Color(0.55, 0.50, 0.43)
+const COL_BASALT_BG := Color(0.044, 0.038, 0.032, 0.90)
+const COL_RECESS_BG := Color(0.025, 0.022, 0.018, 0.94)
+const COL_BRONZE_BD := Color(0.36, 0.30, 0.22, 0.68)
 
 
 static func make_box(bg: Color, border: Color, rad: int = 0, pad: int = 8, bw: int = 1) -> StyleBoxFlat:
@@ -122,9 +144,9 @@ func _style_btn(b: Button, norm: StyleBox, hov: StyleBox, press: StyleBox = null
 	b.add_theme_stylebox_override("disabled", style_tab_norm)
 	b.add_theme_stylebox_override("focus", style_focus_empty)
 	b.add_theme_color_override("font_color", txt_col)
-	b.add_theme_color_override("font_hover_color", Color(0.98, 0.98, 1.0))
-	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.86, 0.48))
-	b.add_theme_color_override("font_disabled_color", Color(0.42, 0.46, 0.52))
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.92))
+	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.86, 0.46))
+	b.add_theme_color_override("font_disabled_color", Color(0.46, 0.43, 0.38))
 
 
 func _set_card_selected(b: Button, sel: bool) -> void:
@@ -132,8 +154,17 @@ func _set_card_selected(b: Button, sel: bool) -> void:
 	b.add_theme_stylebox_override("hover", style_card_sel if sel else style_card_hov)
 	b.add_theme_stylebox_override("pressed", style_card_press)
 	b.add_theme_stylebox_override("focus", style_focus_empty)
-	b.add_theme_color_override("font_color", Color(0.98, 0.95, 0.88) if sel else Color(0.80, 0.84, 0.88))
-	b.add_theme_color_override("font_hover_color", Color(1.0, 0.97, 0.90))
+	b.add_theme_color_override("font_color", Color(1.0, 0.95, 0.82) if sel else Color(0.84, 0.80, 0.72))
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.97, 0.88))
+
+
+func _set_carousel_selected(b: Button, sel: bool) -> void:
+	b.add_theme_stylebox_override("normal", style_car_sel if sel else style_car_norm)
+	b.add_theme_stylebox_override("hover", style_car_sel if sel else style_car_hov)
+	b.add_theme_stylebox_override("pressed", style_car_sel)
+	b.add_theme_stylebox_override("focus", style_focus_empty)
+	b.add_theme_color_override("font_color", Color(1.0, 0.95, 0.80) if sel else Color(0.84, 0.80, 0.72))
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.90))
 
 
 func _make_section_hdr(parent: VBoxContainer, title_txt: String, top_gap: int = 2) -> void:
@@ -145,7 +176,7 @@ func _make_section_hdr(parent: VBoxContainer, title_txt: String, top_gap: int = 
 	hb.add_theme_constant_override("separation", 7)
 	hb.alignment = BoxContainer.ALIGNMENT_BEGIN
 	var bar := ColorRect.new()
-	bar.custom_minimum_size = Vector2(3, 14)
+	bar.custom_minimum_size = Vector2(3, 13)
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.color = COL_AMBER
 	var lbl := Label.new()
@@ -157,42 +188,58 @@ func _make_section_hdr(parent: VBoxContainer, title_txt: String, top_gap: int = 
 	parent.add_child(hb)
 	var rule := ColorRect.new()
 	rule.custom_minimum_size = Vector2(0, 1)
-	rule.color = Color(0.28, 0.33, 0.39, 0.55)
+	rule.color = Color(0.42, 0.34, 0.22, 0.56)
 	parent.add_child(rule)
+
+
+func _make_card_box(parent: Control, left_accent: Color = Color(0, 0, 0, 0), pad: int = 10) -> VBoxContainer:
+	var pc := PanelContainer.new()
+	var sb := make_box(COL_RECESS_BG, Color(0.34, 0.28, 0.20, 0.62), 0, pad, 1)
+	if left_accent.a > 0.01:
+		sb.border_width_left = 3
+		sb.border_color = left_accent
+	pc.add_theme_stylebox_override("panel", sb)
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(pc)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	pc.add_child(vb)
+	return vb
 
 
 func _make_spec_row(parent: VBoxContainer, title_txt: String, fill_col: Color) -> ProgressBar:
 	var lbl := Label.new()
 	lbl.text = title_txt
-	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.add_theme_font_size_override("font_size", 9)
 	lbl.add_theme_color_override("font_color", COL_MUTED_TXT)
 	parent.add_child(lbl)
 	var bar := ProgressBar.new()
 	bar.max_value = 100.0
 	bar.show_percentage = false
 	bar.custom_minimum_size = Vector2(0, 6)
-	bar.add_theme_stylebox_override("background", make_box(Color(0.02, 0.024, 0.030, 0.96), Color(0.22, 0.26, 0.32, 0.65), 0, 0, 1))
+	bar.add_theme_stylebox_override("background", make_box(Color(0.02, 0.017, 0.014, 0.96), Color(0.32, 0.27, 0.20, 0.65), 0, 0, 1))
 	bar.add_theme_stylebox_override("fill", make_box(fill_col, Color(0, 0, 0, 0), 0, 0, 0))
 	parent.add_child(bar)
 	return bar
 
 
-func _make_slider_row(parent: VBoxContainer, label_txt: String, min_v: float, max_v: float, step_v: float) -> Array:
+func _make_slider_row(parent: VBoxContainer, label_txt: String, min_v: float, max_v: float, step_v: float, lbl_w: int = 196) -> Array:
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
 	var lt := Label.new()
 	lt.text = label_txt
-	lt.custom_minimum_size = Vector2(210, 0)
+	lt.custom_minimum_size = Vector2(lbl_w, 0)
+	lt.clip_text = true
 	lt.add_theme_font_size_override("font_size", 11)
 	lt.add_theme_color_override("font_color", COL_STEEL_TXT)
 	var sl := HSlider.new()
 	sl.min_value = min_v; sl.max_value = max_v; sl.step = step_v
 	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sl.add_theme_stylebox_override("slider", make_box(Color(0.02, 0.024, 0.030, 0.96), Color(0.26, 0.31, 0.37, 0.80), 0, 2, 1))
-	sl.add_theme_stylebox_override("grabber_area", make_box(Color(0.84, 0.60, 0.18, 0.92), Color(0, 0, 0, 0), 0, 0, 0))
-	sl.add_theme_stylebox_override("grabber_area_highlight", make_box(Color(0.96, 0.72, 0.24, 1.0), Color(0, 0, 0, 0), 0, 0, 0))
+	sl.add_theme_stylebox_override("slider", make_box(Color(0.02, 0.017, 0.014, 0.96), Color(0.36, 0.30, 0.22, 0.80), 0, 2, 1))
+	sl.add_theme_stylebox_override("grabber_area", make_box(Color(0.88, 0.62, 0.18, 0.94), Color(0, 0, 0, 0), 0, 0, 0))
+	sl.add_theme_stylebox_override("grabber_area_highlight", make_box(Color(1.0, 0.78, 0.28, 1.0), Color(0, 0, 0, 0), 0, 0, 0))
 	var lv := Label.new()
-	lv.custom_minimum_size = Vector2(58, 0)
+	lv.custom_minimum_size = Vector2(54, 0)
 	lv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	lv.add_theme_font_size_override("font_size", 11)
 	lv.add_theme_color_override("font_color", COL_AMBER)
@@ -201,14 +248,31 @@ func _make_slider_row(parent: VBoxContainer, label_txt: String, min_v: float, ma
 	return [sl, lv]
 
 
+func _make_opt_row(parent: VBoxContainer, txt: String, items: Array, lbl_w: int = 188) -> OptionButton:
+	var hb := HBoxContainer.new(); hb.add_theme_constant_override("separation", 8)
+	var l := Label.new(); l.text = txt; l.custom_minimum_size = Vector2(lbl_w, 0); l.clip_text = true
+	l.add_theme_font_size_override("font_size", 11); l.add_theme_color_override("font_color", COL_STEEL_TXT)
+	var ob := OptionButton.new(); ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ob.custom_minimum_size = Vector2(0, 27); ob.clip_text = true
+	ob.add_theme_font_size_override("font_size", 11)
+	_style_btn(ob, style_btn_norm, style_btn_hov, style_btn_press)
+	var pop := ob.get_popup()
+	if pop != null:
+		pop.add_theme_stylebox_override("panel", make_box(Color(0.036, 0.031, 0.025, 0.99), Color(0.92, 0.67, 0.20, 0.80), 0, 4, 1))
+		pop.add_theme_stylebox_override("hover", make_box(Color(0.18, 0.13, 0.055, 1.0), Color(0.96, 0.72, 0.24, 0.98), 0, 4, 1))
+	for it in items: ob.add_item(String(it))
+	hb.add_child(l); hb.add_child(ob); parent.add_child(hb)
+	return ob
+
+
 func _build_checkbox_icons() -> void:
 	var sz := 14
 	var img_off := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	var img_on := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
-	var bg_c := Color(0.032, 0.038, 0.048, 1.0)
-	var bd_off := Color(0.42, 0.48, 0.56, 0.95)
-	var bd_on := Color(0.92, 0.68, 0.20, 1.0)
-	var fill_on := Color(0.90, 0.64, 0.18, 1.0)
+	var bg_c := Color(0.032, 0.028, 0.022, 1.0)
+	var bd_off := Color(0.50, 0.43, 0.34, 0.95)
+	var bd_on := Color(0.96, 0.72, 0.22, 1.0)
+	var fill_on := Color(0.94, 0.67, 0.20, 1.0)
 	img_off.fill(bg_c)
 	img_on.fill(bg_c)
 	for i in range(sz):
@@ -226,8 +290,8 @@ func _build_checkbox_icons() -> void:
 func _style_checkbox(cb: CheckBox) -> void:
 	cb.add_theme_font_size_override("font_size", 11)
 	cb.add_theme_color_override("font_color", COL_STEEL_TXT)
-	cb.add_theme_color_override("font_hover_color", Color(0.98, 0.96, 0.90))
-	cb.add_theme_color_override("font_pressed_color", Color(0.98, 0.84, 0.48))
+	cb.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.86))
+	cb.add_theme_color_override("font_pressed_color", Color(1.0, 0.84, 0.44))
 	cb.add_theme_stylebox_override("focus", style_focus_empty)
 	if tex_chk_off != null:
 		cb.add_theme_icon_override("unchecked", tex_chk_off)
@@ -237,49 +301,74 @@ func _style_checkbox(cb: CheckBox) -> void:
 		cb.add_theme_icon_override("checked_disabled", tex_chk_on)
 
 
+func populate_monitor_resolutions(game) -> void:
+	if opt_res == null:
+		return
+	var cur_key: String = game.settings.resolution
+	var avail: Array = SettingsManager.get_available_resolutions()
+	opt_res.clear()
+	_res_keys.clear()
+	var sel_idx := 0
+	for i in range(avail.size()):
+		var pair: Array = avail[i]
+		var key := String(pair[0])
+		_res_keys.append(key)
+		opt_res.add_item(String(pair[1]))
+		if key == cur_key:
+			sel_idx = i
+	opt_res.select(sel_idx)
+	refresh_display_telemetry(game)
+
+
+func refresh_display_telemetry(game) -> void:
+	if lbl_disp_live != null and game != null and game.settings != null:
+		lbl_disp_live.text = game.settings.format_live_display_info(game.get_viewport())
+
+
 func build_all(game) -> void:
-	# Strict Armored Military Tactical Palette (Obsidian Carbon + Gunmetal Steel + NATO Amber)
 	style_focus_empty = StyleBoxEmpty.new()
 	_build_checkbox_icons()
 
-	style_card_norm = make_box(Color(0.054, 0.064, 0.078, 0.92), Color(0.24, 0.28, 0.34, 0.66), 0, 7, 1)
-	style_card_norm.content_margin_left = 10
+	style_card_norm = make_box(Color(0.062, 0.054, 0.044, 0.92), Color(0.32, 0.27, 0.20, 0.66), 0, 6, 1)
+	style_card_norm.content_margin_left = 9
+	style_card_hov = make_box(Color(0.112, 0.094, 0.070, 0.97), Color(0.76, 0.56, 0.22, 0.88), 0, 6, 1)
+	style_card_hov.border_width_left = 3; style_card_hov.content_margin_left = 7
+	style_card_sel = make_box(Color(0.165, 0.122, 0.052, 0.98), Color(0.96, 0.71, 0.22, 1.0), 0, 6, 1)
+	style_card_sel.border_width_left = 3; style_card_sel.content_margin_left = 7
+	style_card_press = make_box(Color(0.22, 0.16, 0.065, 1.0), Color(1.0, 0.82, 0.34, 1.0), 0, 6, 1)
+	style_card_press.border_width_left = 3; style_card_press.content_margin_left = 7
 
-	style_card_hov = make_box(Color(0.088, 0.102, 0.122, 0.97), Color(0.62, 0.48, 0.24, 0.85), 0, 7, 1)
-	style_card_hov.border_width_left = 3
-	style_card_hov.content_margin_left = 8
+	# Horizontal War Thunder bottom carousel cards (3 px TOP desert-brass active stripe!)
+	style_car_norm = make_box(Color(0.052, 0.045, 0.037, 0.92), Color(0.34, 0.28, 0.20, 0.66), 0, 8, 1)
+	style_car_norm.border_width_top = 2
+	style_car_hov = make_box(Color(0.105, 0.088, 0.064, 0.97), Color(0.80, 0.59, 0.22, 0.90), 0, 8, 1)
+	style_car_hov.border_width_top = 3
+	style_car_sel = make_box(Color(0.168, 0.124, 0.050, 0.99), Color(0.98, 0.73, 0.22, 1.0), 0, 8, 1)
+	style_car_sel.border_width_top = 4; style_car_sel.border_width_bottom = 2
 
-	style_card_sel = make_box(Color(0.118, 0.096, 0.054, 0.98), Color(0.90, 0.65, 0.19, 1.0), 0, 7, 1)
-	style_card_sel.border_width_left = 3
-	style_card_sel.content_margin_left = 8
-
-	style_card_press = make_box(Color(0.16, 0.13, 0.07, 1.0), Color(1.0, 0.78, 0.28, 1.0), 0, 7, 1)
-	style_card_press.border_width_left = 3
-	style_card_press.content_margin_left = 8
-
-	style_tab_norm = make_box(Color(0.042, 0.050, 0.062, 0.86), Color(0.22, 0.26, 0.32, 0.52), 0, 5, 1)
-	style_tab_hov = make_box(Color(0.086, 0.098, 0.116, 0.96), Color(0.60, 0.47, 0.24, 0.82), 0, 5, 1)
+	style_tab_norm = make_box(Color(0.048, 0.041, 0.034, 0.88), Color(0.28, 0.23, 0.17, 0.52), 0, 5, 1)
+	style_tab_hov = make_box(Color(0.105, 0.088, 0.064, 0.96), Color(0.76, 0.56, 0.22, 0.84), 0, 5, 1)
 	style_tab_hov.border_width_bottom = 2
-	style_tab_act = make_box(Color(0.118, 0.096, 0.054, 0.98), Color(0.90, 0.65, 0.19, 1.0), 0, 5, 1)
+	style_tab_act = make_box(Color(0.160, 0.118, 0.050, 0.99), Color(0.96, 0.71, 0.22, 1.0), 0, 5, 1)
 	style_tab_act.border_width_bottom = 3
 
-	style_btn_norm = make_box(Color(0.062, 0.074, 0.090, 0.94), Color(0.28, 0.33, 0.39, 0.72), 0, 5, 1)
-	style_btn_hov = make_box(Color(0.105, 0.120, 0.142, 0.98), Color(0.74, 0.56, 0.24, 0.90), 0, 5, 1)
-	style_btn_press = make_box(Color(0.14, 0.115, 0.065, 1.0), Color(0.94, 0.70, 0.22, 1.0), 0, 5, 1)
+	style_btn_norm = make_box(Color(0.072, 0.062, 0.050, 0.95), Color(0.36, 0.30, 0.22, 0.76), 0, 5, 1)
+	style_btn_hov = make_box(Color(0.130, 0.108, 0.076, 0.99), Color(0.86, 0.64, 0.24, 0.94), 0, 5, 1)
+	style_btn_press = make_box(Color(0.185, 0.138, 0.062, 1.0), Color(0.98, 0.76, 0.28, 1.0), 0, 5, 1)
 
-	style_input = make_box(Color(0.022, 0.026, 0.034, 0.96), Color(0.26, 0.31, 0.38, 0.75), 0, 6, 1)
-	style_input_focus = make_box(Color(0.030, 0.036, 0.046, 0.98), Color(0.90, 0.65, 0.19, 0.95), 0, 6, 1)
+	style_input = make_box(Color(0.022, 0.019, 0.015, 0.97), Color(0.36, 0.30, 0.22, 0.78), 0, 6, 1)
+	style_input_focus = make_box(Color(0.036, 0.030, 0.022, 0.99), Color(0.96, 0.71, 0.22, 0.98), 0, 6, 1)
 
-	style_key_norm = make_box(Color(0.055, 0.066, 0.080, 0.95), Color(0.30, 0.35, 0.42, 0.70), 0, 4, 1)
-	style_key_hov = make_box(Color(0.098, 0.112, 0.132, 0.98), Color(0.76, 0.58, 0.24, 0.88), 0, 4, 1)
-	style_key_listen = make_box(Color(0.24, 0.17, 0.04, 0.98), Color(0.98, 0.74, 0.18, 1.0), 0, 4, 2)
-	style_key_conflict = make_box(Color(0.30, 0.065, 0.06, 0.96), Color(0.94, 0.26, 0.20, 0.98), 0, 4, 2)
+	style_key_norm = make_box(Color(0.062, 0.054, 0.044, 0.95), Color(0.36, 0.30, 0.22, 0.72), 0, 3, 1)
+	style_key_hov = make_box(Color(0.118, 0.098, 0.068, 0.99), Color(0.84, 0.62, 0.24, 0.90), 0, 3, 1)
+	style_key_listen = make_box(Color(0.28, 0.19, 0.04, 0.99), Color(1.0, 0.78, 0.22, 1.0), 0, 3, 2)
+	style_key_conflict = make_box(Color(0.32, 0.07, 0.055, 0.98), Color(0.98, 0.28, 0.20, 0.98), 0, 3, 2)
 
 	var ui_layer := CanvasLayer.new()
 	game.add_child(ui_layer)
 	game.ui_layer = ui_layer
 
-	# Zero-Copy Arid Desert Dust Veil Overlay (renders BEHIND crisp HUD & menus!)
+	# Zero-Copy Scorching Summer Sun Glare & Dry Desert Dust Overlay (renders BEHIND HUD & menus!)
 	var rain_rect := ColorRect.new()
 	rain_rect.name = "DesertDustOverlay4K"
 	rain_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -290,7 +379,9 @@ func build_all(game) -> void:
 	r_mat.set_shader_parameter("dust_intensity", 0.92)
 	r_mat.set_shader_parameter("shimmer_amount", 0.0)
 	r_mat.set_shader_parameter("speed_factor", 0.28)
-	r_mat.set_shader_parameter("sun_screen_x", 0.74)
+	r_mat.set_shader_parameter("sun_screen_x", 0.62)
+	r_mat.set_shader_parameter("sun_screen_y", 0.22)
+	r_mat.set_shader_parameter("sun_visible", 0.75)
 	rain_rect.material = r_mat
 	rain_rect.visible = true
 	ui_layer.add_child(rain_rect)
@@ -306,7 +397,7 @@ func build_all(game) -> void:
 	ui_layer.add_child(hud_overlay)
 	game.hud_overlay = hud_overlay
 
-	# Static HUD Panels
+	# Static HUD Panels (matching warm obsidian-basalt & desert brass language)
 	var hud_root := Control.new()
 	hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -314,11 +405,10 @@ func build_all(game) -> void:
 	ui_layer.add_child(hud_root)
 	game.hud_root = hud_root
 
-	# Top Score Strip (sharp obsidian-carbon armor plate with top amber trim)
 	var spanel := PanelContainer.new()
 	spanel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	spanel.offset_left = -278; spanel.offset_right = 278; spanel.offset_top = 6; spanel.offset_bottom = 30
-	var score_sb := make_box(Color(0.028, 0.034, 0.044, 0.80), Color(0.36, 0.41, 0.48, 0.56), 0, 2, 1)
+	spanel.offset_left = -336; spanel.offset_right = 336; spanel.offset_top = 6; spanel.offset_bottom = 30
+	var score_sb := make_box(Color(0.036, 0.031, 0.026, 0.82), Color(0.76, 0.56, 0.22, 0.62), 0, 2, 1)
 	score_sb.border_width_top = 2
 	spanel.add_theme_stylebox_override("panel", score_sb)
 	spanel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -327,14 +417,13 @@ func build_all(game) -> void:
 	lbl_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl_score.add_theme_font_size_override("font_size", 11)
-	lbl_score.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96))
+	lbl_score.add_theme_color_override("font_color", COL_STEEL_TXT)
 	spanel.add_child(lbl_score)
 	game.lbl_score = lbl_score
 
-	# Alert Strip (cleanly positioned BELOW compass tape at y=54 — ZERO overlap!)
 	var apanel := PanelContainer.new()
 	apanel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	apanel.offset_left = -268; apanel.offset_right = 268; apanel.offset_top = 74; apanel.offset_bottom = 96
+	apanel.offset_left = -278; apanel.offset_right = 278; apanel.offset_top = 74; apanel.offset_bottom = 96
 	var asb := make_box(Color(0.06, 0.28, 0.16, 0.86), Color(0.38, 0.86, 0.56, 0.80), 0, 2, 1)
 	asb.border_width_left = 3; asb.border_width_right = 3
 	apanel.add_theme_stylebox_override("panel", asb)
@@ -344,15 +433,14 @@ func build_all(game) -> void:
 	lbl_alert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_alert.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl_alert.add_theme_font_size_override("font_size", 10)
-	lbl_alert.add_theme_color_override("font_color", Color(0.97, 0.98, 0.99))
+	lbl_alert.add_theme_color_override("font_color", Color(0.98, 0.97, 0.94))
 	apanel.add_child(lbl_alert)
 	game.hud_alert_panel = apanel; game.hud_alert_sb = asb; game.lbl_alert = lbl_alert
 
-	# Event Banner (below alert strip)
 	var bpanel := PanelContainer.new()
 	bpanel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	bpanel.offset_left = -256; bpanel.offset_right = 256; bpanel.offset_top = 100; bpanel.offset_bottom = 121
-	var bsb := make_box(Color(0.028, 0.034, 0.044, 0.80), Color(0.86, 0.62, 0.18, 0.55), 0, 2, 1)
+	bpanel.offset_left = -268; bpanel.offset_right = 268; bpanel.offset_top = 100; bpanel.offset_bottom = 121
+	var bsb := make_box(Color(0.036, 0.031, 0.025, 0.84), Color(0.94, 0.68, 0.20, 0.65), 0, 2, 1)
 	bsb.border_width_left = 2; bsb.border_width_right = 2
 	bpanel.add_theme_stylebox_override("panel", bsb)
 	bpanel.mouse_filter = Control.MOUSE_FILTER_IGNORE; bpanel.visible = false
@@ -364,11 +452,10 @@ func build_all(game) -> void:
 	bpanel.add_child(lbl_banner)
 	game.hud_banner_panel = bpanel; game.lbl_banner = lbl_banner
 
-	# Bottom-Left Tactical Telemetry Block
 	var tpanel := PanelContainer.new()
 	tpanel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	tpanel.offset_left = 10; tpanel.offset_right = 290; tpanel.offset_top = -156; tpanel.offset_bottom = -10
-	var tsb := make_box(Color(0.028, 0.034, 0.044, 0.80), Color(0.32, 0.37, 0.44, 0.58), 0, 7, 1)
+	tpanel.offset_left = 10; tpanel.offset_right = 294; tpanel.offset_top = -156; tpanel.offset_bottom = -10
+	var tsb := make_box(Color(0.036, 0.031, 0.025, 0.82), Color(0.46, 0.37, 0.25, 0.62), 0, 7, 1)
 	tsb.border_width_left = 3
 	tpanel.add_theme_stylebox_override("panel", tsb)
 	tpanel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -377,38 +464,37 @@ func build_all(game) -> void:
 	tpanel.add_child(tvb)
 
 	game.lbl_jet_hp = Label.new(); game.lbl_jet_hp.add_theme_font_size_override("font_size", 10); game.lbl_jet_hp.clip_text = true
-	game.lbl_jet_hp.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98)); tvb.add_child(game.lbl_jet_hp)
+	game.lbl_jet_hp.add_theme_color_override("font_color", COL_STEEL_TXT); tvb.add_child(game.lbl_jet_hp)
 	var bar_hp := ProgressBar.new(); bar_hp.max_value = 100.0; bar_hp.show_percentage = false; bar_hp.custom_minimum_size = Vector2(0, 5)
-	bar_hp.add_theme_stylebox_override("background", make_box(Color(0.015, 0.02, 0.026, 0.90), Color(0.24, 0.28, 0.34, 0.65), 0, 0, 1))
+	bar_hp.add_theme_stylebox_override("background", make_box(Color(0.018, 0.015, 0.012, 0.92), Color(0.32, 0.27, 0.20, 0.65), 0, 0, 1))
 	game.bar_hp_fill = make_box(Color(0.24, 0.90, 0.46), Color(0, 0, 0, 0), 0, 0, 0)
 	bar_hp.add_theme_stylebox_override("fill", game.bar_hp_fill)
 	tvb.add_child(bar_hp); game.bar_hp = bar_hp
 
 	game.lbl_speed_alt = Label.new(); game.lbl_speed_alt.add_theme_font_size_override("font_size", 10); game.lbl_speed_alt.clip_text = true
-	game.lbl_speed_alt.add_theme_color_override("font_color", Color(0.86, 0.92, 0.96)); tvb.add_child(game.lbl_speed_alt)
+	game.lbl_speed_alt.add_theme_color_override("font_color", Color(0.95, 0.91, 0.82)); tvb.add_child(game.lbl_speed_alt)
 	game.lbl_throttle = Label.new(); game.lbl_throttle.add_theme_font_size_override("font_size", 10); game.lbl_throttle.clip_text = true
-	game.lbl_throttle.add_theme_color_override("font_color", Color(0.90, 0.93, 0.96)); tvb.add_child(game.lbl_throttle)
+	game.lbl_throttle.add_theme_color_override("font_color", COL_STEEL_TXT); tvb.add_child(game.lbl_throttle)
 
 	var bar_thr := ProgressBar.new(); bar_thr.max_value = 118.0; bar_thr.show_percentage = false; bar_thr.custom_minimum_size = Vector2(0, 5)
-	bar_thr.add_theme_stylebox_override("background", make_box(Color(0.015, 0.02, 0.026, 0.90), Color(0.24, 0.28, 0.34, 0.65), 0, 0, 1))
-	game.bar_throttle_fill = make_box(Color(0.32, 0.80, 0.92), Color(0, 0, 0, 0), 0, 0, 0)
+	bar_thr.add_theme_stylebox_override("background", make_box(Color(0.018, 0.015, 0.012, 0.92), Color(0.32, 0.27, 0.20, 0.65), 0, 0, 1))
+	game.bar_throttle_fill = make_box(Color(0.94, 0.68, 0.20), Color(0, 0, 0, 0), 0, 0, 0)
 	bar_thr.add_theme_stylebox_override("fill", game.bar_throttle_fill)
 	tvb.add_child(bar_thr); game.bar_throttle = bar_thr
 
 	game.lbl_fuel_g = Label.new(); game.lbl_fuel_g.add_theme_font_size_override("font_size", 9); game.lbl_fuel_g.clip_text = true
-	game.lbl_fuel_g.add_theme_color_override("font_color", Color(0.84, 0.88, 0.92)); tvb.add_child(game.lbl_fuel_g)
+	game.lbl_fuel_g.add_theme_color_override("font_color", Color(0.88, 0.84, 0.76)); tvb.add_child(game.lbl_fuel_g)
 	game.lbl_payload = Label.new(); game.lbl_payload.add_theme_font_size_override("font_size", 9); game.lbl_payload.clip_text = true
-	game.lbl_payload.add_theme_color_override("font_color", Color(0.92, 0.78, 0.42)); tvb.add_child(game.lbl_payload)
+	game.lbl_payload.add_theme_color_override("font_color", COL_AMBER_SOFT); tvb.add_child(game.lbl_payload)
 	game.lbl_gear_apu = Label.new(); game.lbl_gear_apu.add_theme_font_size_override("font_size", 9); game.lbl_gear_apu.clip_text = true; tvb.add_child(game.lbl_gear_apu)
 	game.lbl_stealth = Label.new(); game.lbl_stealth.add_theme_font_size_override("font_size", 9); game.lbl_stealth.clip_text = true; tvb.add_child(game.lbl_stealth)
 	game.lbl_hud_hints = Label.new(); game.lbl_hud_hints.add_theme_font_size_override("font_size", 8); game.lbl_hud_hints.clip_text = true
-	game.lbl_hud_hints.add_theme_color_override("font_color", Color(0.58, 0.64, 0.70)); tvb.add_child(game.lbl_hud_hints)
+	game.lbl_hud_hints.add_theme_color_override("font_color", COL_DIM_TXT); tvb.add_child(game.lbl_hud_hints)
 
-	# Bottom-Center 6-Slot MFD Weapon Dock
 	var w_panel := PanelContainer.new()
 	w_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	w_panel.offset_left = -286; w_panel.offset_right = 286; w_panel.offset_top = -50; w_panel.offset_bottom = -10
-	w_panel.add_theme_stylebox_override("panel", make_box(Color(0.028, 0.034, 0.044, 0.82), Color(0.32, 0.37, 0.44, 0.58), 0, 3, 1))
+	w_panel.offset_left = -290; w_panel.offset_right = 290; w_panel.offset_top = -50; w_panel.offset_bottom = -10
+	w_panel.add_theme_stylebox_override("panel", make_box(Color(0.036, 0.031, 0.025, 0.84), Color(0.42, 0.34, 0.24, 0.62), 0, 3, 1))
 	w_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(w_panel)
 	var w_row := HBoxContainer.new(); w_row.add_theme_constant_override("separation", 3)
@@ -416,19 +502,19 @@ func build_all(game) -> void:
 	game.wpn_slot_sbs.clear(); game.wpn_slot_titles.clear(); game.wpn_slot_subs.clear()
 	for _i in range(6):
 		var sp := PanelContainer.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var ssb := make_box(Color(0.048, 0.056, 0.068, 0.85), Color(0.24, 0.28, 0.34, 0.55), 0, 3, 1)
+		var ssb := make_box(Color(0.056, 0.048, 0.039, 0.86), Color(0.32, 0.27, 0.20, 0.58), 0, 3, 1)
 		ssb.border_width_top = 2
 		sp.add_theme_stylebox_override("panel", ssb); w_row.add_child(sp)
 		var svb := VBoxContainer.new(); svb.add_theme_constant_override("separation", 0); sp.add_child(svb)
 		var lt := Label.new(); lt.add_theme_font_size_override("font_size", 9); lt.clip_text = true
-		lt.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96))
+		lt.add_theme_color_override("font_color", COL_STEEL_TXT)
 		var ls := Label.new(); ls.add_theme_font_size_override("font_size", 8); ls.clip_text = true
-		ls.add_theme_color_override("font_color", Color(0.70, 0.78, 0.86))
+		ls.add_theme_color_override("font_color", COL_MUTED_TXT)
 		svb.add_child(lt); svb.add_child(ls)
 		game.wpn_slot_sbs.append(ssb); game.wpn_slot_titles.append(lt); game.wpn_slot_subs.append(ls)
 
 	# ========================================================================
-	# MAIN / PAUSE MENU OVER LIVE 3D HANGAR SHOWROOM
+	# MAIN / PAUSE MENU OVER LIVE 3D SUNLIT DESERT AIRBASE
 	# ========================================================================
 	var menu_panel := Control.new()
 	menu_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -436,27 +522,27 @@ func build_all(game) -> void:
 	ui_layer.add_child(menu_panel)
 	game.menu_panel = menu_panel
 
-	var glass_sb := make_box(Color(0.034, 0.041, 0.051, 0.93), Color(0.28, 0.32, 0.38, 0.68), 0, 11, 1)
-	var header_sb := make_box(Color(0.026, 0.032, 0.040, 0.97), Color(0.88, 0.64, 0.19, 0.88), 0, 6, 1)
+	var glass_sb := make_box(COL_BASALT_BG, COL_BRONZE_BD, 0, 10, 1)
+	var header_sb := make_box(Color(0.032, 0.027, 0.022, 0.95), Color(0.95, 0.70, 0.22, 0.92), 0, 6, 1)
 	header_sb.border_width_top = 0; header_sb.border_width_left = 0; header_sb.border_width_right = 0; header_sb.border_width_bottom = 2
 
-	# Heavy Matte Tactical Crimson-Rust Primary Battle Button ("В БОЙ")
-	var start_sb := make_box(Color(0.60, 0.13, 0.09, 0.98), Color(0.95, 0.48, 0.20, 0.96), 0, 8, 1)
+	# Heavy Desert Terracotta-Crimson Primary Battle Button with molten solar-gold trim
+	var start_sb := make_box(Color(0.68, 0.16, 0.09, 0.98), Color(0.98, 0.72, 0.24, 0.98), 0, 8, 1)
 	start_sb.border_width_top = 2; start_sb.border_width_bottom = 2
-	var start_hov := make_box(Color(0.76, 0.18, 0.12, 1.0), Color(1.0, 0.66, 0.28, 1.0), 0, 8, 1)
+	var start_hov := make_box(Color(0.84, 0.22, 0.12, 1.0), Color(1.0, 0.84, 0.36, 1.0), 0, 8, 1)
 	start_hov.border_width_top = 2; start_hov.border_width_bottom = 2
-	var start_press := make_box(Color(0.46, 0.10, 0.07, 1.0), Color(0.90, 0.42, 0.16, 1.0), 0, 8, 1)
+	var start_press := make_box(Color(0.52, 0.12, 0.07, 1.0), Color(0.92, 0.60, 0.18, 1.0), 0, 8, 1)
 	start_press.border_width_top = 2; start_press.border_width_bottom = 2
 
-	var green_sb := make_box(Color(0.11, 0.30, 0.17, 0.96), Color(0.36, 0.78, 0.46, 0.88), 0, 7, 1)
+	var green_sb := make_box(Color(0.11, 0.32, 0.17, 0.96), Color(0.38, 0.84, 0.48, 0.90), 0, 7, 1)
 	green_sb.border_width_left = 3
-	var green_hov := make_box(Color(0.16, 0.40, 0.22, 1.0), Color(0.48, 0.92, 0.56, 1.0), 0, 7, 1)
+	var green_hov := make_box(Color(0.16, 0.44, 0.23, 1.0), Color(0.52, 0.96, 0.60, 1.0), 0, 7, 1)
 	green_hov.border_width_left = 3
 
-	var danger_sb := make_box(Color(0.20, 0.065, 0.060, 0.94), Color(0.66, 0.22, 0.19, 0.82), 0, 5, 1)
-	var danger_hov := make_box(Color(0.34, 0.10, 0.09, 0.98), Color(0.92, 0.32, 0.26, 0.98), 0, 5, 1)
+	var danger_sb := make_box(Color(0.24, 0.075, 0.060, 0.94), Color(0.72, 0.26, 0.19, 0.84), 0, 5, 1)
+	var danger_hov := make_box(Color(0.38, 0.12, 0.09, 0.99), Color(0.96, 0.36, 0.26, 0.98), 0, 5, 1)
 
-	# Top Command Bar (52px)
+	# 1. TOP COMMAND BAR (52 px)
 	var top_bar := PanelContainer.new()
 	top_bar.anchor_left = 0.0; top_bar.anchor_right = 1.0; top_bar.anchor_top = 0.0; top_bar.anchor_bottom = 0.0
 	top_bar.offset_bottom = 52
@@ -466,16 +552,16 @@ func build_all(game) -> void:
 	top_bar.add_child(thb)
 
 	var brand_stripe := ColorRect.new()
-	brand_stripe.custom_minimum_size = Vector2(3, 30)
+	brand_stripe.custom_minimum_size = Vector2(4, 32)
 	brand_stripe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	brand_stripe.color = COL_AMBER
 	thb.add_child(brand_stripe)
 
 	var brand_vb := VBoxContainer.new(); brand_vb.add_theme_constant_override("separation", 0)
 	brand_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	var lb := Label.new(); lb.text = " SKY STRIKE 3D  //  2.0"
-	lb.add_theme_font_size_override("font_size", 16); lb.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98))
-	var lsub := Label.new(); lsub.text = "  VULKAN FORWARD+  ·  AGX  ·  FSR 2.2  ·  6-DOF"
+	var lb := Label.new(); lb.text = " SKY STRIKE 3D  //  2.2"
+	lb.add_theme_font_size_override("font_size", 16); lb.add_theme_color_override("font_color", COL_STEEL_TXT)
+	var lsub := Label.new(); lsub.text = "  ТВД ИРАН · +44°C · VULKAN FORWARD+ · 1:1 COCKPITS"
 	lsub.add_theme_font_size_override("font_size", 9); lsub.add_theme_color_override("font_color", COL_AMBER_SOFT)
 	brand_vb.add_child(lb); brand_vb.add_child(lsub); thb.add_child(brand_vb)
 
@@ -500,41 +586,157 @@ func build_all(game) -> void:
 		game.menu_tab_btns[tk] = tb
 	var sp_r := Control.new(); sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL; thb.add_child(sp_r)
 
+	var fps_pill := PanelContainer.new()
+	fps_pill.add_theme_stylebox_override("panel", make_box(Color(0.025, 0.021, 0.017, 0.90), Color(0.45, 0.36, 0.22, 0.65), 0, 5, 1))
+	fps_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lbl_top_fps = Label.new()
 	lbl_top_fps.text = "VULKAN  |  -- FPS"
-	lbl_top_fps.custom_minimum_size = Vector2(130, 0)
-	lbl_top_fps.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl_top_fps.custom_minimum_size = Vector2(118, 0)
+	lbl_top_fps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl_top_fps.add_theme_font_size_override("font_size", 10)
-	lbl_top_fps.add_theme_color_override("font_color", COL_MUTED_TXT)
-	thb.add_child(lbl_top_fps)
+	lbl_top_fps.add_theme_color_override("font_color", COL_AMBER_SOFT)
+	fps_pill.add_child(lbl_top_fps)
+	thb.add_child(fps_pill)
 
 	var btn_quit := Button.new(); btn_quit.text = "✕ ВЫХОД"; btn_quit.custom_minimum_size = Vector2(84, 32)
 	btn_quit.add_theme_font_size_override("font_size", 11)
-	_style_btn(btn_quit, danger_sb, danger_hov, danger_hov, Color(0.95, 0.80, 0.78))
+	_style_btn(btn_quit, danger_sb, danger_hov, danger_hov, Color(0.98, 0.84, 0.80))
 	btn_quit.pressed.connect(func(): game.get_tree().quit())
 	thb.add_child(btn_quit)
 
-	# Bottom-center theater plate over live 3D airbase hangar
-	var atm_bar := PanelContainer.new()
-	atm_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	atm_bar.offset_left = -224; atm_bar.offset_right = 224; atm_bar.offset_top = -42; atm_bar.offset_bottom = -14
-	var atm_sb := make_box(Color(0.028, 0.034, 0.044, 0.84), Color(0.28, 0.33, 0.39, 0.62), 0, 4, 1)
-	atm_sb.border_width_bottom = 2
-	atm_bar.add_theme_stylebox_override("panel", atm_sb)
-	menu_panel.add_child(atm_bar)
-	var ahb := HBoxContainer.new(); ahb.alignment = BoxContainer.ALIGNMENT_CENTER; ahb.add_theme_constant_override("separation", 5)
-	atm_bar.add_child(ahb)
-	hangar_weather_btns.clear()
-	var l_orb := Label.new(); l_orb.text = "ТВД: ИРАН · 84×84 КМ · ПОЛДЕНЬ  //  ЛКМ: ОБЗОР 360° · КОЛЕСО: ЗУМ"
-	l_orb.add_theme_font_size_override("font_size", 10)
-	l_orb.add_theme_color_override("font_color", Color(0.80, 0.76, 0.66))
-	ahb.add_child(l_orb)
+	# 2. FLOATING UPPER-LEFT HERO CALLSIGN WATERMARK (visible in АНГАР — open 3D view!)
+	var hero := PanelContainer.new()
+	hero.anchor_left = 0.0; hero.anchor_right = 0.0; hero.anchor_top = 0.0; hero.anchor_bottom = 0.0
+	hero.offset_left = 20; hero.offset_right = 548; hero.offset_top = 68; hero.offset_bottom = 178
+	var hero_sb := make_box(Color(0.036, 0.030, 0.024, 0.62), Color(0.95, 0.70, 0.22, 0.95), 0, 11, 0)
+	hero_sb.border_width_left = 4; hero_sb.content_margin_left = 15
+	hero.add_theme_stylebox_override("panel", hero_sb)
+	hero.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_panel.add_child(hero)
+	hero_watermark_ref = hero
 
-	# Left Tabbed Command Panel
+	var hvb := VBoxContainer.new(); hvb.add_theme_constant_override("separation", 2)
+	hvb.mouse_filter = Control.MOUSE_FILTER_IGNORE; hero.add_child(hvb)
+	game.lbl_hero_kicker = Label.new()
+	game.lbl_hero_kicker.add_theme_font_size_override("font_size", 10)
+	game.lbl_hero_kicker.add_theme_color_override("font_color", COL_AMBER)
+	game.lbl_hero_kicker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hvb.add_child(game.lbl_hero_kicker)
+	game.lbl_hero_name = Label.new()
+	game.lbl_hero_name.add_theme_font_size_override("font_size", 32)
+	game.lbl_hero_name.add_theme_color_override("font_color", Color(0.99, 0.97, 0.92))
+	game.lbl_hero_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hvb.add_child(game.lbl_hero_name)
+	game.lbl_hero_role = Label.new()
+	game.lbl_hero_role.add_theme_font_size_override("font_size", 11)
+	game.lbl_hero_role.add_theme_color_override("font_color", Color(0.84, 0.78, 0.68))
+	game.lbl_hero_role.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hvb.add_child(game.lbl_hero_role)
+	var h_rule := ColorRect.new(); h_rule.custom_minimum_size = Vector2(0, 1); h_rule.color = Color(0.95, 0.70, 0.22, 0.45)
+	h_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE; hvb.add_child(h_rule)
+	game.lbl_hero_chips = Label.new()
+	game.lbl_hero_chips.add_theme_font_size_override("font_size", 10)
+	game.lbl_hero_chips.add_theme_color_override("font_color", Color(0.98, 0.80, 0.36))
+	game.lbl_hero_chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hvb.add_child(game.lbl_hero_chips)
+
+	# 3. BOTTOM HORIZONTAL WAR THUNDER VEHICLE CAROUSEL (visible in АНГАР!)
+	hangar_weather_btns.clear()
+	var dock := PanelContainer.new()
+	dock.anchor_left = 0.0; dock.anchor_right = 1.0; dock.anchor_top = 1.0; dock.anchor_bottom = 1.0
+	dock.offset_left = 14; dock.offset_right = -332; dock.offset_top = -138; dock.offset_bottom = -12
+	var dock_sb := make_box(Color(0.038, 0.033, 0.027, 0.88), COL_BRONZE_BD, 0, 8, 1)
+	dock_sb.border_width_top = 2
+	dock.add_theme_stylebox_override("panel", dock_sb)
+	menu_panel.add_child(dock)
+	hangar_dock_ref = dock
+
+	var dvb := VBoxContainer.new(); dvb.add_theme_constant_override("separation", 6)
+	dock.add_child(dvb)
+
+	# Slim filter & orbit hint ribbon
+	var frow := HBoxContainer.new(); frow.add_theme_constant_override("separation", 5)
+	dvb.add_child(frow)
+	game.btn_role_pilot = Button.new(); game.btn_role_pilot.text = "АВИАЦИЯ  ·  12"
+	game.btn_role_pilot.custom_minimum_size = Vector2(138, 28); game.btn_role_pilot.add_theme_font_size_override("font_size", 10)
+	_style_btn(game.btn_role_pilot, style_card_norm, style_card_hov, style_card_press)
+	game.btn_role_pilot.pressed.connect(func():
+		game.game_role = "pilot"; game.settings.last_role = "pilot"; game.settings.save_settings()
+		game._refresh_menu_cards(); game._rebuild_hangar_preview(); game._update_net_ui()
+	)
+	game.btn_role_sam = Button.new(); game.btn_role_sam.text = "ПВО  ·  16 ЗРК"
+	game.btn_role_sam.custom_minimum_size = Vector2(136, 28); game.btn_role_sam.add_theme_font_size_override("font_size", 10)
+	_style_btn(game.btn_role_sam, style_card_norm, style_card_hov, style_card_press)
+	game.btn_role_sam.pressed.connect(func():
+		if game.net_mode != "solo":
+			game._update_net_ui("[ i ] РЕЖИМ ЗРК ДОСТУПЕН В СОЛО-БОЮ 6×6")
+			return
+		game.game_role = "sam"; game.settings.last_role = "sam"; game.settings.save_settings()
+		game._refresh_menu_cards(); game._rebuild_hangar_preview(); game._update_net_ui()
+	)
+	var vdiv := ColorRect.new(); vdiv.custom_minimum_size = Vector2(2, 20); vdiv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vdiv.color = Color(0.55, 0.44, 0.24, 0.65)
+	var btn_ru := Button.new(); btn_ru.text = "ВКС РФ  ·  6 БОРТОВ"
+	btn_ru.custom_minimum_size = Vector2(154, 28); btn_ru.add_theme_font_size_override("font_size", 10)
+	_style_btn(btn_ru, style_card_norm, style_card_hov, style_card_press)
+	btn_ru.pressed.connect(func():
+		if game.net_mode == "client": return
+		game.selected_faction = "RU"; game.selected_ac_id = "su35"; game.selected_sam_id = "s400"
+		game.settings.last_faction = "RU"; game.settings.last_aircraft = "su35"; game.settings.save_settings()
+		game._refresh_menu_cards(); game._rebuild_hangar_preview(); game._update_net_ui()
+	)
+	var btn_us := Button.new(); btn_us.text = "ВВС США  ·  6 БОРТОВ"
+	btn_us.custom_minimum_size = Vector2(154, 28); btn_us.add_theme_font_size_override("font_size", 10)
+	_style_btn(btn_us, style_card_norm, style_card_hov, style_card_press)
+	btn_us.pressed.connect(func():
+		if game.net_mode == "host": return
+		game.selected_faction = "US"; game.selected_ac_id = "f22"; game.selected_sam_id = "patriot"
+		game.settings.last_faction = "US"; game.settings.last_aircraft = "f22"; game.settings.save_settings()
+		game._refresh_menu_cards(); game._rebuild_hangar_preview(); game._update_net_ui()
+	)
+	game.btn_fac_ru = btn_ru; game.btn_fac_us = btn_us
+	var fsp := Control.new(); fsp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var l_orb := Label.new(); l_orb.text = "ЛКМ: ОБЗОР 360°  ·  КОЛЕСО: ЗУМ  ·  [V] 3D КОКПИТ  ·  [C] ВЗГЛЯД"
+	l_orb.add_theme_font_size_override("font_size", 9)
+	l_orb.add_theme_color_override("font_color", COL_MUTED_TXT)
+	frow.add_child(game.btn_role_pilot); frow.add_child(game.btn_role_sam)
+	frow.add_child(vdiv)
+	frow.add_child(btn_ru); frow.add_child(btn_us)
+	frow.add_child(fsp); frow.add_child(l_orb)
+
+	# Horizontal scrollable card row (all 6 jets or 8 SAMs fit side-by-side at 1080p!)
+	var car_sc := ScrollContainer.new()
+	car_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	car_sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	car_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	dvb.add_child(car_sc)
+	var car_row := HBoxContainer.new()
+	car_row.add_theme_constant_override("separation", 6)
+	car_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	car_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	car_sc.add_child(car_row)
+
+	game.menu_card_buttons.clear()
+	for i in range(16):
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(158, 72)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
+		b.add_theme_font_size_override("font_size", 10)
+		_style_btn(b, style_car_norm, style_car_hov, style_car_sel)
+		var si := i
+		b.pressed.connect(func(): game._on_menu_card_pressed(si))
+		car_row.add_child(b); game.menu_card_buttons.append(b)
+
+	# 4. WIDE 2-COLUMN TACTICAL COMMAND SHEET (hidden in АНГАР so the 3D jet owns the screen!)
 	var left_panel := PanelContainer.new()
-	left_panel.anchor_left = 0.0; left_panel.anchor_right = 0.0; left_panel.anchor_top = 0.0; left_panel.anchor_bottom = 1.0
-	left_panel.offset_left = 14; left_panel.offset_right = 420; left_panel.offset_top = 64; left_panel.offset_bottom = -14
-	left_panel.add_theme_stylebox_override("panel", glass_sb)
+	left_panel.anchor_left = 0.0; left_panel.anchor_right = 1.0; left_panel.anchor_top = 0.0; left_panel.anchor_bottom = 1.0
+	left_panel.offset_left = 16; left_panel.offset_right = -334; left_panel.offset_top = 64; left_panel.offset_bottom = -12
+	var sheet_sb := make_box(Color(0.040, 0.034, 0.028, 0.94), Color(0.46, 0.36, 0.22, 0.78), 0, 12, 1)
+	left_panel.add_theme_stylebox_override("panel", sheet_sb)
+	left_panel.visible = false
 	menu_panel.add_child(left_panel)
 	left_panel_ref = left_panel
 
@@ -550,94 +752,114 @@ func build_all(game) -> void:
 	left_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_outer.add_child(left_stack)
 	game.menu_tab_pages.clear()
+	# Dummy empty hangar page placeholder inside menu_tab_pages for API compatibility
+	var ph := Control.new(); ph.visible = false; left_stack.add_child(ph); game.menu_tab_pages["hangar"] = ph
 
-	_build_tab_hangar(game, left_stack)
-	_build_tab_keys(game, left_stack, danger_sb, danger_hov)
-	_build_tab_flight(game, left_stack)
 	_build_tab_graphics(game, left_stack)
+	_build_tab_flight(game, left_stack)
+	_build_tab_keys(game, left_stack, danger_sb, danger_hov)
 	_build_tab_audio(game, left_stack)
 	_build_tab_online(game, left_stack, start_sb, start_hov, start_press, green_sb, green_hov, danger_sb, danger_hov)
 	_build_tab_guide(game, left_stack)
 
-	# Right TTX Dossier & Launch Card
+	# 5. RIGHT TTX DOSSIER CARD (top half -> flush above bottom-right launch pod!)
 	var right_panel := PanelContainer.new()
 	right_panel.anchor_left = 1.0; right_panel.anchor_right = 1.0; right_panel.anchor_top = 0.0; right_panel.anchor_bottom = 1.0
-	right_panel.offset_left = -322; right_panel.offset_right = -14; right_panel.offset_top = 64; right_panel.offset_bottom = -14
+	right_panel.offset_left = -320; right_panel.offset_right = -14; right_panel.offset_top = 64; right_panel.offset_bottom = -146
 	right_panel.add_theme_stylebox_override("panel", glass_sb)
 	menu_panel.add_child(right_panel)
 
-	var rvb := VBoxContainer.new(); rvb.add_theme_constant_override("separation", 6)
+	var rvb := VBoxContainer.new(); rvb.add_theme_constant_override("separation", 5)
 	right_panel.add_child(rvb)
-	var right_top_rule := ColorRect.new()
-	right_top_rule.custom_minimum_size = Vector2(0, 2)
-	right_top_rule.color = COL_AMBER
+	var right_top_rule := ColorRect.new(); right_top_rule.custom_minimum_size = Vector2(0, 2); right_top_rule.color = COL_AMBER
 	rvb.add_child(right_top_rule)
 
-	var r_tag := Label.new(); r_tag.text = "// КАРТОЧКА ТЕХНИКИ"
+	var r_tag := Label.new(); r_tag.text = "// ТАКТИЧЕСКОЕ ДОСЬЕ"
 	r_tag.add_theme_font_size_override("font_size", 10); r_tag.add_theme_color_override("font_color", COL_AMBER)
 	rvb.add_child(r_tag)
-	game.lbl_spec_name = Label.new(); game.lbl_spec_name.add_theme_font_size_override("font_size", 21)
-	game.lbl_spec_name.add_theme_color_override("font_color", Color(0.96, 0.97, 0.99)); rvb.add_child(game.lbl_spec_name)
-	game.lbl_spec_role = Label.new(); game.lbl_spec_role.add_theme_font_size_override("font_size", 10)
+	game.lbl_spec_name = Label.new(); game.lbl_spec_name.add_theme_font_size_override("font_size", 20); game.lbl_spec_name.clip_text = true
+	game.lbl_spec_name.add_theme_color_override("font_color", Color(0.99, 0.96, 0.90)); rvb.add_child(game.lbl_spec_name)
+	game.lbl_spec_role = Label.new(); game.lbl_spec_role.add_theme_font_size_override("font_size", 10); game.lbl_spec_role.clip_text = true
 	game.lbl_spec_role.add_theme_color_override("font_color", COL_MUTED_TXT); rvb.add_child(game.lbl_spec_role)
 
-	var r_div := ColorRect.new(); r_div.custom_minimum_size = Vector2(0, 1); r_div.color = Color(0.28, 0.33, 0.39, 0.55)
+	var r_div := ColorRect.new(); r_div.custom_minimum_size = Vector2(0, 1); r_div.color = Color(0.42, 0.34, 0.22, 0.56)
 	rvb.add_child(r_div)
 
-	game.bar_spec_spd = _make_spec_row(rvb, "МАКС. СКОРОСТЬ", Color(0.78, 0.84, 0.90))
-	game.bar_spec_trn = _make_spec_row(rvb, "МАНЁВРЕННОСТЬ / РЛС", Color(0.90, 0.65, 0.19))
-	game.bar_spec_stl = _make_spec_row(rvb, "ЭПР / ПЕРЕГРУЗКА ЗУР", Color(0.46, 0.68, 0.80))
-	game.bar_spec_hp = _make_spec_row(rvb, "ПРОЧНОСТЬ / БРОНЯ", Color(0.78, 0.34, 0.22))
+	game.bar_spec_spd = _make_spec_row(rvb, "МАКС. СКОРОСТЬ", Color(0.92, 0.86, 0.72))
+	game.bar_spec_trn = _make_spec_row(rvb, "МАНЁВРЕННОСТЬ / РЛС", Color(0.96, 0.71, 0.22))
+	game.bar_spec_stl = _make_spec_row(rvb, "ЭПР / ПЕРЕГРУЗКА ЗУР", Color(0.46, 0.74, 0.78))
+	game.bar_spec_hp = _make_spec_row(rvb, "ПРОЧНОСТЬ / БРОНЯ", Color(0.84, 0.36, 0.20))
 
 	var wpn_box := PanelContainer.new()
-	var wpn_sb := make_box(Color(0.022, 0.026, 0.034, 0.94), Color(0.23, 0.27, 0.33, 0.62), 0, 9, 1)
+	var wpn_sb := make_box(COL_RECESS_BG, Color(0.34, 0.28, 0.20, 0.62), 0, 8, 1)
 	wpn_sb.border_width_left = 2
 	wpn_box.add_theme_stylebox_override("panel", wpn_sb)
 	wpn_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var wpn_sc := ScrollContainer.new()
+	wpn_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	wpn_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	wpn_box.add_child(wpn_sc)
 	game.lbl_spec_wpns = Label.new(); game.lbl_spec_wpns.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	game.lbl_spec_wpns.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	game.lbl_spec_wpns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	game.lbl_spec_wpns.add_theme_font_size_override("font_size", 11)
-	game.lbl_spec_wpns.add_theme_color_override("font_color", Color(0.84, 0.88, 0.92))
-	wpn_box.add_child(game.lbl_spec_wpns); rvb.add_child(wpn_box)
+	game.lbl_spec_wpns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	game.lbl_spec_wpns.add_theme_font_size_override("font_size", 10)
+	game.lbl_spec_wpns.add_theme_color_override("font_color", Color(0.89, 0.85, 0.78))
+	wpn_sc.add_child(game.lbl_spec_wpns); rvb.add_child(wpn_box)
 
-	var stat_box := PanelContainer.new()
-	stat_box.add_theme_stylebox_override("panel", make_box(Color(0.024, 0.029, 0.037, 0.90), Color(0.22, 0.26, 0.32, 0.55), 0, 6, 1))
+	# 6. BOTTOM-RIGHT LAUNCH POD (pixel-aligned flush beside the bottom carousel!)
+	var launch_pod := PanelContainer.new()
+	launch_pod.anchor_left = 1.0; launch_pod.anchor_right = 1.0; launch_pod.anchor_top = 1.0; launch_pod.anchor_bottom = 1.0
+	launch_pod.offset_left = -320; launch_pod.offset_right = -14; launch_pod.offset_top = -138; launch_pod.offset_bottom = -12
+	var pod_sb := make_box(Color(0.038, 0.032, 0.026, 0.94), Color(0.95, 0.70, 0.22, 0.78), 0, 8, 1)
+	pod_sb.border_width_top = 2
+	launch_pod.add_theme_stylebox_override("panel", pod_sb)
+	menu_panel.add_child(launch_pod)
+
+	var lvb := VBoxContainer.new(); lvb.add_theme_constant_override("separation", 5)
+	lvb.alignment = BoxContainer.ALIGNMENT_END
+	launch_pod.add_child(lvb)
+
 	game.lbl_menu_status = Label.new(); game.lbl_menu_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	game.lbl_menu_status.add_theme_font_size_override("font_size", 10)
+	game.lbl_menu_status.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	game.lbl_menu_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	game.lbl_menu_status.add_theme_font_size_override("font_size", 9)
 	game.lbl_menu_status.add_theme_color_override("font_color", COL_MUTED_TXT)
-	stat_box.add_child(game.lbl_menu_status); rvb.add_child(stat_box)
+	lvb.add_child(game.lbl_menu_status)
 
-	game.btn_resume = Button.new(); game.btn_resume.text = "▸ ВЕРНУТЬСЯ В БОЙ  [ESC]"
-	game.btn_resume.custom_minimum_size = Vector2(0, 38); game.btn_resume.visible = false
-	game.btn_resume.add_theme_font_size_override("font_size", 11)
-	_style_btn(game.btn_resume, green_sb, green_hov, green_hov, Color(0.92, 0.98, 0.93))
+	var pause_row := HBoxContainer.new(); pause_row.add_theme_constant_override("separation", 5)
+	lvb.add_child(pause_row)
+	game.btn_resume = Button.new(); game.btn_resume.text = "▸ В БОЙ [ESC]"
+	game.btn_resume.custom_minimum_size = Vector2(0, 28); game.btn_resume.visible = false
+	game.btn_resume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	game.btn_resume.add_theme_font_size_override("font_size", 10)
+	_style_btn(game.btn_resume, green_sb, green_hov, green_hov, Color(0.92, 0.99, 0.93))
 	game.btn_resume.pressed.connect(func(): game.resume_match())
-	rvb.add_child(game.btn_resume)
+	pause_row.add_child(game.btn_resume)
 
-	game.btn_quick_restart = Button.new(); game.btn_quick_restart.text = "БЫСТРЫЙ РЕСТАРТ  [F5]"
-	game.btn_quick_restart.custom_minimum_size = Vector2(0, 32); game.btn_quick_restart.visible = false
-	game.btn_quick_restart.add_theme_font_size_override("font_size", 11)
+	game.btn_quick_restart = Button.new(); game.btn_quick_restart.text = "РЕСТАРТ [F5]"
+	game.btn_quick_restart.custom_minimum_size = Vector2(0, 28); game.btn_quick_restart.visible = false
+	game.btn_quick_restart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	game.btn_quick_restart.add_theme_font_size_override("font_size", 10)
 	_style_btn(game.btn_quick_restart, style_btn_norm, style_btn_hov, style_btn_press)
 	game.btn_quick_restart.pressed.connect(func(): game.start_match())
-	rvb.add_child(game.btn_quick_restart)
+	pause_row.add_child(game.btn_quick_restart)
 
 	game.btn_start_main = Button.new(); game.btn_start_main.text = "В БОЙ  //  6 × 6"
-	game.btn_start_main.custom_minimum_size = Vector2(0, 48)
-	game.btn_start_main.add_theme_font_size_override("font_size", 15)
-	_style_btn(game.btn_start_main, start_sb, start_hov, start_press, Color(0.99, 0.97, 0.94))
+	game.btn_start_main.custom_minimum_size = Vector2(0, 50)
+	game.btn_start_main.add_theme_font_size_override("font_size", 16)
+	_style_btn(game.btn_start_main, start_sb, start_hov, start_press, Color(1.0, 0.98, 0.93))
 	game.btn_start_main.pressed.connect(func():
 		if game.net_mode == "host": game._start_online_match_host()
 		elif game.net_mode == "client": switch_tab(game, "online")
 		else: game.start_match()
 	)
-	rvb.add_child(game.btn_start_main)
+	lvb.add_child(game.btn_start_main)
 
-	# Centered Game Over Panel
+	# 7. CENTERED GAME OVER PANEL
 	var gop := PanelContainer.new()
 	gop.set_anchors_preset(Control.PRESET_CENTER)
-	gop.offset_left = -320; gop.offset_right = 320; gop.offset_top = -138; gop.offset_bottom = 138
-	var go_sb := make_box(Color(0.030, 0.036, 0.046, 0.96), Color(0.88, 0.64, 0.19, 0.85), 0, 18, 1)
+	gop.offset_left = -330; gop.offset_right = 330; gop.offset_top = -138; gop.offset_bottom = 138
+	var go_sb := make_box(Color(0.036, 0.030, 0.024, 0.97), Color(0.95, 0.70, 0.22, 0.92), 0, 18, 1)
 	go_sb.border_width_top = 3; go_sb.border_width_bottom = 3
 	gop.add_theme_stylebox_override("panel", go_sb); gop.visible = false
 	ui_layer.add_child(gop)
@@ -647,22 +869,28 @@ func build_all(game) -> void:
 	gvb.add_theme_constant_override("separation", 14); gop.add_child(gvb)
 	game.lbl_go_title = Label.new(); game.lbl_go_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	game.lbl_go_title.add_theme_font_size_override("font_size", 26)
+	game.lbl_go_title.add_theme_color_override("font_color", COL_AMBER)
 	game.lbl_go_sub = Label.new(); game.lbl_go_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	game.lbl_go_sub.add_theme_font_size_override("font_size", 13)
 	game.lbl_go_sub.add_theme_color_override("font_color", COL_STEEL_TXT)
 	var go_row := HBoxContainer.new(); go_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	go_row.add_theme_constant_override("separation", 12)
-	var btn_re := Button.new(); btn_re.text = "НОВЫЙ ВЫЛЕТ С ВПП"; btn_re.custom_minimum_size = Vector2(236, 44)
+	var btn_re := Button.new(); btn_re.text = "НОВЫЙ ВЫЛЕТ / РЕВАНШ"; btn_re.custom_minimum_size = Vector2(246, 44)
 	btn_re.add_theme_font_size_override("font_size", 12)
-	_style_btn(btn_re, start_sb, start_hov, start_press, Color(0.99, 0.97, 0.94))
+	_style_btn(btn_re, start_sb, start_hov, start_press, Color(1.0, 0.98, 0.93))
 	btn_re.pressed.connect(func():
 		if game.net_mode == "host": game._start_online_match_host()
+		elif game.net_mode == "client": game.open_pause_menu(true); switch_tab(game, "online")
 		else: game.start_match()
 	)
-	var btn_gom := Button.new(); btn_gom.text = "В ГЛАВНОЕ МЕНЮ"; btn_gom.custom_minimum_size = Vector2(210, 44)
+	var btn_gom := Button.new(); btn_gom.text = "В АНГАР / БРИФИНГ"; btn_gom.custom_minimum_size = Vector2(216, 44)
 	btn_gom.add_theme_font_size_override("font_size", 12)
 	_style_btn(btn_gom, style_btn_norm, style_btn_hov, style_btn_press)
-	btn_gom.pressed.connect(func(): game.open_pause_menu(true))
+	btn_gom.pressed.connect(func():
+		game.open_pause_menu(true)
+		if game.net_mode != "solo":
+			switch_tab(game, "online")
+	)
 	go_row.add_child(btn_re); go_row.add_child(btn_gom)
 	gvb.add_child(game.lbl_go_title); gvb.add_child(game.lbl_go_sub); gvb.add_child(go_row)
 
@@ -670,163 +898,609 @@ func build_all(game) -> void:
 	switch_tab(game, "hangar")
 
 
-func _build_tab_hangar(game, parent: MarginContainer) -> void:
-	var pg := VBoxContainer.new(); pg.add_theme_constant_override("separation", 7)
-	parent.add_child(pg); game.menu_tab_pages["hangar"] = pg
+# ============================================================================
+# TAB: ГРАФИКА (2-Column Tactical Sheet + Real Monitor & Pixel Scaling!)
+# ============================================================================
+func _build_tab_graphics(game, parent: MarginContainer) -> void:
+	var pg := VBoxContainer.new(); pg.add_theme_constant_override("separation", 8); pg.visible = false
+	parent.add_child(pg); game.menu_tab_pages["graphics"] = pg
 
-	_make_section_hdr(pg, "РОЛЬ И РОД ВОЙСК", 0)
-	var role_row := HBoxContainer.new(); role_row.add_theme_constant_override("separation", 6); pg.add_child(role_row)
-	game.btn_role_pilot = Button.new(); game.btn_role_pilot.text = "АВИАЦИЯ  ·  12 БОРТОВ"
-	game.btn_role_pilot.size_flags_horizontal = Control.SIZE_EXPAND_FILL; game.btn_role_pilot.custom_minimum_size = Vector2(0, 34)
-	game.btn_role_pilot.add_theme_font_size_override("font_size", 10)
-	_style_btn(game.btn_role_pilot, style_card_norm, style_card_hov, style_card_press)
-	game.btn_role_pilot.pressed.connect(func():
-		game.game_role = "pilot"; game.settings.last_role = "pilot"; game.settings.save_settings()
-		game._refresh_menu_cards(); game._rebuild_hangar_preview(); game._update_net_ui()
-	)
-	game.btn_role_sam = Button.new(); game.btn_role_sam.text = "ПВО  ·  16 ЗРК / ЗСУ"
-	game.btn_role_sam.size_flags_horizontal = Control.SIZE_EXPAND_FILL; game.btn_role_sam.custom_minimum_size = Vector2(0, 34)
-	game.btn_role_sam.add_theme_font_size_override("font_size", 10)
-	_style_btn(game.btn_role_sam, style_card_norm, style_card_hov, style_card_press)
-	game.btn_role_sam.pressed.connect(func():
-		if game.net_mode != "solo":
-			game._update_net_ui("[ i ] РЕЖИМ ЗРК ДОСТУПЕН В СОЛО-БОЮ 6×6")
-			return
-		game.game_role = "sam"; game.settings.last_role = "sam"; game.settings.save_settings()
-		game._refresh_menu_cards(); game._rebuild_hangar_preview(); game._update_net_ui()
-	)
-	role_row.add_child(game.btn_role_pilot); role_row.add_child(game.btn_role_sam)
+	_make_section_hdr(pg, "ГРАФИКА И ДИСПЛЕЙ 2.2  //  VULKAN FORWARD+ · РЕАЛЬНЫЕ ПИКСЕЛИ", 0)
 
-	var fac_row := HBoxContainer.new(); fac_row.add_theme_constant_override("separation", 6); pg.add_child(fac_row)
-	var btn_ru := Button.new(); btn_ru.text = "ВКС РФ  ·  6 БОРТОВ"
-	btn_ru.size_flags_horizontal = Control.SIZE_EXPAND_FILL; btn_ru.custom_minimum_size = Vector2(0, 34)
-	btn_ru.add_theme_font_size_override("font_size", 10)
-	_style_btn(btn_ru, style_card_norm, style_card_hov, style_card_press)
-	btn_ru.pressed.connect(func():
-		if game.net_mode == "client": return
-		game.selected_faction = "RU"; game.selected_ac_id = "su35"; game.selected_sam_id = "s400"
-		game.settings.last_faction = "RU"; game.settings.last_aircraft = "su35"; game.settings.save_settings()
-		game._refresh_menu_cards(); game._rebuild_hangar_preview()
-	)
-	var btn_us := Button.new(); btn_us.text = "ВВС США  ·  6 БОРТОВ"
-	btn_us.size_flags_horizontal = Control.SIZE_EXPAND_FILL; btn_us.custom_minimum_size = Vector2(0, 34)
-	btn_us.add_theme_font_size_override("font_size", 10)
-	_style_btn(btn_us, style_card_norm, style_card_hov, style_card_press)
-	btn_us.pressed.connect(func():
-		if game.net_mode == "host": return
-		game.selected_faction = "US"; game.selected_ac_id = "f22"; game.selected_sam_id = "patriot"
-		game.settings.last_faction = "US"; game.settings.last_aircraft = "f22"; game.settings.save_settings()
-		game._refresh_menu_cards(); game._rebuild_hangar_preview()
-	)
-	game.btn_fac_ru = btn_ru; game.btn_fac_us = btn_us
-	fac_row.add_child(btn_ru); fac_row.add_child(btn_us)
-
-	_make_section_hdr(pg, "ВЫБОР ТЕХНИКИ", 2)
-	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; pg.add_child(sc)
-	var grid := GridContainer.new(); grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 6); grid.add_theme_constant_override("v_separation", 6)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(grid)
-
-	game.menu_card_buttons.clear()
-	for i in range(16):
-		var b := Button.new(); b.custom_minimum_size = Vector2(178, 60)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var prow := HBoxContainer.new(); prow.add_theme_constant_override("separation", 6); pg.add_child(prow)
+	gfx_preset_btns.clear()
+	weather_btns.clear()
+	for gd in [["ulq", "ULQ\nМИНИМУМ"], ["low", "НИЗКИЕ\n720p–1080p"], ["medium", "СРЕДНИЕ\nБАЛАНС"], ["high", "ВЫСОКИЕ ★\nСТАНДАРТ 2.2"], ["movie", "КИНО + RT\nSDFGI · УЛЬТРА"]]:
+		var b := Button.new(); b.text = String(gd[1]); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.custom_minimum_size = Vector2(0, 38)
 		b.add_theme_font_size_override("font_size", 10)
 		_style_btn(b, style_card_norm, style_card_hov, style_card_press)
-		var si := i
-		b.pressed.connect(func(): game._on_menu_card_pressed(si))
-		grid.add_child(b); game.menu_card_buttons.append(b)
+		var gk := String(gd[0])
+		b.pressed.connect(func():
+			var prev_td: int = game.settings.terrain_detail
+			var prev_wq: int = game.settings.water_quality
+			game.settings.apply_quality_preset(gk)
+			game.settings.save_settings()
+			game.apply_all_graphics((prev_td != game.settings.terrain_detail) or (prev_wq != game.settings.water_quality))
+			sync_settings_widgets(game)
+		)
+		prow.add_child(b); gfx_preset_btns[gk] = b
+
+	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; pg.add_child(sc)
+	var cols := HBoxContainer.new(); cols.add_theme_constant_override("separation", 12)
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(cols)
+
+	# --- LEFT COLUMN: Real Monitor Display, Pixel Scaling & System Requirements ---
+	var col_l := VBoxContainer.new(); col_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col_l.add_theme_constant_override("separation", 9); cols.add_child(col_l)
+
+	var disp_vb := _make_card_box(col_l, Color(0.95, 0.70, 0.22, 0.85), 11)
+	_make_section_hdr(disp_vb, "МОНИТОР, РАЗРЕШЕНИЕ И РЕАЛЬНЫЕ ПИКСЕЛИ", 0)
+
+	var live_box := PanelContainer.new()
+	live_box.add_theme_stylebox_override("panel", make_box(Color(0.06, 0.048, 0.024, 0.96), Color(0.95, 0.70, 0.22, 0.70), 0, 7, 1))
+	lbl_disp_live = Label.new(); lbl_disp_live.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_disp_live.add_theme_font_size_override("font_size", 10)
+	lbl_disp_live.add_theme_color_override("font_color", Color(1.0, 0.88, 0.50))
+	lbl_disp_live.text = "МОНИТОР: определение..."
+	live_box.add_child(lbl_disp_live); disp_vb.add_child(live_box)
+
+	var res_row := HBoxContainer.new(); res_row.add_theme_constant_override("separation", 6)
+	var l_res := Label.new(); l_res.text = "Разрешение 3D / окна:"; l_res.custom_minimum_size = Vector2(168, 0)
+	l_res.add_theme_font_size_override("font_size", 11); l_res.add_theme_color_override("font_color", COL_STEEL_TXT)
+	opt_res = OptionButton.new(); opt_res.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt_res.custom_minimum_size = Vector2(0, 28); opt_res.clip_text = true
+	opt_res.add_theme_font_size_override("font_size", 11)
+	_style_btn(opt_res, style_btn_norm, style_btn_hov, style_btn_press)
+	var rpop := opt_res.get_popup()
+	if rpop != null:
+		rpop.add_theme_stylebox_override("panel", make_box(Color(0.036, 0.031, 0.025, 0.99), Color(0.92, 0.67, 0.20, 0.80), 0, 4, 1))
+		rpop.add_theme_stylebox_override("hover", make_box(Color(0.18, 0.13, 0.055, 1.0), Color(0.96, 0.72, 0.24, 0.98), 0, 4, 1))
+	opt_res.item_selected.connect(func(i: int):
+		if i >= 0 and i < _res_keys.size():
+			game.settings.resolution = _res_keys[i]
+			game.settings.save_settings()
+			game.apply_all_graphics(false)
+			refresh_display_telemetry(game)
+	)
+	var btn_ref_mon := Button.new(); btn_ref_mon.text = "↻ МОНИТОР"
+	btn_ref_mon.custom_minimum_size = Vector2(88, 28); btn_ref_mon.add_theme_font_size_override("font_size", 10)
+	_style_btn(btn_ref_mon, style_btn_norm, style_btn_hov, style_btn_press, COL_AMBER_SOFT)
+	btn_ref_mon.tooltip_text = "Перечитать родное разрешение и частоту Гц монитора"
+	btn_ref_mon.pressed.connect(func():
+		populate_monitor_resolutions(game)
+		game.apply_all_graphics(false)
+	)
+	res_row.add_child(l_res); res_row.add_child(opt_res); res_row.add_child(btn_ref_mon)
+	disp_vb.add_child(res_row)
+
+	var pm_labels := []; for pm in SettingsManager.PIXEL_SCALE_OPTIONS: pm_labels.append(String(pm[1]))
+	opt_pixel_mode = _make_opt_row(disp_vb, "Режим пикселей:", pm_labels, 168)
+	opt_pixel_mode.item_selected.connect(func(i: int):
+		game.settings.pixel_scale_mode = String(SettingsManager.PIXEL_SCALE_OPTIONS[clampi(i, 0, SettingsManager.PIXEL_SCALE_OPTIONS.size() - 1)][0])
+		game.settings.save_settings(); game.apply_all_graphics(false); refresh_display_telemetry(game)
+	)
+
+	var rsc := _make_slider_row(disp_vb, "Масштаб пикселей 3D:", 0.25, 1.50, 0.05, 168)
+	sl_render_scale = rsc[0]; lv_render_scale = rsc[1]
+	sl_render_scale.value_changed.connect(func(v: float):
+		game.settings.render_scale = v
+		lv_render_scale.text = "%d%%" % int(round(v * 100.0))
+		game.settings.save_settings()
+		game.apply_all_graphics(false)
+		refresh_display_telemetry(game)
+	)
+
+	opt_winmode = _make_opt_row(disp_vb, "Режим экрана:", ["Оконный", "Развёрнутое окно", "Без рамок", "Полный экран"], 168)
+	opt_winmode.item_selected.connect(func(i: int):
+		var modes := ["windowed", "maximized", "borderless", "fullscreen"]
+		game.settings.window_mode = modes[clampi(i, 0, 3)]
+		game.settings.save_settings(); game.apply_all_graphics(false); refresh_display_telemetry(game)
+	)
+
+	var fps_labels := []
+	for f in SettingsManager.FPS_OPTIONS:
+		fps_labels.append("Без лимита" if f == 0 else "%d FPS" % f)
+	opt_fps = _make_opt_row(disp_vb, "Лимит FPS:", fps_labels, 168)
+	opt_fps.item_selected.connect(func(i: int):
+		game.settings.fps_limit = int(SettingsManager.FPS_OPTIONS[i])
+		game.settings.save_settings(); game.apply_all_graphics(false)
+	)
+
+	var px_note := Label.new(); px_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	px_note.add_theme_font_size_override("font_size", 9); px_note.add_theme_color_override("font_color", COL_MUTED_TXT)
+	px_note.text = "Разрешение реально меняет буфер рендера Vulkan 3D во всех режимах окна (вкл. полный экран и SSAA > 100%). Выберите «Реальные пиксели 1:1» + 640×360 / 960×540 для чётких видимых пикселей — меню остаётся читаемым."
+	disp_vb.add_child(px_note)
+
+	var req_vb := _make_card_box(col_l, Color(0.86, 0.56, 0.18, 0.80), 11)
+	var req_hdr := Label.new(); req_hdr.text = "// СИСТЕМНЫЕ ТРЕБОВАНИЯ ПРОФИЛЯ  (NVIDIA / AMD)"
+	req_hdr.add_theme_font_size_override("font_size", 10); req_hdr.add_theme_color_override("font_color", COL_AMBER)
+	req_vb.add_child(req_hdr)
+	lbl_sysreq = Label.new(); lbl_sysreq.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_sysreq.add_theme_font_size_override("font_size", 10); lbl_sysreq.add_theme_color_override("font_color", COL_STEEL_TXT)
+	req_vb.add_child(lbl_sysreq)
+
+	var stat_vb := _make_card_box(col_l, Color(0, 0, 0, 0), 9)
+	lbl_gfx_status = Label.new(); lbl_gfx_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_gfx_status.add_theme_font_size_override("font_size", 10); lbl_gfx_status.add_theme_color_override("font_color", COL_DIM_TXT)
+	stat_vb.add_child(lbl_gfx_status)
+
+	# --- RIGHT COLUMN: AA, World, Shadows, Lighting, HDR & Checkboxes ---
+	var col_r := VBoxContainer.new(); col_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col_r.add_theme_constant_override("separation", 9); cols.add_child(col_r)
+
+	var aa_vb := _make_card_box(col_r, Color(0, 0, 0, 0), 10)
+	_make_section_hdr(aa_vb, "СГЛАЖИВАНИЕ, FSR 2.2 И ЧЁТКОСТЬ", 0)
+	var aa_labels := []; for a in SettingsManager.AA_OPTIONS: aa_labels.append(String(a[1]))
+	opt_aa = _make_opt_row(aa_vb, "Сглаживание / FSR 2.2:", aa_labels, 178)
+	opt_aa.item_selected.connect(func(i: int):
+		var mode_k := String(SettingsManager.AA_OPTIONS[i][0])
+		game.settings.aa_mode = mode_k
+		# Suggest standard scale ONCE on preset pick without locking manual slider!
+		match mode_k:
+			"fsr2_native": game.settings.render_scale = 1.0
+			"fsr2_quality": game.settings.render_scale = 0.67
+			"fsr2_balanced": game.settings.render_scale = 0.59
+			"fsr2_perf": game.settings.render_scale = 0.50
+		game.settings.save_settings(); game.apply_all_graphics(false); sync_settings_widgets(game)
+	)
+	opt_msaa = opt_aa
+
+	var rfs := _make_slider_row(aa_vb, "Резкость FSR / CAS:", 0.0, 2.0, 0.05, 178)
+	sl_fsr_sharp = rfs[0]; lv_fsr_sharp = rfs[1]
+	sl_fsr_sharp.value_changed.connect(func(v: float): game.settings.fsr_sharpness = v; lv_fsr_sharp.text = "%.2f" % v; game.settings.save_settings(); game.apply_all_graphics(false))
+
+	opt_aniso = _make_opt_row(aa_vb, "Анизотропная фильтрация:", ["Выкл (1×)", "2× AF", "4× AF", "8× AF", "16× AF"], 178)
+	opt_aniso.item_selected.connect(func(i: int): game.settings.anisotropy = i; game.settings.save_settings(); game.apply_all_graphics(false))
+
+	var w_vb := _make_card_box(col_r, Color(0, 0, 0, 0), 10)
+	_make_section_hdr(w_vb, "МИР, ВОДА, ОАЗИСЫ И ТЕНИ", 0)
+	opt_shadows = _make_opt_row(w_vb, "Качество теней:", ["Выкл", "Низкие (1024)", "Средние (2048)", "Высокие (4096)", "Ультра (8192)"], 178)
+	opt_shadows.item_selected.connect(func(i: int): game.settings.shadow_quality = i; game.settings.save_settings(); game.apply_all_graphics(false))
+
+	opt_water = _make_opt_row(w_vb, "Качество воды 2.0:", ["Простое (плоская)", "Стандарт (берег + пена)", "Высокое (3D-волны)", "Кино (72×72 + SSR)"], 178)
+	opt_water.item_selected.connect(func(i: int):
+		if game.settings.water_quality != i:
+			game.settings.water_quality = i; game.settings.save_settings(); game.apply_all_graphics(not game.running)
+	)
+
+	opt_terrain = _make_opt_row(w_vb, "Сетка террейна:", ["Низкая (160×160)", "Средняя (208×208)", "Высокая (256×256)"], 178)
+	opt_terrain.item_selected.connect(func(i: int):
+		if game.settings.terrain_detail != i:
+			game.settings.terrain_detail = i; game.settings.save_settings(); game.apply_all_graphics(not game.running)
+	)
+
+	var rd := _make_slider_row(w_vb, "Дальность прорисовки:", 28000.0, 96000.0, 2000.0, 178)
+	sl_draw_dist = rd[0]; lv_draw_dist = rd[1]
+	sl_draw_dist.value_changed.connect(func(v: float): game.settings.draw_distance = v; lv_draw_dist.text = "%d км" % int(v / 1000.0); game.settings.save_settings(); game.apply_all_graphics(false))
+
+	var hdr_vb := _make_card_box(col_r, Color(0, 0, 0, 0), 10)
+	_make_section_hdr(hdr_vb, "СОЛНЦЕ, HDR, ТРАССИРОВКА И ЭФФЕКТЫ", 0)
+	var tm_labels := []; for tm in SettingsManager.TONEMAP_OPTIONS: tm_labels.append(String(tm[1]))
+	opt_tonemap = _make_opt_row(hdr_vb, "Тонмаппинг (HDR):", tm_labels, 178)
+	opt_tonemap.item_selected.connect(func(i: int):
+		game.settings.tonemap_mode = String(SettingsManager.TONEMAP_OPTIONS[i][0])
+		game.settings.save_settings(); game.apply_all_graphics(false)
+	)
+	var rexp := _make_slider_row(hdr_vb, "Экспозиция:", 0.75, 1.35, 0.02, 178)
+	sl_exposure = rexp[0]; lv_exposure = rexp[1]
+	sl_exposure.value_changed.connect(func(v: float): game.settings.exposure_bias = v; lv_exposure.text = "%.2f×" % v; game.settings.save_settings(); game.apply_all_graphics(false))
+
+	var rcon := _make_slider_row(hdr_vb, "Контраст:", 0.90, 1.30, 0.02, 178)
+	sl_contrast = rcon[0]; lv_contrast = rcon[1]
+	sl_contrast.value_changed.connect(func(v: float): game.settings.contrast_val = v; lv_contrast.text = "%.2f" % v; game.settings.save_settings(); game.apply_all_graphics(false))
+
+	var rsat := _make_slider_row(hdr_vb, "Насыщенность:", 0.75, 1.35, 0.02, 178)
+	sl_saturation = rsat[0]; lv_saturation = rsat[1]
+	sl_saturation.value_changed.connect(func(v: float): game.settings.saturation_val = v; lv_saturation.text = "%.2f" % v; game.settings.save_settings(); game.apply_all_graphics(false))
+
+	var grid_t := GridContainer.new(); grid_t.columns = 2; grid_t.add_theme_constant_override("h_separation", 12); grid_t.add_theme_constant_override("v_separation", 3)
+	hdr_vb.add_child(grid_t)
+	chk_ray_tracing = CheckBox.new(); chk_ray_tracing.text = "Трассировка (SDFGI + RT)"; grid_t.add_child(chk_ray_tracing)
+	chk_frustum_cull = CheckBox.new(); chk_frustum_cull.text = "FOV-стриминг (в взгляде)"; grid_t.add_child(chk_frustum_cull)
+	chk_ssr = CheckBox.new(); chk_ssr.text = "Отражения (SSR)"; grid_t.add_child(chk_ssr)
+	chk_ssil = CheckBox.new(); chk_ssil.text = "Глобальный свет (SSIL)"; grid_t.add_child(chk_ssil)
+	chk_ssao = CheckBox.new(); chk_ssao.text = "Затенение (SSAO)"; grid_t.add_child(chk_ssao)
+	chk_volfog = CheckBox.new(); chk_volfog.text = "Объёмный туман"; grid_t.add_child(chk_volfog)
+	chk_fog = CheckBox.new(); chk_fog.text = "Знойная дымка горизонта"; grid_t.add_child(chk_fog)
+	chk_bloom = CheckBox.new(); chk_bloom.text = "Bloom / свечение солнца"; grid_t.add_child(chk_bloom)
+	chk_deband = CheckBox.new(); chk_deband.text = "Debanding (гладкое небо)"; grid_t.add_child(chk_deband)
+	chk_vsync = CheckBox.new(); chk_vsync.text = "V-Sync"; grid_t.add_child(chk_vsync)
+	for cb in [chk_ray_tracing, chk_frustum_cull, chk_ssr, chk_ssil, chk_ssao, chk_volfog, chk_fog, chk_bloom, chk_deband, chk_vsync]:
+		_style_checkbox(cb as CheckBox)
+	chk_ray_tracing.toggled.connect(func(v: bool): game.settings.ray_tracing_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false); sync_settings_widgets(game))
+	chk_frustum_cull.toggled.connect(func(v: bool): game.settings.frustum_culling_enabled = v; game.settings.save_settings(); sync_settings_widgets(game))
+	chk_ssr.toggled.connect(func(v: bool): game.settings.ssr_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
+	chk_ssil.toggled.connect(func(v: bool): game.settings.ssil_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
+	chk_ssao.toggled.connect(func(v: bool): game.settings.ssao_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
+	chk_volfog.toggled.connect(func(v: bool): game.settings.volumetric_fog = v; game.settings.save_settings(); game.apply_all_graphics(false))
+	chk_fog.toggled.connect(func(v: bool): game.settings.fog_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
+	chk_bloom.toggled.connect(func(v: bool): game.settings.bloom_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
+	chk_deband.toggled.connect(func(v: bool): game.settings.debanding_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
+	chk_vsync.toggled.connect(func(v: bool): game.settings.vsync_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
 
 
+# ============================================================================
+# TAB: ОНЛАЙН (2-Column Tactical VS Briefing Room + LAN Discovery + Radio Chat)
+# ============================================================================
+func _build_tab_online(game, parent: MarginContainer, start_sb: StyleBoxFlat, start_hov: StyleBoxFlat, start_press: StyleBoxFlat, green_sb: StyleBoxFlat, green_hov: StyleBoxFlat, danger_sb: StyleBoxFlat, danger_hov: StyleBoxFlat) -> void:
+	var pg := VBoxContainer.new(); pg.add_theme_constant_override("separation", 9); pg.visible = false
+	parent.add_child(pg); game.menu_tab_pages["online"] = pg
+
+	_make_section_hdr(pg, "ТАКТИЧЕСКАЯ БРИФИНГ-КОМНАТА  //  ENET UDP · LAN / RADMIN / UPnP", 0)
+
+	# --- TOP 2-SLOT VS ARENA HEADER ---
+	var vs_row := HBoxContainer.new(); vs_row.add_theme_constant_override("separation", 8)
+	pg.add_child(vs_row)
+
+	var host_card := PanelContainer.new(); host_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var hcsb := make_box(Color(0.068, 0.042, 0.032, 0.96), Color(0.86, 0.34, 0.20, 0.88), 0, 10, 1)
+	hcsb.border_width_left = 4; host_card.add_theme_stylebox_override("panel", hcsb)
+	vs_row.add_child(host_card)
+	var hcvb := VBoxContainer.new(); hcvb.add_theme_constant_override("separation", 2); host_card.add_child(hcvb)
+	var h_hdr_row := HBoxContainer.new(); hcvb.add_child(h_hdr_row)
+	var h_tag := Label.new(); h_tag.text = "СЛОТ 1  //  ХОСТ · ВКС РФ"; h_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h_tag.add_theme_font_size_override("font_size", 9); h_tag.add_theme_color_override("font_color", Color(0.96, 0.56, 0.38))
+	game.lbl_net_badge_host = Label.new(); game.lbl_net_badge_host.text = "● ЛОКАЛЬНО"
+	game.lbl_net_badge_host.add_theme_font_size_override("font_size", 10)
+	h_hdr_row.add_child(h_tag); h_hdr_row.add_child(game.lbl_net_badge_host)
+	game.lbl_net_slot_host = Label.new(); game.lbl_net_slot_host.text = "HOST\nСу-35С"
+	game.lbl_net_slot_host.add_theme_font_size_override("font_size", 13); game.lbl_net_slot_host.add_theme_color_override("font_color", COL_STEEL_TXT)
+	hcvb.add_child(game.lbl_net_slot_host)
+
+	var ping_card := PanelContainer.new(); ping_card.custom_minimum_size = Vector2(106, 62)
+	var pcsb := make_box(Color(0.052, 0.042, 0.026, 0.98), COL_AMBER, 0, 6, 1)
+	pcsb.border_width_top = 2; pcsb.border_width_bottom = 2
+	ping_card.add_theme_stylebox_override("panel", pcsb)
+	vs_row.add_child(ping_card)
+	game.lbl_net_ping = Label.new(); game.lbl_net_ping.text = "VS\n6×6"
+	game.lbl_net_ping.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	game.lbl_net_ping.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	game.lbl_net_ping.add_theme_font_size_override("font_size", 13)
+	game.lbl_net_ping.add_theme_color_override("font_color", COL_AMBER)
+	ping_card.add_child(game.lbl_net_ping)
+
+	var cli_card := PanelContainer.new(); cli_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var ccsb := make_box(Color(0.032, 0.048, 0.058, 0.96), Color(0.38, 0.68, 0.84, 0.85), 0, 10, 1)
+	ccsb.border_width_right = 4; cli_card.add_theme_stylebox_override("panel", ccsb)
+	vs_row.add_child(cli_card)
+	var ccvb := VBoxContainer.new(); ccvb.add_theme_constant_override("separation", 2); cli_card.add_child(ccvb)
+	var c_hdr_row := HBoxContainer.new(); ccvb.add_child(c_hdr_row)
+	game.lbl_net_badge_client = Label.new(); game.lbl_net_badge_client.text = "○ ОЖИДАНИЕ"
+	game.lbl_net_badge_client.add_theme_font_size_override("font_size", 10)
+	var c_tag := Label.new(); c_tag.text = "СЛОТ 2  //  ИГРОК 2 · ВВС США"; c_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	c_tag.add_theme_font_size_override("font_size", 9); c_tag.add_theme_color_override("font_color", Color(0.56, 0.82, 0.96))
+	c_hdr_row.add_child(game.lbl_net_badge_client); c_hdr_row.add_child(c_tag)
+	game.lbl_net_slot_client = Label.new(); game.lbl_net_slot_client.text = "ПУСТОЙ СЛОТ\nОжидание подключения..."
+	game.lbl_net_slot_client.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	game.lbl_net_slot_client.add_theme_font_size_override("font_size", 13); game.lbl_net_slot_client.add_theme_color_override("font_color", COL_STEEL_TXT)
+	ccvb.add_child(game.lbl_net_slot_client)
+
+	# --- TWO BALANCED COLUMNS: Left Controls + LAN Auto-Discovery | Right Radio Chat ---
+	var cols := HBoxContainer.new(); cols.add_theme_constant_override("separation", 12)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL; pg.add_child(cols)
+
+	var col_l := VBoxContainer.new(); col_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col_l.size_flags_stretch_ratio = 1.15; col_l.add_theme_constant_override("separation", 7); cols.add_child(col_l)
+
+	var conn_vb := _make_card_box(col_l, Color(0.95, 0.70, 0.22, 0.75), 10)
+	var cs_row := HBoxContainer.new(); cs_row.add_theme_constant_override("separation", 6)
+	var l_cs := Label.new(); l_cs.text = "ПОЗЫВНОЙ:"; l_cs.custom_minimum_size = Vector2(82, 0)
+	l_cs.add_theme_font_size_override("font_size", 10); l_cs.add_theme_color_override("font_color", COL_AMBER)
+	game.net_callsign_input = LineEdit.new(); game.net_callsign_input.text = game.settings.callsign
+	game.net_callsign_input.max_length = 16; game.net_callsign_input.placeholder_text = "VIPER-01"
+	game.net_callsign_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	game.net_callsign_input.add_theme_stylebox_override("normal", style_input)
+	game.net_callsign_input.add_theme_stylebox_override("focus", style_input_focus)
+	game.net_callsign_input.add_theme_font_size_override("font_size", 11)
+	game.net_callsign_input.text_changed.connect(game._on_callsign_changed)
+	cs_row.add_child(l_cs); cs_row.add_child(game.net_callsign_input)
+	conn_vb.add_child(cs_row)
+
+	var ip_row := HBoxContainer.new(); ip_row.add_theme_constant_override("separation", 5)
+	var li := Label.new(); li.text = "IP:"; li.custom_minimum_size = Vector2(22, 0)
+	li.add_theme_font_size_override("font_size", 10); li.add_theme_color_override("font_color", COL_AMBER)
+	game.net_ip_input = LineEdit.new(); game.net_ip_input.text = game.settings.net_last_ip
+	game.net_ip_input.placeholder_text = "IP хоста (LAN / Radmin / внешний)"
+	game.net_ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	game.net_ip_input.add_theme_stylebox_override("normal", style_input)
+	game.net_ip_input.add_theme_stylebox_override("focus", style_input_focus)
+	game.net_ip_input.add_theme_font_size_override("font_size", 11)
+	var lp := Label.new(); lp.text = ":"
+	lp.add_theme_font_size_override("font_size", 12); lp.add_theme_color_override("font_color", COL_MUTED_TXT)
+	game.net_port_input = LineEdit.new(); game.net_port_input.text = str(game.settings.net_last_port)
+	game.net_port_input.custom_minimum_size = Vector2(62, 0)
+	game.net_port_input.add_theme_stylebox_override("normal", style_input)
+	game.net_port_input.add_theme_stylebox_override("focus", style_input_focus)
+	game.net_port_input.add_theme_font_size_override("font_size", 11)
+	game.btn_net_copy_ip = Button.new(); game.btn_net_copy_ip.text = "КОПИР."
+	game.btn_net_copy_ip.custom_minimum_size = Vector2(68, 28); game.btn_net_copy_ip.add_theme_font_size_override("font_size", 10)
+	_style_btn(game.btn_net_copy_ip, style_btn_norm, style_btn_hov, style_btn_press)
+	game.btn_net_copy_ip.tooltip_text = "Скопировать инвайт-код IP:PORT"
+	game.btn_net_copy_ip.pressed.connect(game._copy_host_ip_to_clipboard)
+	game.btn_net_paste_ip = Button.new(); game.btn_net_paste_ip.text = "ВСТАВИТЬ"
+	game.btn_net_paste_ip.custom_minimum_size = Vector2(76, 28); game.btn_net_paste_ip.add_theme_font_size_override("font_size", 10)
+	_style_btn(game.btn_net_paste_ip, style_btn_norm, style_btn_hov, style_btn_press, COL_AMBER_SOFT)
+	game.btn_net_paste_ip.tooltip_text = "Вставить IP:PORT из буфера обмена"
+	game.btn_net_paste_ip.pressed.connect(game._paste_and_fill_ip)
+	ip_row.add_child(li); ip_row.add_child(game.net_ip_input); ip_row.add_child(lp)
+	ip_row.add_child(game.net_port_input); ip_row.add_child(game.btn_net_copy_ip); ip_row.add_child(game.btn_net_paste_ip)
+	conn_vb.add_child(ip_row)
+
+	var rules_row := HBoxContainer.new(); rules_row.add_theme_constant_override("separation", 6)
+	game.btn_net_mode_toggle = Button.new(); game.btn_net_mode_toggle.text = "ФОРМАТ: 6 × 6  (БОТЫ + ПВО)"
+	game.btn_net_mode_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL; game.btn_net_mode_toggle.custom_minimum_size = Vector2(0, 32)
+	game.btn_net_mode_toggle.add_theme_font_size_override("font_size", 10)
+	_style_btn(game.btn_net_mode_toggle, style_card_norm, style_card_hov, style_card_press)
+	game.btn_net_mode_toggle.pressed.connect(game._toggle_net_duel_mode)
+	game.btn_net_score_limit = Button.new(); game.btn_net_score_limit.text = "ЛИМИТ: %d ОЧК." % game.settings.net_score_limit
+	game.btn_net_score_limit.custom_minimum_size = Vector2(132, 32); game.btn_net_score_limit.add_theme_font_size_override("font_size", 10)
+	_style_btn(game.btn_net_score_limit, style_card_norm, style_card_hov, style_card_press, COL_AMBER_SOFT)
+	game.btn_net_score_limit.pressed.connect(game._cycle_net_score_limit)
+	rules_row.add_child(game.btn_net_mode_toggle); rules_row.add_child(game.btn_net_score_limit)
+	conn_vb.add_child(rules_row)
+
+	var act_row := HBoxContainer.new(); act_row.add_theme_constant_override("separation", 6)
+	game.btn_net_host = Button.new(); game.btn_net_host.text = "СОЗДАТЬ ЛОББИ  (ВКС РФ)"
+	game.btn_net_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL; game.btn_net_host.custom_minimum_size = Vector2(0, 38)
+	game.btn_net_host.add_theme_font_size_override("font_size", 11)
+	_style_btn(game.btn_net_host, start_sb, start_hov, start_press, Color(1.0, 0.98, 0.93))
+	game.btn_net_host.pressed.connect(game._host_online_lobby)
+	game.btn_net_join = Button.new(); game.btn_net_join.text = "ПОДКЛЮЧИТЬСЯ  (USAF)"
+	game.btn_net_join.size_flags_horizontal = Control.SIZE_EXPAND_FILL; game.btn_net_join.custom_minimum_size = Vector2(0, 38)
+	game.btn_net_join.add_theme_font_size_override("font_size", 11)
+	_style_btn(game.btn_net_join, style_btn_norm, style_btn_hov, style_btn_press)
+	game.btn_net_join.pressed.connect(game._join_online_lobby)
+	act_row.add_child(game.btn_net_host); act_row.add_child(game.btn_net_join)
+	conn_vb.add_child(act_row)
+
+	var rdy_row := HBoxContainer.new(); rdy_row.add_theme_constant_override("separation", 6)
+	game.btn_net_ready = Button.new(); game.btn_net_ready.text = "ПОДТВЕРДИТЬ ГОТОВНОСТЬ"
+	game.btn_net_ready.size_flags_horizontal = Control.SIZE_EXPAND_FILL; game.btn_net_ready.custom_minimum_size = Vector2(0, 34)
+	game.btn_net_ready.add_theme_font_size_override("font_size", 10); game.btn_net_ready.visible = false
+	_style_btn(game.btn_net_ready, style_card_norm, style_card_hov, style_card_sel, COL_AMBER)
+	game.btn_net_ready.pressed.connect(game._toggle_net_ready)
+	game.btn_net_leave = Button.new(); game.btn_net_leave.text = "✕ ВЫЙТИ"
+	game.btn_net_leave.custom_minimum_size = Vector2(96, 34); game.btn_net_leave.add_theme_font_size_override("font_size", 10)
+	game.btn_net_leave.visible = false
+	_style_btn(game.btn_net_leave, danger_sb, danger_hov, danger_hov, Color(0.98, 0.84, 0.80))
+	game.btn_net_leave.pressed.connect(game._leave_online_lobby)
+	rdy_row.add_child(game.btn_net_ready); rdy_row.add_child(game.btn_net_leave)
+	conn_vb.add_child(rdy_row)
+
+	game.btn_net_start = Button.new(); game.btn_net_start.text = "ЗАПУСТИТЬ ОНЛАЙН-БОЙ  (2/2)"
+	game.btn_net_start.custom_minimum_size = Vector2(0, 40); game.btn_net_start.add_theme_font_size_override("font_size", 12)
+	_style_btn(game.btn_net_start, green_sb, green_hov, green_hov, Color(0.92, 0.99, 0.94))
+	game.btn_net_start.visible = false; game.btn_net_start.pressed.connect(game._start_online_match_host)
+	conn_vb.add_child(game.btn_net_start)
+
+	var st_box := PanelContainer.new()
+	var ssb := make_box(Color(0.022, 0.020, 0.016, 0.96), Color(0.95, 0.70, 0.22, 0.60), 0, 7, 1)
+	ssb.border_width_left = 3; st_box.add_theme_stylebox_override("panel", ssb)
+	game.lbl_net_status = Label.new(); game.lbl_net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	game.lbl_net_status.add_theme_font_size_override("font_size", 10)
+	game.lbl_net_status.add_theme_color_override("font_color", Color(0.46, 0.94, 0.60))
+	st_box.add_child(game.lbl_net_status); conn_vb.add_child(st_box)
+
+	# LAN / Radmin Auto-Discovery Panel
+	var lan_vb := _make_card_box(col_l, Color(0, 0, 0, 0), 9)
+	_make_section_hdr(lan_vb, "АВТОПОИСК ЛОББИ  (LAN / RADMIN VPN · UDP 24566)", 0)
+	var lan_sc := ScrollContainer.new(); lan_sc.custom_minimum_size = Vector2(0, 72)
+	lan_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; lan_vb.add_child(lan_sc)
+	game.net_lan_list = VBoxContainer.new(); game.net_lan_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	game.net_lan_list.add_theme_constant_override("separation", 4); lan_sc.add_child(game.net_lan_list)
+	var lan_wait := Label.new(); lan_wait.text = "Поиск лобби в LAN / Radmin VPN (UDP 24566)..."
+	lan_wait.add_theme_font_size_override("font_size", 10); lan_wait.add_theme_color_override("font_color", COL_DIM_TXT)
+	game.net_lan_list.add_child(lan_wait)
+
+	# Local IP / UPnP info card
+	var ip_vb := _make_card_box(col_l, Color(0, 0, 0, 0), 8)
+	game.lbl_net_ip_info = Label.new(); game.lbl_net_ip_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	game.lbl_net_ip_info.add_theme_font_size_override("font_size", 9)
+	game.lbl_net_ip_info.add_theme_color_override("font_color", COL_MUTED_TXT)
+	game.lbl_net_ip_info.text = game._format_ip_summary()
+	ip_vb.add_child(game.lbl_net_ip_info)
+
+	# --- RIGHT COLUMN: Tactical Radio Log & Lobby Chat ---
+	var chat_pc := PanelContainer.new(); chat_pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chat_pc.size_flags_vertical = Control.SIZE_EXPAND_FILL; chat_pc.size_flags_stretch_ratio = 0.85
+	var ch_sb := make_box(COL_RECESS_BG, Color(0.42, 0.34, 0.22, 0.70), 0, 10, 1)
+	ch_sb.border_width_top = 2; chat_pc.add_theme_stylebox_override("panel", ch_sb)
+	cols.add_child(chat_pc)
+
+	var ch_vb := VBoxContainer.new(); ch_vb.add_theme_constant_override("separation", 7); chat_pc.add_child(ch_vb)
+	_make_section_hdr(ch_vb, "РАДИОЭФИР И ЧАТ БРИФИНГА", 0)
+	var ch_sc := ScrollContainer.new(); ch_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ch_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; ch_vb.add_child(ch_sc)
+	game.net_chat_scroll = ch_sc
+	game.lbl_net_chat = Label.new(); game.lbl_net_chat.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	game.lbl_net_chat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	game.lbl_net_chat.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	game.lbl_net_chat.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	game.lbl_net_chat.add_theme_font_size_override("font_size", 10)
+	game.lbl_net_chat.add_theme_color_override("font_color", Color(0.88, 0.85, 0.76))
+	ch_sc.add_child(game.lbl_net_chat)
+
+	var ch_in_row := HBoxContainer.new(); ch_in_row.add_theme_constant_override("separation", 6)
+	game.net_chat_input = LineEdit.new(); game.net_chat_input.placeholder_text = "Сообщение в эфир (Enter)..."
+	game.net_chat_input.max_length = 120; game.net_chat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	game.net_chat_input.add_theme_stylebox_override("normal", style_input)
+	game.net_chat_input.add_theme_stylebox_override("focus", style_input_focus)
+	game.net_chat_input.add_theme_font_size_override("font_size", 11)
+	game.net_chat_input.text_submitted.connect(func(_t: String): game._send_net_chat_msg())
+	game.btn_net_chat_send = Button.new(); game.btn_net_chat_send.text = "ОТПРАВИТЬ"
+	game.btn_net_chat_send.custom_minimum_size = Vector2(96, 30); game.btn_net_chat_send.add_theme_font_size_override("font_size", 10)
+	_style_btn(game.btn_net_chat_send, style_btn_norm, style_btn_hov, style_btn_press, COL_AMBER)
+	game.btn_net_chat_send.pressed.connect(game._send_net_chat_msg)
+	ch_in_row.add_child(game.net_chat_input); ch_in_row.add_child(game.btn_net_chat_send)
+	ch_vb.add_child(ch_in_row)
+
+
+# ============================================================================
+# TAB: ПОЛЁТ (2-Column Balanced Sheet)
+# ============================================================================
+func _build_tab_flight(game, parent: MarginContainer) -> void:
+	var sc := ScrollContainer.new(); sc.visible = false
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	parent.add_child(sc); game.menu_tab_pages["flight"] = sc
+	var cols := HBoxContainer.new(); cols.add_theme_constant_override("separation", 12)
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(cols)
+
+	var col_l := VBoxContainer.new(); col_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col_l.add_theme_constant_override("separation", 9); cols.add_child(col_l)
+	var vb_d := _make_card_box(col_l, Color(0.95, 0.70, 0.22, 0.78), 11)
+	_make_section_hdr(vb_d, "УРОВЕНЬ СЛОЖНОСТИ БОЯ", 0)
+	var drow := HBoxContainer.new(); drow.add_theme_constant_override("separation", 6); vb_d.add_child(drow)
+	diff_btns.clear()
+	for dd in [["easy", "ЛЁГКАЯ\nКАДЕТ"], ["medium", "СРЕДНЯЯ\nСТАНДАРТ"], ["hardcore", "РЕАЛИСТИЧНАЯ\nХАРДКОР"]]:
+		var db := Button.new(); db.text = String(dd[1]); db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		db.custom_minimum_size = Vector2(0, 44); db.add_theme_font_size_override("font_size", 10)
+		_style_btn(db, style_card_norm, style_card_hov, style_card_press)
+		var dk := String(dd[0])
+		db.pressed.connect(func():
+			game.settings.difficulty = dk; game.settings.save_settings()
+			sync_settings_widgets(game); game._refresh_menu_cards()
+		)
+		drow.add_child(db); diff_btns[dk] = db
+	lbl_diff_desc = Label.new(); lbl_diff_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_diff_desc.add_theme_font_size_override("font_size", 10); lbl_diff_desc.add_theme_color_override("font_color", COL_MUTED_TXT)
+	vb_d.add_child(lbl_diff_desc)
+
+	var vb_m := _make_card_box(col_l, Color(0, 0, 0, 0), 11)
+	_make_section_hdr(vb_m, "РЕЖИМ УПРАВЛЕНИЯ", 0)
+	var mrow := HBoxContainer.new(); mrow.add_theme_constant_override("separation", 6); vb_m.add_child(mrow)
+	flight_mode_btns.clear()
+	for md in [["kb_assisted", "КЛАВИАТУРА\nСТАБ. СДУ"], ["kb_full", "КЛАВИАТУРА\nFULL-REAL"], ["mouse_kb", "МЫШЬ +\nКЛАВИАТУРА"]]:
+		var b := Button.new(); b.text = String(md[1]); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 44); b.add_theme_font_size_override("font_size", 10)
+		_style_btn(b, style_card_norm, style_card_hov, style_card_press)
+		var mk := String(md[0])
+		b.pressed.connect(func(): game.settings.control_mode = mk; game.settings.save_settings(); sync_settings_widgets(game))
+		mrow.add_child(b); flight_mode_btns[mk] = b
+
+	chk_invert_pitch = CheckBox.new(); chk_invert_pitch.text = "Инвертировать тангаж (W = нос вверх, S = вниз)"
+	chk_auto_trim = CheckBox.new(); chk_auto_trim.text = "Авто-триммер асимметрии подвесок"
+	chk_mouse_fire = CheckBox.new(); chk_mouse_fire.text = "Огонь с ЛКМ / ПКМ дополнительно к клавиатуре"
+	for cb in [chk_invert_pitch, chk_auto_trim, chk_mouse_fire]:
+		_style_checkbox(cb); vb_m.add_child(cb)
+	chk_invert_pitch.toggled.connect(func(v: bool): game.settings.invert_pitch = v; game.settings.save_settings())
+	chk_auto_trim.toggled.connect(func(v: bool): game.settings.auto_trim = v; game.settings.save_settings())
+	chk_mouse_fire.toggled.connect(func(v: bool): game.settings.mouse_fire_enabled = v; game.settings.save_settings())
+
+	var col_r := VBoxContainer.new(); col_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col_r.add_theme_constant_override("separation", 9); cols.add_child(col_r)
+	var vb_s := _make_card_box(col_r, Color(0, 0, 0, 0), 11)
+	_make_section_hdr(vb_s, "ЧУВСТВИТЕЛЬНОСТЬ И СГЛАЖИВАНИЕ ОСЕЙ", 0)
+	var rp := _make_slider_row(vb_s, "Чувствительность тангажа:", 0.4, 2.0, 0.05)
+	sl_pitch_s = rp[0]; lv_pitch_s = rp[1]
+	sl_pitch_s.value_changed.connect(func(v: float): game.settings.pitch_sens = v; lv_pitch_s.text = "%.2f×" % v; game.settings.save_settings())
+	var rr := _make_slider_row(vb_s, "Чувствительность крена:", 0.4, 2.0, 0.05)
+	sl_roll_s = rr[0]; lv_roll_s = rr[1]
+	sl_roll_s.value_changed.connect(func(v: float): game.settings.roll_sens = v; lv_roll_s.text = "%.2f×" % v; game.settings.save_settings())
+	var ry := _make_slider_row(vb_s, "Чувствительность рыскания:", 0.4, 2.0, 0.05)
+	sl_yaw_s = ry[0]; lv_yaw_s = ry[1]
+	sl_yaw_s.value_changed.connect(func(v: float): game.settings.yaw_sens = v; lv_yaw_s.text = "%.2f×" % v; game.settings.save_settings())
+	var rsm := _make_slider_row(vb_s, "Плавность ввода (сглаж.):", 0.05, 0.85, 0.05)
+	sl_smooth = rsm[0]; lv_smooth = rsm[1]
+	sl_smooth.value_changed.connect(func(v: float): game.settings.input_smoothing = v; lv_smooth.text = "%d%%" % int(v * 100); game.settings.save_settings())
+	var rast := _make_slider_row(vb_s, "Помощь стабилизации СДУ:", 0.0, 1.0, 0.05)
+	sl_assist = rast[0]; lv_assist = rast[1]
+	sl_assist.value_changed.connect(func(v: float): game.settings.stabilize_assist = v; lv_assist.text = "%d%%" % int(v * 100); game.settings.save_settings())
+	var rm := _make_slider_row(vb_s, "Чувствительность мыши:", 0.20, 2.0, 0.05)
+	sl_mouse_s = rm[0]; lv_mouse_s = rm[1]
+	sl_mouse_s.value_changed.connect(func(v: float): game.settings.mouse_sens = v; lv_mouse_s.text = "%.2f×" % v; game.settings.save_settings())
+	var rms := _make_slider_row(vb_s, "Сглаживание мыши:", 0.10, 0.90, 0.05)
+	sl_mouse_sm = rms[0]; lv_mouse_sm = rms[1]
+	sl_mouse_sm.value_changed.connect(func(v: float): game.settings.mouse_smoothing = v; lv_mouse_sm.text = "%d%%" % int(v * 100); game.settings.save_settings())
+
+	var tip_vb := _make_card_box(col_r, Color(0.95, 0.70, 0.22, 0.65), 10)
+	var note := Label.new(); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", 10); note.add_theme_color_override("font_color", COL_MUTED_TXT)
+	note.text = "СОВЕТ ПИЛОТУ: нажмите [V] для переключения в новую 3D-кабину 1:1 и удерживайте [C] чтобы свободно осматриваться мышью внутри фонаря. Для Кобры Пугачёва нажмите [Z] (отключение УА) и тяните [S] на себя!"
+	tip_vb.add_child(note)
+
+
+# ============================================================================
+# TAB: КЛАВИШИ (Wide 2-Column Rebinding Sheet)
+# ============================================================================
 func _build_tab_keys(game, parent: MarginContainer, danger_sb: StyleBoxFlat, danger_hov: StyleBoxFlat) -> void:
 	var pg := VBoxContainer.new(); pg.add_theme_constant_override("separation", 6); pg.visible = false
 	parent.add_child(pg); game.menu_tab_pages["keys"] = pg
 
 	_make_section_hdr(pg, "ПЕРЕНАЗНАЧЕНИЕ КЛАВИШ  //  АВТОСОХРАНЕНИЕ", 0)
-
-	var prow := HBoxContainer.new(); prow.add_theme_constant_override("separation", 5); pg.add_child(prow)
-	for pd in [
-		["kb_standard", "WASD ПОЛЁТ"],
-		["kb_arrows", "СТРЕЛКИ + W/S"],
-		["kb_full", "FULL-REAL"],
-		["mouse_kb", "МЫШЬ + КЛАВ."]
-	]:
+	var prow := HBoxContainer.new(); prow.add_theme_constant_override("separation", 6); pg.add_child(prow)
+	for pd in [["kb_standard", "WASD ПОЛЁТ"], ["kb_arrows", "СТРЕЛКИ + W/S"], ["kb_full", "FULL-REAL"], ["mouse_kb", "МЫШЬ + КЛАВ."]]:
 		var pb := Button.new(); pb.text = String(pd[1]); pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pb.custom_minimum_size = Vector2(0, 28); pb.add_theme_font_size_override("font_size", 10)
+		pb.custom_minimum_size = Vector2(0, 29); pb.add_theme_font_size_override("font_size", 10)
 		_style_btn(pb, style_btn_norm, style_btn_hov, style_btn_press)
 		var pk := String(pd[0])
 		pb.pressed.connect(func():
-			cancel_rebind(game)
-			game.settings.apply_control_preset(pk)
-			game.settings.save_settings()
+			cancel_rebind(game); game.settings.apply_control_preset(pk); game.settings.save_settings()
 			sync_settings_widgets(game)
 			lbl_rebind_hint.text = "[ OK ] Применён пресет раскладки: %s" % String(pd[1])
-			lbl_rebind_hint.add_theme_color_override("font_color", Color(0.32, 0.92, 0.54))
+			lbl_rebind_hint.add_theme_color_override("font_color", Color(0.34, 0.94, 0.56))
 		)
 		prow.add_child(pb)
 
+	var btn_rst := Button.new(); btn_rst.text = "СБРОС ПО УМОЛЧАНИЮ"
+	btn_rst.custom_minimum_size = Vector2(168, 29); btn_rst.add_theme_font_size_override("font_size", 10)
+	_style_btn(btn_rst, danger_sb, danger_hov, danger_hov, Color(0.98, 0.84, 0.80))
+	btn_rst.pressed.connect(func():
+		cancel_rebind(game); game.settings.reset_bindings_to_defaults(); refresh_key_buttons(game)
+		lbl_rebind_hint.text = "[ OK ] Все клавиши сброшены на значения по умолчанию."
+		lbl_rebind_hint.add_theme_color_override("font_color", Color(0.34, 0.94, 0.56))
+	)
+	prow.add_child(btn_rst)
+
 	lbl_rebind_hint = Label.new()
 	lbl_rebind_hint.text = "Нажмите кнопку клавиши для переназначения  ·  [ESC] отмена  ·  [✕] очистить доп."
-	lbl_rebind_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_rebind_hint.add_theme_font_size_override("font_size", 10)
-	lbl_rebind_hint.add_theme_color_override("font_color", COL_MUTED_TXT)
+	lbl_rebind_hint.add_theme_font_size_override("font_size", 10); lbl_rebind_hint.add_theme_color_override("font_color", COL_MUTED_TXT)
 	pg.add_child(lbl_rebind_hint)
 
 	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; pg.add_child(sc)
-	var list_vb := VBoxContainer.new(); list_vb.add_theme_constant_override("separation", 4)
-	list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(list_vb)
+	var cols := HBoxContainer.new(); cols.add_theme_constant_override("separation", 14)
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(cols)
+	var col_l := VBoxContainer.new(); col_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL; col_l.add_theme_constant_override("separation", 4)
+	var col_r := VBoxContainer.new(); col_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL; col_r.add_theme_constant_override("separation", 4)
+	cols.add_child(col_l); cols.add_child(col_r)
 
 	key_buttons.clear()
-	var last_cat := ""
+	var last_cat_l := ""
+	var last_cat_r := ""
 	for d in SettingsManager.ACTION_DEFS:
 		var act := String(d[0]); var lbl_t := String(d[1]); var cat := String(d[2])
-		if cat != last_cat:
-			last_cat = cat
-			var cl := Label.new(); cl.text = "//  %s" % cat.to_upper()
-			cl.add_theme_font_size_override("font_size", 10)
-			cl.add_theme_color_override("font_color", COL_AMBER)
-			list_vb.add_child(cl)
+		var use_left := (cat in ["ПОЛЁТ", "ТЯГА И МАНЁВРЫ"])
+		var target_vb := col_l if use_left else col_r
+		if use_left and cat != last_cat_l:
+			last_cat_l = cat
+			_make_section_hdr(target_vb, cat.to_upper(), 4 if last_cat_l != "ПОЛЁТ" else 0)
+		elif (not use_left) and cat != last_cat_r:
+			last_cat_r = cat
+			_make_section_hdr(target_vb, cat.to_upper(), 4 if target_vb.get_child_count() > 0 else 0)
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 4)
 		var al := Label.new(); al.text = lbl_t; al.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		al.add_theme_font_size_override("font_size", 11); al.clip_text = true
 		al.add_theme_color_override("font_color", COL_STEEL_TXT)
-		var b1 := Button.new(); b1.custom_minimum_size = Vector2(96, 26); b1.add_theme_font_size_override("font_size", 10)
-		var b2 := Button.new(); b2.custom_minimum_size = Vector2(82, 26); b2.add_theme_font_size_override("font_size", 10)
-		var bc := Button.new(); bc.text = "✕"; bc.custom_minimum_size = Vector2(26, 26); bc.add_theme_font_size_override("font_size", 10)
+		var b1 := Button.new(); b1.custom_minimum_size = Vector2(88, 25); b1.add_theme_font_size_override("font_size", 10)
+		var b2 := Button.new(); b2.custom_minimum_size = Vector2(74, 25); b2.add_theme_font_size_override("font_size", 10)
+		var bc := Button.new(); bc.text = "✕"; bc.custom_minimum_size = Vector2(25, 25); bc.add_theme_font_size_override("font_size", 10)
 		_style_btn(b1, style_key_norm, style_key_hov, style_key_listen)
 		_style_btn(b2, style_key_norm, style_key_hov, style_key_listen)
-		_style_btn(bc, danger_sb, danger_hov, danger_hov, Color(0.95, 0.78, 0.76))
-		bc.tooltip_text = "Очистить доп. клавишу"
+		_style_btn(bc, danger_sb, danger_hov, danger_hov, Color(0.98, 0.82, 0.78))
 		b1.pressed.connect(func(): _begin_rebind(game, act, false, lbl_t))
 		b2.pressed.connect(func(): _begin_rebind(game, act, true, lbl_t))
 		bc.pressed.connect(func():
-			cancel_rebind(game)
-			game.settings.rebind_action(act, KEY_NONE, true)
-			refresh_key_buttons(game)
+			cancel_rebind(game); game.settings.rebind_action(act, KEY_NONE, true); refresh_key_buttons(game)
 		)
 		row.add_child(al); row.add_child(b1); row.add_child(b2); row.add_child(bc)
-		list_vb.add_child(row)
+		target_vb.add_child(row)
 		key_buttons[act] = [b1, b2]
-
-	var btn_rst := Button.new(); btn_rst.text = "СБРОСИТЬ ВСЕ КЛАВИШИ ПО УМОЛЧАНИЮ"
-	btn_rst.custom_minimum_size = Vector2(0, 32); btn_rst.add_theme_font_size_override("font_size", 11)
-	_style_btn(btn_rst, danger_sb, danger_hov, danger_hov, Color(0.96, 0.80, 0.78))
-	btn_rst.pressed.connect(func():
-		cancel_rebind(game)
-		game.settings.reset_bindings_to_defaults()
-		refresh_key_buttons(game)
-		lbl_rebind_hint.text = "[ OK ] Все клавиши сброшены на значения по умолчанию."
-		lbl_rebind_hint.add_theme_color_override("font_color", Color(0.32, 0.92, 0.54))
-	)
-	pg.add_child(btn_rst)
 
 
 func _begin_rebind(game, action: String, is_sec: bool, label_txt: String) -> void:
-	listening_action = action
-	listening_secondary = is_sec
+	listening_action = action; listening_secondary = is_sec
 	lbl_rebind_hint.text = "[ ... ] Нажмите любую клавишу для «%s» (%s)  ·  [ESC] отмена" % [label_txt, "доп." if is_sec else "осн."]
 	lbl_rebind_hint.add_theme_color_override("font_color", COL_AMBER)
 	refresh_key_buttons(game)
@@ -841,21 +1515,16 @@ func cancel_rebind(game) -> void:
 
 
 func handle_rebind_event(game, event: InputEventKey) -> bool:
-	if listening_action == "":
-		return false
-	if not event.pressed or event.echo:
-		return true
+	if listening_action == "": return false
+	if not event.pressed or event.echo: return true
 	var kc := int(event.physical_keycode) if event.physical_keycode != KEY_NONE else int(event.keycode)
 	if kc == KEY_ESCAPE and listening_action != "pause":
-		cancel_rebind(game)
-		return true
-	var act := listening_action
-	var is_sec := listening_secondary
-	listening_action = ""
+		cancel_rebind(game); return true
+	var act := listening_action; var is_sec := listening_secondary; listening_action = ""
 	var conflicts: Array = game.settings.rebind_action(act, kc, is_sec)
 	if conflicts.is_empty():
 		lbl_rebind_hint.text = "[ OK ] Назначено [%s] — сохранено в user://settings_v2.cfg" % SettingsManager.key_label(kc)
-		lbl_rebind_hint.add_theme_color_override("font_color", Color(0.32, 0.92, 0.54))
+		lbl_rebind_hint.add_theme_color_override("font_color", Color(0.34, 0.94, 0.56))
 	else:
 		lbl_rebind_hint.text = "[ ! ] КОНФЛИКТ: [%s] также назначена на: %s" % [SettingsManager.key_label(kc), ", ".join(conflicts)]
 		lbl_rebind_hint.add_theme_color_override("font_color", Color(1.0, 0.34, 0.24))
@@ -873,302 +1542,28 @@ func refresh_key_buttons(game) -> void:
 		var btns: Array = key_buttons[act]
 		var pair: Array = st.bindings.get(act, [KEY_NONE, KEY_NONE])
 		for slot in [0, 1]:
-			var b: Button = btns[slot]
-			var kc := int(pair[slot])
+			var b: Button = btns[slot]; var kc := int(pair[slot])
 			var is_l: bool = (listening_action == act and listening_secondary == (int(slot) == 1))
 			if is_l:
-				b.text = "[ ... ]"
-				b.add_theme_stylebox_override("normal", style_key_listen)
+				b.text = "[ ... ]"; b.add_theme_stylebox_override("normal", style_key_listen)
 			else:
 				b.text = SettingsManager.key_label(kc)
-				var has_c := (kc != KEY_NONE and dups.has(kc))
-				b.add_theme_stylebox_override("normal", style_key_conflict if has_c else style_key_norm)
+				b.add_theme_stylebox_override("normal", style_key_conflict if (kc != KEY_NONE and dups.has(kc)) else style_key_norm)
 	_refresh_guide_text(game)
 	game._refresh_hud_hints()
 
 
-func _build_tab_flight(game, parent: MarginContainer) -> void:
-	var sc := ScrollContainer.new(); sc.visible = false
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	parent.add_child(sc); game.menu_tab_pages["flight"] = sc
-	var pg := VBoxContainer.new(); pg.add_theme_constant_override("separation", 8)
-	pg.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(pg)
-
-	_make_section_hdr(pg, "УРОВЕНЬ СЛОЖНОСТИ БОЯ", 0)
-	var drow := HBoxContainer.new(); drow.add_theme_constant_override("separation", 6); pg.add_child(drow)
-	diff_btns.clear()
-	for dd in [
-		["easy",     "ЛЁГКАЯ\nКАДЕТ"],
-		["medium",   "СРЕДНЯЯ\nСТАНДАРТ"],
-		["hardcore", "РЕАЛИСТИЧНАЯ\nХАРДКОР"],
-	]:
-		var db := Button.new(); db.text = String(dd[1]); db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		db.custom_minimum_size = Vector2(0, 42); db.add_theme_font_size_override("font_size", 10)
-		_style_btn(db, style_card_norm, style_card_hov, style_card_press)
-		var dk := String(dd[0])
-		db.pressed.connect(func():
-			game.settings.difficulty = dk
-			game.settings.save_settings()
-			sync_settings_widgets(game)
-			game._refresh_menu_cards()
-		)
-		drow.add_child(db); diff_btns[dk] = db
-
-	lbl_diff_desc = Label.new(); lbl_diff_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_diff_desc.add_theme_font_size_override("font_size", 10)
-	lbl_diff_desc.add_theme_color_override("font_color", COL_MUTED_TXT)
-	pg.add_child(lbl_diff_desc)
-
-	_make_section_hdr(pg, "РЕЖИМ УПРАВЛЕНИЯ И НАСТРОЙКА ПОЛЁТА", 4)
-	var mrow := HBoxContainer.new(); mrow.add_theme_constant_override("separation", 6); pg.add_child(mrow)
-	flight_mode_btns.clear()
-	for md in [
-		["kb_assisted", "КЛАВИАТУРА\nСТАБ. СДУ"],
-		["kb_full",     "КЛАВИАТУРА\nFULL-REAL"],
-		["mouse_kb",    "МЫШЬ +\nКЛАВИАТУРА"],
-	]:
-		var b := Button.new(); b.text = String(md[1]); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 42); b.add_theme_font_size_override("font_size", 10)
-		_style_btn(b, style_card_norm, style_card_hov, style_card_press)
-		var mk := String(md[0])
-		b.pressed.connect(func():
-			game.settings.control_mode = mk
-			game.settings.save_settings()
-			sync_settings_widgets(game)
-		)
-		mrow.add_child(b); flight_mode_btns[mk] = b
-
-	chk_invert_pitch = CheckBox.new(); chk_invert_pitch.text = "Инвертировать тангаж (W = нос вверх, S = вниз)"
-	_style_checkbox(chk_invert_pitch)
-	chk_invert_pitch.toggled.connect(func(v: bool): game.settings.invert_pitch = v; game.settings.save_settings())
-	pg.add_child(chk_invert_pitch)
-
-	chk_auto_trim = CheckBox.new(); chk_auto_trim.text = "Авто-триммер асимметрии подвесок (выкл = полный крен от ракет)"
-	_style_checkbox(chk_auto_trim)
-	chk_auto_trim.toggled.connect(func(v: bool): game.settings.auto_trim = v; game.settings.save_settings())
-	pg.add_child(chk_auto_trim)
-
-	chk_mouse_fire = CheckBox.new(); chk_mouse_fire.text = "Огонь с ЛКМ / ПКМ дополнительно к клавиатуре"
-	_style_checkbox(chk_mouse_fire)
-	chk_mouse_fire.toggled.connect(func(v: bool): game.settings.mouse_fire_enabled = v; game.settings.save_settings())
-	pg.add_child(chk_mouse_fire)
-
-	var rp := _make_slider_row(pg, "Чувствительность тангажа:", 0.4, 2.0, 0.05)
-	sl_pitch_s = rp[0]; lv_pitch_s = rp[1]
-	sl_pitch_s.value_changed.connect(func(v: float): game.settings.pitch_sens = v; lv_pitch_s.text = "%.2f×" % v; game.settings.save_settings())
-
-	var rr := _make_slider_row(pg, "Чувствительность крена:", 0.4, 2.0, 0.05)
-	sl_roll_s = rr[0]; lv_roll_s = rr[1]
-	sl_roll_s.value_changed.connect(func(v: float): game.settings.roll_sens = v; lv_roll_s.text = "%.2f×" % v; game.settings.save_settings())
-
-	var ry := _make_slider_row(pg, "Чувствительность рыскания:", 0.4, 2.0, 0.05)
-	sl_yaw_s = ry[0]; lv_yaw_s = ry[1]
-	sl_yaw_s.value_changed.connect(func(v: float): game.settings.yaw_sens = v; lv_yaw_s.text = "%.2f×" % v; game.settings.save_settings())
-
-	var rsm := _make_slider_row(pg, "Плавность ввода (сглаж.):", 0.05, 0.85, 0.05)
-	sl_smooth = rsm[0]; lv_smooth = rsm[1]
-	sl_smooth.value_changed.connect(func(v: float): game.settings.input_smoothing = v; lv_smooth.text = "%d%%" % int(v * 100); game.settings.save_settings())
-
-	var rast := _make_slider_row(pg, "Помощь стабилизации СДУ:", 0.0, 1.0, 0.05)
-	sl_assist = rast[0]; lv_assist = rast[1]
-	sl_assist.value_changed.connect(func(v: float): game.settings.stabilize_assist = v; lv_assist.text = "%d%%" % int(v * 100); game.settings.save_settings())
-
-	var rm := _make_slider_row(pg, "Чувствительность мыши:", 0.20, 2.0, 0.05)
-	sl_mouse_s = rm[0]; lv_mouse_s = rm[1]
-	sl_mouse_s.value_changed.connect(func(v: float): game.settings.mouse_sens = v; lv_mouse_s.text = "%.2f×" % v; game.settings.save_settings())
-
-	var rms := _make_slider_row(pg, "Сглаживание мыши:", 0.10, 0.90, 0.05)
-	sl_mouse_sm = rms[0]; lv_mouse_sm = rms[1]
-	sl_mouse_sm.value_changed.connect(func(v: float): game.settings.mouse_smoothing = v; lv_mouse_sm.text = "%d%%" % int(v * 100); game.settings.save_settings())
-
-	var note_box := PanelContainer.new()
-	var nsb := make_box(Color(0.022, 0.026, 0.034, 0.92), Color(0.24, 0.28, 0.34, 0.58), 0, 8, 1)
-	nsb.border_width_left = 2
-	note_box.add_theme_stylebox_override("panel", nsb)
-	var note := Label.new()
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.add_theme_font_size_override("font_size", 10); note.add_theme_color_override("font_color", COL_MUTED_TXT)
-	note.text = "СОВЕТ: в режиме «Мышь + Клавиатура» нос плавно тянется за 3D-курсором. Для ручной Кобры Пугачёва нажмите [Z] (отключение ограничителя УА) и тяните ручку [S] на себя."
-	note_box.add_child(note); pg.add_child(note_box)
-
-
-func _build_tab_graphics(game, parent: MarginContainer) -> void:
-	var sc := ScrollContainer.new(); sc.visible = false
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	parent.add_child(sc); game.menu_tab_pages["graphics"] = sc
-
-	var pg := VBoxContainer.new(); pg.add_theme_constant_override("separation", 6)
-	pg.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(pg)
-
-	_make_section_hdr(pg, "ГРАФИКА И РЕНДЕРИНГ 2.0  //  VULKAN FORWARD+", 0)
-
-	var prow := HBoxContainer.new(); prow.add_theme_constant_override("separation", 4); pg.add_child(prow)
-	gfx_preset_btns.clear()
-	for gd in [["ulq", "ULQ"], ["low", "НИЗКИЕ"], ["medium", "СРЕДНИЕ"], ["high", "ВЫСОКИЕ"], ["movie", "КИНО + RT"]]:
-		var b := Button.new(); b.text = String(gd[1]); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.custom_minimum_size = Vector2(0, 32)
-		b.add_theme_font_size_override("font_size", 10)
-		_style_btn(b, style_card_norm, style_card_hov, style_card_press)
-		var gk := String(gd[0])
-		b.pressed.connect(func():
-			var prev_td: int = game.settings.terrain_detail
-			var prev_wq: int = game.settings.water_quality
-			game.settings.apply_quality_preset(gk)
-			game.settings.save_settings()
-			game.apply_all_graphics((prev_td != game.settings.terrain_detail) or (prev_wq != game.settings.water_quality))
-			sync_settings_widgets(game)
-		)
-		prow.add_child(b); gfx_preset_btns[gk] = b
-
-	var req_panel := PanelContainer.new()
-	var rq_sb := make_box(Color(0.022, 0.026, 0.034, 0.96), Color(0.86, 0.62, 0.19, 0.55), 0, 8, 1)
-	rq_sb.border_width_left = 3
-	req_panel.add_theme_stylebox_override("panel", rq_sb)
-	var req_vb := VBoxContainer.new(); req_vb.add_theme_constant_override("separation", 2); req_panel.add_child(req_vb)
-	var req_hdr := Label.new(); req_hdr.text = "СИСТЕМНЫЕ ТРЕБОВАНИЯ ПРОФИЛЯ  (NVIDIA / AMD)"
-	req_hdr.add_theme_font_size_override("font_size", 10); req_hdr.add_theme_color_override("font_color", COL_AMBER)
-	req_vb.add_child(req_hdr)
-	lbl_sysreq = Label.new(); lbl_sysreq.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_sysreq.add_theme_font_size_override("font_size", 10); lbl_sysreq.add_theme_color_override("font_color", COL_STEEL_TXT)
-	req_vb.add_child(lbl_sysreq)
-	pg.add_child(req_panel)
-
-	weather_btns.clear()
-
-	_make_section_hdr(pg, "СГЛАЖИВАНИЕ, FSR 2.2 И ЧЁТКОСТЬ", 3)
-
-	var aa_labels := []; for a in SettingsManager.AA_OPTIONS: aa_labels.append(String(a[1]))
-	opt_aa = _make_opt_row(pg, "Сглаживание / FSR 2.2:", aa_labels)
-	opt_aa.item_selected.connect(func(i: int):
-		game.settings.aa_mode = String(SettingsManager.AA_OPTIONS[i][0])
-		game.settings.save_settings(); game.apply_all_graphics(false); sync_settings_widgets(game)
-	)
-	opt_msaa = opt_aa
-
-	var rfs := _make_slider_row(pg, "Резкость FSR / CAS:", 0.0, 2.0, 0.05)
-	sl_fsr_sharp = rfs[0]; lv_fsr_sharp = rfs[1]
-	sl_fsr_sharp.value_changed.connect(func(v: float): game.settings.fsr_sharpness = v; lv_fsr_sharp.text = "%.2f" % v; game.settings.save_settings(); game.apply_all_graphics(false))
-
-	var rsc := _make_slider_row(pg, "Масштаб рендера (ручной):", 0.50, 1.00, 0.05)
-	sl_render_scale = rsc[0]; lv_render_scale = rsc[1]
-	sl_render_scale.value_changed.connect(func(v: float): game.settings.render_scale = v; lv_render_scale.text = "%d%%" % int(round(v * 100.0)); game.settings.save_settings(); game.apply_all_graphics(false))
-
-	opt_aniso = _make_opt_row(pg, "Анизотропная фильтрация:", ["Выкл (1×)", "2× AF", "4× AF", "8× AF", "16× AF"])
-	opt_aniso.item_selected.connect(func(i: int): game.settings.anisotropy = i; game.settings.save_settings(); game.apply_all_graphics(false))
-
-	_make_section_hdr(pg, "КАЧЕСТВО МИРА, ВОДЫ И ТЕНЕЙ", 3)
-
-	opt_shadows = _make_opt_row(pg, "Качество теней:", ["Выкл", "Низкие (1024)", "Средние (2048)", "Высокие (4096)", "Ультра (8192)"])
-	opt_shadows.item_selected.connect(func(i: int): game.settings.shadow_quality = i; game.settings.save_settings(); game.apply_all_graphics(false))
-
-	opt_water = _make_opt_row(pg, "Качество воды 2.0:", ["Простое (плоская)", "Стандарт (берег + пена)", "Высокое (3D-волны)", "Кино (72×72 + SSR)"])
-	opt_water.item_selected.connect(func(i: int):
-		if game.settings.water_quality != i:
-			game.settings.water_quality = i; game.settings.save_settings(); game.apply_all_graphics(not game.running)
-	)
-
-	opt_terrain = _make_opt_row(pg, "Сетка террейна / оазисы:", ["Низкая (160×160)", "Средняя (208×208)", "Высокая (256×256)"])
-	opt_terrain.item_selected.connect(func(i: int):
-		if game.settings.terrain_detail != i:
-			game.settings.terrain_detail = i; game.settings.save_settings(); game.apply_all_graphics(not game.running)
-	)
-
-	var rd := _make_slider_row(pg, "Дальность прорисовки:", 28000.0, 96000.0, 2000.0)
-	sl_draw_dist = rd[0]; lv_draw_dist = rd[1]
-	sl_draw_dist.value_changed.connect(func(v: float): game.settings.draw_distance = v; lv_draw_dist.text = "%d км" % int(v / 1000.0); game.settings.save_settings(); game.apply_all_graphics(false))
-
-	_make_section_hdr(pg, "ОСВЕЩЕНИЕ, ТРАССИРОВКА И ЦВЕТ", 3)
-
-	var tm_labels := []; for tm in SettingsManager.TONEMAP_OPTIONS: tm_labels.append(String(tm[1]))
-	opt_tonemap = _make_opt_row(pg, "Тонмаппинг (HDR):", tm_labels)
-	opt_tonemap.item_selected.connect(func(i: int):
-		game.settings.tonemap_mode = String(SettingsManager.TONEMAP_OPTIONS[i][0])
-		game.settings.save_settings(); game.apply_all_graphics(false)
-	)
-
-	var rexp := _make_slider_row(pg, "Экспозиция:", 0.75, 1.35, 0.02)
-	sl_exposure = rexp[0]; lv_exposure = rexp[1]
-	sl_exposure.value_changed.connect(func(v: float): game.settings.exposure_bias = v; lv_exposure.text = "%.2f×" % v; game.settings.save_settings(); game.apply_all_graphics(false))
-
-	var rcon := _make_slider_row(pg, "Контраст:", 0.90, 1.30, 0.02)
-	sl_contrast = rcon[0]; lv_contrast = rcon[1]
-	sl_contrast.value_changed.connect(func(v: float): game.settings.contrast_val = v; lv_contrast.text = "%.2f" % v; game.settings.save_settings(); game.apply_all_graphics(false))
-
-	var rsat := _make_slider_row(pg, "Насыщенность:", 0.75, 1.35, 0.02)
-	sl_saturation = rsat[0]; lv_saturation = rsat[1]
-	sl_saturation.value_changed.connect(func(v: float): game.settings.saturation_val = v; lv_saturation.text = "%.2f" % v; game.settings.save_settings(); game.apply_all_graphics(false))
-
-	var grid_t := GridContainer.new(); grid_t.columns = 2; grid_t.add_theme_constant_override("h_separation", 10)
-	pg.add_child(grid_t)
-	chk_ray_tracing = CheckBox.new(); chk_ray_tracing.text = "Трассировка (SDFGI + RT)"; grid_t.add_child(chk_ray_tracing)
-	chk_frustum_cull = CheckBox.new(); chk_frustum_cull.text = "FOV-стриминг (в взгляде)"; grid_t.add_child(chk_frustum_cull)
-	chk_ssr = CheckBox.new(); chk_ssr.text = "Отражения (SSR 32/44-step)"; grid_t.add_child(chk_ssr)
-	chk_ssil = CheckBox.new(); chk_ssil.text = "Глобальный свет (SSIL)"; grid_t.add_child(chk_ssil)
-	chk_ssao = CheckBox.new(); chk_ssao.text = "Затенение (SSAO)"; grid_t.add_child(chk_ssao)
-	chk_volfog = CheckBox.new(); chk_volfog.text = "Объёмный туман"; grid_t.add_child(chk_volfog)
-	chk_fog = CheckBox.new(); chk_fog.text = "Высотная дымка"; grid_t.add_child(chk_fog)
-	chk_bloom = CheckBox.new(); chk_bloom.text = "Bloom / HDR свечение"; grid_t.add_child(chk_bloom)
-	chk_deband = CheckBox.new(); chk_deband.text = "Debanding (гладкое небо)"; grid_t.add_child(chk_deband)
-	chk_vsync = CheckBox.new(); chk_vsync.text = "V-Sync"; grid_t.add_child(chk_vsync)
-	for cb in [chk_ray_tracing, chk_frustum_cull, chk_ssr, chk_ssil, chk_ssao, chk_volfog, chk_fog, chk_bloom, chk_deband, chk_vsync]:
-		_style_checkbox(cb as CheckBox)
-	chk_ray_tracing.toggled.connect(func(v: bool): game.settings.ray_tracing_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false); sync_settings_widgets(game))
-	chk_frustum_cull.toggled.connect(func(v: bool): game.settings.frustum_culling_enabled = v; game.settings.save_settings(); sync_settings_widgets(game))
-	chk_ssr.toggled.connect(func(v: bool): game.settings.ssr_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
-	chk_ssil.toggled.connect(func(v: bool): game.settings.ssil_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
-	chk_ssao.toggled.connect(func(v: bool): game.settings.ssao_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
-	chk_volfog.toggled.connect(func(v: bool): game.settings.volumetric_fog = v; game.settings.save_settings(); game.apply_all_graphics(false))
-	chk_fog.toggled.connect(func(v: bool): game.settings.fog_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
-	chk_bloom.toggled.connect(func(v: bool): game.settings.bloom_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
-	chk_deband.toggled.connect(func(v: bool): game.settings.debanding_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
-	chk_vsync.toggled.connect(func(v: bool): game.settings.vsync_enabled = v; game.settings.save_settings(); game.apply_all_graphics(false))
-
-	_make_section_hdr(pg, "ДИСПЛЕЙ И ПРОИЗВОДИТЕЛЬНОСТЬ", 3)
-
-	var res_labels := []; for r in SettingsManager.RESOLUTION_OPTIONS: res_labels.append(String(r[1]))
-	opt_res = _make_opt_row(pg, "Разрешение (в окне):", res_labels)
-	opt_res.item_selected.connect(func(i: int): game.settings.resolution = String(SettingsManager.RESOLUTION_OPTIONS[i][0]); game.settings.save_settings(); game.apply_all_graphics(false))
-
-	opt_winmode = _make_opt_row(pg, "Режим экрана:", ["Оконный", "Развёрнутое окно", "Без рамок", "Полный экран"])
-	opt_winmode.item_selected.connect(func(i: int):
-		var modes := ["windowed", "maximized", "borderless", "fullscreen"]
-		game.settings.window_mode = modes[clampi(i, 0, 3)]
-		game.settings.save_settings(); game.apply_all_graphics(false)
-	)
-
-	var fps_labels := []
-	for f in SettingsManager.FPS_OPTIONS:
-		fps_labels.append("Без лимита" if f == 0 else "%d FPS" % f)
-	opt_fps = _make_opt_row(pg, "Лимит FPS:", fps_labels)
-	opt_fps.item_selected.connect(func(i: int): game.settings.fps_limit = int(SettingsManager.FPS_OPTIONS[i]); game.settings.save_settings(); game.apply_all_graphics(false))
-
-	lbl_gfx_status = Label.new(); lbl_gfx_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_gfx_status.add_theme_font_size_override("font_size", 10); lbl_gfx_status.add_theme_color_override("font_color", COL_DIM_TXT)
-	pg.add_child(lbl_gfx_status)
-
-
-func _make_opt_row(parent: VBoxContainer, txt: String, items: Array) -> OptionButton:
-	var hb := HBoxContainer.new(); hb.add_theme_constant_override("separation", 8)
-	var l := Label.new(); l.text = txt; l.custom_minimum_size = Vector2(210, 0)
-	l.add_theme_font_size_override("font_size", 11); l.add_theme_color_override("font_color", COL_STEEL_TXT)
-	var ob := OptionButton.new(); ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ob.custom_minimum_size = Vector2(0, 26)
-	ob.add_theme_font_size_override("font_size", 11)
-	_style_btn(ob, style_btn_norm, style_btn_hov, style_btn_press)
-	var pop := ob.get_popup()
-	if pop != null:
-		pop.add_theme_stylebox_override("panel", make_box(Color(0.032, 0.038, 0.048, 0.98), Color(0.86, 0.62, 0.19, 0.72), 0, 4, 1))
-		pop.add_theme_stylebox_override("hover", make_box(Color(0.14, 0.115, 0.065, 1.0), Color(0.90, 0.65, 0.19, 0.95), 0, 4, 1))
-	for it in items: ob.add_item(String(it))
-	hb.add_child(l); hb.add_child(ob); parent.add_child(hb)
-	return ob
-
-
+# ============================================================================
+# TAB: ЗВУК (2-Column Balanced Sheet)
+# ============================================================================
 func _build_tab_audio(game, parent: MarginContainer) -> void:
-	var pg := VBoxContainer.new(); pg.add_theme_constant_override("separation", 11); pg.visible = false
+	var pg := VBoxContainer.new(); pg.add_theme_constant_override("separation", 10); pg.visible = false
 	parent.add_child(pg); game.menu_tab_pages["audio"] = pg
-
 	_make_section_hdr(pg, "МИКШЕР ГРОМКОСТИ  //  5 НЕЗАВИСИМЫХ ШИН", 0)
 
+	var cols := HBoxContainer.new(); cols.add_theme_constant_override("separation", 12); pg.add_child(cols)
+	var vb_l := _make_card_box(cols, Color(0.95, 0.70, 0.22, 0.75), 14)
+	vb_l.add_theme_constant_override("separation", 14)
 	audio_sliders.clear(); audio_labels.clear()
 	for ad in [
 		["master",  "Общая громкость (Master):"],
@@ -1178,7 +1573,7 @@ func _build_tab_audio(game, parent: MarginContainer) -> void:
 		["ui",      "СПО / захват / интерфейс:"],
 	]:
 		var k := String(ad[0])
-		var pair := _make_slider_row(pg, String(ad[1]), 0.0, 1.0, 0.02)
+		var pair := _make_slider_row(vb_l, String(ad[1]), 0.0, 1.0, 0.02, 206)
 		var sl: HSlider = pair[0]; var lv: Label = pair[1]
 		sl.value_changed.connect(func(v: float):
 			match k:
@@ -1188,169 +1583,106 @@ func _build_tab_audio(game, parent: MarginContainer) -> void:
 				"env": game.settings.vol_env = v
 				"ui": game.settings.vol_ui = v
 			lv.text = "ВЫКЛ" if v <= 0.005 else "%d%%" % int(round(v * 100.0))
-			game.settings.apply_audio()
-			game.settings.save_settings()
+			game.settings.apply_audio(); game.settings.save_settings()
 		)
 		audio_sliders[k] = sl; audio_labels[k] = lv
 
-	_make_section_hdr(pg, "ПРОВЕРКА КАНАЛОВ", 4)
-	var test_row := HBoxContainer.new(); test_row.add_theme_constant_override("separation", 6); pg.add_child(test_row)
+	var vb_r := _make_card_box(cols, Color(0, 0, 0, 0), 14)
+	_make_section_hdr(vb_r, "ПРОВЕРКА АУДИОКАНАЛОВ", 0)
 	for td in [
-		["ТЕСТ ПУШКИ", "cannon", SettingsManager.BUS_WEAPONS],
-		["ТЕСТ ВЗРЫВА", "explosion", SettingsManager.BUS_ENV],
-		["ТЕСТ СПО / UI", "lock_tone", SettingsManager.BUS_UI],
+		["ТЕСТ АВИАПУШКИ (WEAPONS)", "cannon", SettingsManager.BUS_WEAPONS],
+		["ТЕСТ ВЗРЫВА / ПВО (ENV)", "explosion", SettingsManager.BUS_ENV],
+		["ТЕСТ СПО / ЗАХВАТА (UI)", "lock_tone", SettingsManager.BUS_UI],
+		["ТЕСТ КАТАПУЛЬТЫ (EJECT)", "eject", SettingsManager.BUS_WEAPONS],
 	]:
-		var tb := Button.new(); tb.text = "▸ " + String(td[0]); tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 32); tb.add_theme_font_size_override("font_size", 10)
+		var tb := Button.new(); tb.text = "▸ " + String(td[0])
+		tb.custom_minimum_size = Vector2(0, 36); tb.add_theme_font_size_override("font_size", 10)
 		_style_btn(tb, style_btn_norm, style_btn_hov, style_btn_press)
 		var sn := String(td[1]); var bn := String(td[2])
 		tb.pressed.connect(func(): game._play_sfx_bus(sn, -8.0, bn))
-		test_row.add_child(tb)
+		vb_r.add_child(tb)
 
 
-func _build_tab_online(game, parent: MarginContainer, start_sb: StyleBoxFlat, start_hov: StyleBoxFlat, start_press: StyleBoxFlat, green_sb: StyleBoxFlat, green_hov: StyleBoxFlat, danger_sb: StyleBoxFlat, danger_hov: StyleBoxFlat) -> void:
-	var pg := VBoxContainer.new(); pg.add_theme_constant_override("separation", 8); pg.visible = false
-	parent.add_child(pg); game.menu_tab_pages["online"] = pg
-
-	_make_section_hdr(pg, "СЕТЕВАЯ ИГРА  //  LAN / RADMIN / ИНТЕРНЕТ", 0)
-
-	var ib := PanelContainer.new()
-	var isb := make_box(Color(0.022, 0.026, 0.034, 0.94), Color(0.26, 0.31, 0.37, 0.65), 0, 10, 1)
-	isb.border_width_left = 3
-	ib.add_theme_stylebox_override("panel", isb)
-	game.lbl_net_ip_info = Label.new(); game.lbl_net_ip_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	game.lbl_net_ip_info.add_theme_font_size_override("font_size", 10)
-	game.lbl_net_ip_info.add_theme_color_override("font_color", COL_STEEL_TXT)
-	game.lbl_net_ip_info.text = game._format_ip_summary()
-	ib.add_child(game.lbl_net_ip_info); pg.add_child(ib)
-
-	var ip_row := HBoxContainer.new(); ip_row.add_theme_constant_override("separation", 6)
-	var li := Label.new(); li.text = "IP:"; li.custom_minimum_size = Vector2(24, 0)
-	li.add_theme_font_size_override("font_size", 11); li.add_theme_color_override("font_color", COL_AMBER)
-	game.net_ip_input = LineEdit.new(); game.net_ip_input.text = game.settings.net_last_ip
-	game.net_ip_input.placeholder_text = "IP хоста (LAN / Radmin / внешний)"
-	game.net_ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	game.net_ip_input.add_theme_stylebox_override("normal", style_input)
-	game.net_ip_input.add_theme_stylebox_override("focus", style_input_focus)
-	game.net_ip_input.add_theme_font_size_override("font_size", 11)
-	var lp := Label.new(); lp.text = "ПОРТ:"
-	lp.add_theme_font_size_override("font_size", 10); lp.add_theme_color_override("font_color", COL_MUTED_TXT)
-	game.net_port_input = LineEdit.new(); game.net_port_input.text = str(game.settings.net_last_port)
-	game.net_port_input.custom_minimum_size = Vector2(68, 0)
-	game.net_port_input.add_theme_stylebox_override("normal", style_input)
-	game.net_port_input.add_theme_stylebox_override("focus", style_input_focus)
-	game.net_port_input.add_theme_font_size_override("font_size", 11)
-	game.btn_net_copy_ip = Button.new(); game.btn_net_copy_ip.text = "КОПИР. IP"
-	game.btn_net_copy_ip.custom_minimum_size = Vector2(88, 30); game.btn_net_copy_ip.add_theme_font_size_override("font_size", 10)
-	_style_btn(game.btn_net_copy_ip, style_btn_norm, style_btn_hov, style_btn_press)
-	game.btn_net_copy_ip.pressed.connect(game._copy_host_ip_to_clipboard)
-	ip_row.add_child(li); ip_row.add_child(game.net_ip_input); ip_row.add_child(lp); ip_row.add_child(game.net_port_input); ip_row.add_child(game.btn_net_copy_ip)
-	pg.add_child(ip_row)
-
-	game.btn_net_mode_toggle = Button.new()
-	game.btn_net_mode_toggle.text = "РЕЖИМ БОЯ: 6 × 6  (С БОТАМИ И ПВО)"
-	game.btn_net_mode_toggle.custom_minimum_size = Vector2(0, 34); game.btn_net_mode_toggle.add_theme_font_size_override("font_size", 11)
-	_style_btn(game.btn_net_mode_toggle, style_card_norm, style_card_hov, style_card_press)
-	game.btn_net_mode_toggle.pressed.connect(game._toggle_net_duel_mode)
-	pg.add_child(game.btn_net_mode_toggle)
-
-	game.btn_net_host = Button.new(); game.btn_net_host.text = "СОЗДАТЬ ЛОББИ  //  ХОСТ (ВКС РФ)"
-	game.btn_net_host.custom_minimum_size = Vector2(0, 40); game.btn_net_host.add_theme_font_size_override("font_size", 12)
-	_style_btn(game.btn_net_host, start_sb, start_hov, start_press, Color(0.99, 0.97, 0.94))
-	game.btn_net_host.pressed.connect(game._host_online_lobby); pg.add_child(game.btn_net_host)
-
-	game.btn_net_join = Button.new(); game.btn_net_join.text = "ПОДКЛЮЧИТЬСЯ К ДРУГУ  //  USAF"
-	game.btn_net_join.custom_minimum_size = Vector2(0, 38); game.btn_net_join.add_theme_font_size_override("font_size", 11)
-	_style_btn(game.btn_net_join, style_btn_norm, style_btn_hov, style_btn_press)
-	game.btn_net_join.pressed.connect(game._join_online_lobby); pg.add_child(game.btn_net_join)
-
-	game.btn_net_start = Button.new(); game.btn_net_start.text = "ЗАПУСТИТЬ ОНЛАЙН-БОЙ  (2/2)"
-	game.btn_net_start.custom_minimum_size = Vector2(0, 42); game.btn_net_start.add_theme_font_size_override("font_size", 12)
-	_style_btn(game.btn_net_start, green_sb, green_hov, green_hov, Color(0.92, 0.98, 0.93))
-	game.btn_net_start.visible = false; game.btn_net_start.pressed.connect(game._start_online_match_host); pg.add_child(game.btn_net_start)
-
-	game.btn_net_leave = Button.new(); game.btn_net_leave.text = "✕ ВЫЙТИ ИЗ ЛОББИ"
-	game.btn_net_leave.custom_minimum_size = Vector2(0, 34); game.btn_net_leave.add_theme_font_size_override("font_size", 11)
-	_style_btn(game.btn_net_leave, danger_sb, danger_hov, danger_hov, Color(0.96, 0.80, 0.78))
-	game.btn_net_leave.visible = false; game.btn_net_leave.pressed.connect(game._leave_online_lobby); pg.add_child(game.btn_net_leave)
-
-	var sb := PanelContainer.new()
-	var ssb := make_box(Color(0.022, 0.026, 0.034, 0.95), Color(0.86, 0.62, 0.19, 0.58), 0, 10, 1)
-	ssb.border_width_left = 3
-	sb.add_theme_stylebox_override("panel", ssb)
-	game.lbl_net_status = Label.new(); game.lbl_net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	game.lbl_net_status.add_theme_font_size_override("font_size", 11)
-	game.lbl_net_status.add_theme_color_override("font_color", Color(0.46, 0.92, 0.62))
-	sb.add_child(game.lbl_net_status); pg.add_child(sb)
-
-
+# ============================================================================
+# TAB: ТАКТИКА (2-Column Pilot Manual)
+# ============================================================================
 func _build_tab_guide(game, parent: MarginContainer) -> void:
 	var sc := ScrollContainer.new(); sc.visible = false
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	parent.add_child(sc); game.menu_tab_pages["guide"] = sc
-	var pg := VBoxContainer.new(); pg.add_theme_constant_override("separation", 8)
-	pg.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(pg)
-	_make_section_hdr(pg, "РУКОВОДСТВО ПИЛОТА  //  КОБРА И ТАКТИКА", 0)
-	var gbox := PanelContainer.new()
-	var gsb := make_box(Color(0.022, 0.026, 0.034, 0.94), Color(0.24, 0.28, 0.34, 0.60), 0, 10, 1)
-	gsb.border_width_left = 2
-	gbox.add_theme_stylebox_override("panel", gsb)
+	var cols := HBoxContainer.new(); cols.add_theme_constant_override("separation", 12)
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(cols)
+
+	var vb_l := _make_card_box(cols, Color(0.95, 0.70, 0.22, 0.80), 12)
+	_make_section_hdr(vb_l, "КЛАВИШИ И КОБРА ПУГАЧЁВА", 0)
 	lbl_ctrl_guide = Label.new(); lbl_ctrl_guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_ctrl_guide.add_theme_font_size_override("font_size", 11)
-	lbl_ctrl_guide.add_theme_color_override("font_color", COL_STEEL_TXT)
-	gbox.add_child(lbl_ctrl_guide); pg.add_child(gbox)
+	lbl_ctrl_guide.add_theme_font_size_override("font_size", 11); lbl_ctrl_guide.add_theme_color_override("font_color", COL_STEEL_TXT)
+	vb_l.add_child(lbl_ctrl_guide)
+
+	var vb_r := _make_card_box(cols, Color(0, 0, 0, 0), 12)
+	_make_section_hdr(vb_r, "ОБНОВЛЕНИЕ 2.2  //  БОЕВЫЕ СИСТЕМЫ", 0)
+	var lr := Label.new(); lr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lr.add_theme_font_size_override("font_size", 11); lr.add_theme_color_override("font_color", COL_STEEL_TXT)
+	lr.text = (
+		"// 12 УНИКАЛЬНЫХ 3D-КАБИН 1:1 (FLIGHTGEAR GPL):\n"
+		+ "• Каждый самолёт получил собственную кабину: панорамный экран PCD (F-35A, Су-57, F-15EX), стеклянные МФД (Су-35С, F-22A, F-16C, F-14D), классические бирюзовые советские приборы (МиГ-21бис, Су-25СМ3, Су-27СМ).\n"
+		+ "• Анимированы РУС/сайдстик, РУД, педали и 4 сигнальные лампы (АВАР, ЗАХВАТ, ФОРСАЖ, КОБРА).\n"
+		+ "• Нажмите [V] для вида из кабины; удерживайте [C] и двигайте мышью для свободного обзора 260°.\n\n"
+		+ "// ПОВРЕЖДЕНИЯ, ПОДВЕСКИ И ПВО (84×84 КМ):\n"
+		+ "• Каждая ракета/бомба меняет массу, инерцию и баланс крыла (шкала Л—П внизу слева).\n"
+		+ "• Сверхмалый полёт (< 200 м AGL) и городская застройка срывают сопровождение РЛС и ЗРК.\n"
+		+ "• Против ракет АРГСН/ЗУР: отворот 90° (нотчинг) + ДО + снижение ниже 200 м. Против ИК: сброс форсажа + ЛТЦ.\n"
+		+ "• Локальные попадания жгут узел, могут оторвать крыло или хвост. Посадка на ВПП полностью ремонтирует борт и пополняет БК.\n\n"
+		+ "// ОНЛАЙН (LAN / RADMIN VPN / UPnP):\n"
+		+ "• Автопоиск открытых лобби в локальной сети и Radmin VPN работает на UDP порту 24566.\n"
+		+ "• Вкладка ОНЛАЙН поддерживает позывные, статус готовности, живой пинг RTT (мс), лимит очков и радиочат."
+	)
+	vb_r.add_child(lr)
 
 
 func _refresh_guide_text(game) -> void:
 	if lbl_ctrl_guide == null: return
 	var s: SettingsManager = game.settings
 	lbl_ctrl_guide.text = (
-		"// ТЕКУЩИЕ КЛАВИШИ (меняются во вкладке КЛАВИШИ):\n"
-		+ "• [%s / %s] — тангаж (нос ↓ / ↑) · [%s / %s] — крен · [%s / %s] — рыскание\n" % [
-			s.get_primary_key_name("pitch_down"), s.get_primary_key_name("pitch_up"),
-			s.get_primary_key_name("roll_left"), s.get_primary_key_name("roll_right"),
-			s.get_primary_key_name("yaw_left"), s.get_primary_key_name("yaw_right")]
-		+ "• [%s / %s] — плавный РУД · [%s] — форсаж · [%s] — возд. тормоз\n" % [
-			s.get_primary_key_name("throttle_up"), s.get_primary_key_name("throttle_down"),
-			s.get_primary_key_name("afterburner"), s.get_primary_key_name("airbrake")]
+		"// ТЕКУЩИЕ КЛАВИШИ (вкладка КЛАВИШИ):\n"
+		+ "• [%s / %s] — тангаж (нос ↓ / ↑)\n" % [s.get_primary_key_name("pitch_down"), s.get_primary_key_name("pitch_up")]
+		+ "• [%s / %s] — крен  ·  [%s / %s] — рыскание\n" % [s.get_primary_key_name("roll_left"), s.get_primary_key_name("roll_right"), s.get_primary_key_name("yaw_left"), s.get_primary_key_name("yaw_right")]
+		+ "• [%s / %s] — РУД  ·  [%s] — форсаж  ·  [%s] — тормоз\n" % [s.get_primary_key_name("throttle_up"), s.get_primary_key_name("throttle_down"), s.get_primary_key_name("afterburner"), s.get_primary_key_name("airbrake")]
 		+ "• [%s] — КОБРА ПУГАЧЁВА (Су-35С, Су-57, Су-27СМ, МиГ-29СМТ, F-22A, F-15EX)\n" % s.get_primary_key_name("cobra")
-		+ "• [%s] — пушка · [%s] — ракета В-В · [%s] — бомба В-З · [%s] — захват · [%s] / [1..5] — слоты\n" % [
-			s.get_primary_key_name("fire_gun"), s.get_primary_key_name("fire_aam"),
-			s.get_primary_key_name("fire_agm"), s.get_primary_key_name("lock_target"),
-			s.get_primary_key_name("switch_weapon")]
-		+ "• [%s] — ловушки (ЛТЦ + ДО) · [%s] — борт пуска (Л/П) · [%s] — авто-триммер\n" % [
-			s.get_primary_key_name("countermeasures"), s.get_primary_key_name("salvo_side"),
-			s.get_primary_key_name("trim_toggle")]
-		+ "• [%s] — смена камеры (5 видов: 3-е лицо, Кокпит, Нос, Орбита, Фокус цели)\n" % s.get_primary_key_name("camera_switch")
-		+ "• [%s] — шасси · [%s] — изм. крыло (F-14D) · [%s] — ILS · [%s] — катапульта · [%s] — рестарт\n\n" % [
-			s.get_primary_key_name("gear_toggle"), s.get_primary_key_name("wing_sweep"),
-			s.get_primary_key_name("autoland"), s.get_primary_key_name("eject"), s.get_primary_key_name("quick_restart")]
+		+ "• [%s] — пушка · [%s] — В-В · [%s] — В-З · [%s] — захват · [%s] / [1..5]\n" % [s.get_primary_key_name("fire_gun"), s.get_primary_key_name("fire_aam"), s.get_primary_key_name("fire_agm"), s.get_primary_key_name("lock_target"), s.get_primary_key_name("switch_weapon")]
+		+ "• [%s] — ЛТЦ+ДО · [%s] — борт пуска (Л/П) · [%s] — триммер\n" % [s.get_primary_key_name("countermeasures"), s.get_primary_key_name("salvo_side"), s.get_primary_key_name("trim_toggle")]
+		+ "• [%s] — 5 камер · [%s] — обзор мышью · [%s] — зум\n" % [s.get_primary_key_name("camera_switch"), s.get_primary_key_name("camera_freelook"), s.get_primary_key_name("camera_zoom")]
+		+ "• [%s] — шасси · [%s] — крыло F-14D · [%s] — ILS · [%s] — катапульта · [%s] — рестарт\n\n" % [s.get_primary_key_name("gear_toggle"), s.get_primary_key_name("wing_sweep"), s.get_primary_key_name("autoland"), s.get_primary_key_name("eject"), s.get_primary_key_name("quick_restart")]
 		+ "// РУЧНАЯ КОБРА ПУГАЧЁВА:\n"
-		+ "1. Снизьте скорость ниже M1.15 (оптимально 550–950 км/ч) на высоте > 200 м.\n"
-		+ "2. Нажмите [%s] — отключение ограничителя УА ЭДСУ (индикатор УА // ОТКЛ, янтарный HUD).\n" % s.get_primary_key_name("cobra")
+		+ "1. Снизьте скорость до 550–950 км/ч на высоте > 200 м.\n"
+		+ "2. Нажмите [%s] — отключение ограничителя УА ЭДСУ.\n" % s.get_primary_key_name("cobra")
 		+ "3. Тяните ручку [%s] на себя: корпус закидывается на 90°–112° AoA с аэродинамической тряской и жёстким торможением.\n" % s.get_primary_key_name("pitch_up")
-		+ "4. Держите крен педалями/элеронами, затем отдайте ручку [%s] от себя + форсаж для вывода.\n\n" % s.get_primary_key_name("pitch_down")
-		+ "// ПОВРЕЖДЕНИЯ, ПОДВЕСКИ И ПВО (ТВД ИРАН 84×84 КМ):\n"
-		+ "• Каждая ракета/бомба влияет на массу, инерцию и баланс крыла (шкала Л—П слева внизу).\n"
-		+ "• Сверхмалый полёт (< 200 м AGL) и плотная городская застройка срывают сопровождение РЛС и ЗРК.\n"
-		+ "• Против ракет АРГСН/ЗУР: отворот 90° (нотчинг) + ДО + снижение ниже 200 м. Против ИК: сброс форсажа + ЛТЦ.\n"
-		+ "• Локальные попадания жгут конкретный узел, нарушают аэродинамику и могут оторвать крыло или хвост. Посадка на ВПП полностью ремонтирует борт и пополняет БК."
+		+ "4. Отдайте ручку [%s] от себя + форсаж для энергичного вывода." % s.get_primary_key_name("pitch_down")
 	)
 
 
 func switch_tab(game, tab_key: String) -> void:
 	cancel_rebind(game)
 	game.active_menu_tab = tab_key
+	var is_hangar := (tab_key == "hangar")
 	if left_panel_ref != null:
-		left_panel_ref.offset_right = 420 if tab_key == "hangar" else 548
+		left_panel_ref.visible = not is_hangar
+	if hangar_dock_ref != null:
+		hangar_dock_ref.visible = is_hangar
+	if hero_watermark_ref != null:
+		hero_watermark_ref.visible = is_hangar
 	for k in game.menu_tab_pages.keys():
-		(game.menu_tab_pages[k] as Control).visible = (String(k) == tab_key)
+		(game.menu_tab_pages[k] as Control).visible = (not is_hangar and String(k) == tab_key)
 	for k in game.menu_tab_btns.keys():
 		var is_act := (String(k) == tab_key)
 		var tb := game.menu_tab_btns[k] as Button
 		tb.add_theme_stylebox_override("normal", style_tab_act if is_act else style_tab_norm)
 		tb.add_theme_stylebox_override("hover", style_tab_act if is_act else style_tab_hov)
-		tb.add_theme_color_override("font_color", Color(0.99, 0.86, 0.50) if is_act else Color(0.76, 0.80, 0.86))
+		tb.add_theme_color_override("font_color", Color(1.0, 0.88, 0.50) if is_act else Color(0.80, 0.76, 0.68))
+	if tab_key == "graphics":
+		populate_monitor_resolutions(game)
+	elif tab_key == "online":
+		game._update_net_ui()
 
 
 func sync_settings_widgets(game) -> void:
@@ -1363,12 +1695,9 @@ func sync_settings_widgets(game) -> void:
 		_set_card_selected(diff_btns[dk] as Button, String(dk) == s.difficulty)
 	if lbl_diff_desc != null:
 		match s.difficulty:
-			"easy":
-				lbl_diff_desc.text = "Лёгкая: мягкое ПВО и боты, усиленные ЛТЦ, −38% урона по игроку, мягкое сваливание."
-			"hardcore":
-				lbl_diff_desc.text = "Реалистичная (Хардкор): точные расчёты ПВО, агрессивные асы, опасные ракеты, +40% урона, жёсткое сваливание."
-			_:
-				lbl_diff_desc.text = "Средняя: сбалансированное ПВО, активные воздушные бои 6×6, честная физика ракет и сваливания."
+			"easy": lbl_diff_desc.text = "Лёгкая: мягкое ПВО и боты, усиленные ЛТЦ, −38% урона по игроку, мягкое сваливание."
+			"hardcore": lbl_diff_desc.text = "Реалистичная (Хардкор): точные расчёты ПВО, агрессивные асы, опасные ракеты, +40% урона, жёсткое сваливание."
+			_: lbl_diff_desc.text = "Средняя: сбалансированное ПВО, активные воздушные бои 6×6, честная физика ракет и сваливания."
 	chk_invert_pitch.set_pressed_no_signal(s.invert_pitch)
 	chk_auto_trim.set_pressed_no_signal(s.auto_trim)
 	chk_mouse_fire.set_pressed_no_signal(s.mouse_fire_enabled)
@@ -1382,16 +1711,10 @@ func sync_settings_widgets(game) -> void:
 
 	for gk in gfx_preset_btns.keys():
 		_set_card_selected(gfx_preset_btns[gk] as Button, String(gk) == s.quality_preset)
-	for wk in weather_btns.keys():
-		_set_card_selected(weather_btns[wk] as Button, String(wk) == s.weather)
-	for hwk in hangar_weather_btns.keys():
-		_set_card_selected(hangar_weather_btns[hwk] as Button, String(hwk) == s.weather)
 	opt_shadows.select(clampi(s.shadow_quality, 0, 4))
-	if opt_water != null:
-		opt_water.select(clampi(s.water_quality, 0, 3))
+	if opt_water != null: opt_water.select(clampi(s.water_quality, 0, 3))
 	opt_terrain.select(clampi(s.terrain_detail, 0, 2))
-	if opt_aniso != null:
-		opt_aniso.select(clampi(s.anisotropy, 0, 4))
+	if opt_aniso != null: opt_aniso.select(clampi(s.anisotropy, 0, 4))
 	if opt_aa != null:
 		for ai in range(SettingsManager.AA_OPTIONS.size()):
 			if String(SettingsManager.AA_OPTIONS[ai][0]) == s.aa_mode:
@@ -1400,9 +1723,14 @@ func sync_settings_widgets(game) -> void:
 		for ti in range(SettingsManager.TONEMAP_OPTIONS.size()):
 			if String(SettingsManager.TONEMAP_OPTIONS[ti][0]) == s.tonemap_mode:
 				opt_tonemap.select(ti); break
+	if opt_pixel_mode != null:
+		for pi in range(SettingsManager.PIXEL_SCALE_OPTIONS.size()):
+			if String(SettingsManager.PIXEL_SCALE_OPTIONS[pi][0]) == s.pixel_scale_mode:
+				opt_pixel_mode.select(pi); break
 	sl_draw_dist.set_value_no_signal(s.draw_distance); lv_draw_dist.text = "%d км" % int(s.draw_distance / 1000.0)
 	if sl_render_scale != null:
-		sl_render_scale.set_value_no_signal(s.render_scale); lv_render_scale.text = "%d%%" % int(round(s.render_scale * 100.0))
+		sl_render_scale.set_value_no_signal(clampf(s.render_scale, 0.25, 1.50))
+		lv_render_scale.text = "%d%%" % int(round(s.render_scale * 100.0))
 	if sl_fsr_sharp != null:
 		sl_fsr_sharp.set_value_no_signal(s.fsr_sharpness); lv_fsr_sharp.text = "%.2f" % s.fsr_sharpness
 	if sl_exposure != null:
@@ -1411,12 +1739,9 @@ func sync_settings_widgets(game) -> void:
 		sl_contrast.set_value_no_signal(s.contrast_val); lv_contrast.text = "%.2f" % s.contrast_val
 	if sl_saturation != null:
 		sl_saturation.set_value_no_signal(s.saturation_val); lv_saturation.text = "%.2f" % s.saturation_val
-	if chk_ray_tracing != null:
-		chk_ray_tracing.set_pressed_no_signal(s.ray_tracing_enabled)
-	if chk_frustum_cull != null:
-		chk_frustum_cull.set_pressed_no_signal(s.frustum_culling_enabled)
-	if chk_deband != null:
-		chk_deband.set_pressed_no_signal(s.debanding_enabled)
+	chk_ray_tracing.set_pressed_no_signal(s.ray_tracing_enabled)
+	chk_frustum_cull.set_pressed_no_signal(s.frustum_culling_enabled)
+	chk_deband.set_pressed_no_signal(s.debanding_enabled)
 	chk_fog.set_pressed_no_signal(s.fog_enabled)
 	chk_bloom.set_pressed_no_signal(s.bloom_enabled)
 	chk_ssao.set_pressed_no_signal(s.ssao_enabled)
@@ -1425,9 +1750,7 @@ func sync_settings_widgets(game) -> void:
 	chk_volfog.set_pressed_no_signal(s.volumetric_fog)
 	if lbl_sysreq != null:
 		lbl_sysreq.text = s.get_sysreq_text()
-	for ri in range(SettingsManager.RESOLUTION_OPTIONS.size()):
-		if String(SettingsManager.RESOLUTION_OPTIONS[ri][0]) == s.resolution:
-			opt_res.select(ri); break
+	populate_monitor_resolutions(game)
 	var wm_idx := ["windowed", "maximized", "borderless", "fullscreen"].find(s.window_mode)
 	opt_winmode.select(maxi(0, wm_idx))
 	var fi := SettingsManager.FPS_OPTIONS.find(s.fps_limit)
@@ -1435,6 +1758,9 @@ func sync_settings_widgets(game) -> void:
 	chk_vsync.set_pressed_no_signal(s.vsync_enabled)
 	var fs_txt: String = game.frustum_streamer.format_status() if game.frustum_streamer != null else ""
 	lbl_gfx_status.text = fs_txt + "\nКонфиг 2.0: user://settings_v2.cfg"
+
+	if game.net_callsign_input != null and game.net_callsign_input.text != s.callsign:
+		game.net_callsign_input.text = s.callsign
 
 	var vols := {"master": s.vol_master, "engine": s.vol_engine, "weapons": s.vol_weapons, "env": s.vol_env, "ui": s.vol_ui}
 	for k in vols.keys():
@@ -1444,7 +1770,6 @@ func sync_settings_widgets(game) -> void:
 
 
 func show_brand_splash(game, duration: float = 4.2) -> void:
-	# Animated 3D In-Engine Launch Intro (live low-angle airbase dolly + letterbox bars + typography)
 	if splash_overlay != null and is_instance_valid(splash_overlay):
 		splash_overlay.queue_free()
 	var root_sp := Control.new()
@@ -1455,65 +1780,54 @@ func show_brand_splash(game, duration: float = 4.2) -> void:
 
 	intro_fade_rect = ColorRect.new()
 	intro_fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	intro_fade_rect.color = Color(0.018, 0.022, 0.028, 1.0)
+	intro_fade_rect.color = Color(0.022, 0.018, 0.014, 1.0)
 	intro_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_sp.add_child(intro_fade_rect)
 
 	intro_top_bar = ColorRect.new()
 	intro_top_bar.anchor_left = 0.0; intro_top_bar.anchor_right = 1.0; intro_top_bar.anchor_top = 0.0; intro_top_bar.anchor_bottom = 0.0
-	intro_top_bar.offset_bottom = 78
-	intro_top_bar.color = Color(0.018, 0.022, 0.028, 0.97)
+	intro_top_bar.offset_bottom = 78; intro_top_bar.color = Color(0.024, 0.020, 0.016, 0.97)
 	root_sp.add_child(intro_top_bar)
 
 	intro_bot_bar = ColorRect.new()
 	intro_bot_bar.anchor_left = 0.0; intro_bot_bar.anchor_right = 1.0; intro_bot_bar.anchor_top = 1.0; intro_bot_bar.anchor_bottom = 1.0
-	intro_bot_bar.offset_top = -78
-	intro_bot_bar.color = Color(0.018, 0.022, 0.028, 0.97)
+	intro_bot_bar.offset_top = -78; intro_bot_bar.color = Color(0.024, 0.020, 0.016, 0.97)
 	root_sp.add_child(intro_bot_bar)
 
 	var tbox := Control.new()
 	tbox.anchor_left = 0.0; tbox.anchor_right = 0.0; tbox.anchor_top = 1.0; tbox.anchor_bottom = 1.0
-	tbox.offset_left = 64; tbox.offset_right = 860; tbox.offset_top = -238; tbox.offset_bottom = -96
-	root_sp.add_child(tbox)
-	intro_title_box = tbox
+	tbox.offset_left = 64; tbox.offset_right = 880; tbox.offset_top = -238; tbox.offset_bottom = -96
+	root_sp.add_child(tbox); intro_title_box = tbox
 
 	var plate_bg := ColorRect.new()
 	plate_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	plate_bg.color = Color(0.026, 0.032, 0.040, 0.72)
+	plate_bg.color = Color(0.036, 0.030, 0.024, 0.74)
 	tbox.add_child(plate_bg)
 
 	var left_bar := ColorRect.new()
 	left_bar.anchor_top = 0.0; left_bar.anchor_bottom = 1.0; left_bar.offset_right = 4
-	left_bar.color = COL_AMBER
-	tbox.add_child(left_bar)
+	left_bar.color = COL_AMBER; tbox.add_child(left_bar)
 
 	var vb := VBoxContainer.new()
 	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
 	vb.offset_left = 24; vb.offset_top = 14; vb.offset_right = -18; vb.offset_bottom = -12
-	vb.add_theme_constant_override("separation", 4)
-	tbox.add_child(vb)
+	vb.add_theme_constant_override("separation", 4); tbox.add_child(vb)
 
 	var l_kicker := Label.new()
-	l_kicker.text = "V1PER-MODS  //  EDITION 2.0  ·  GODOT 4.7 VULKAN FORWARD+"
-	l_kicker.add_theme_font_size_override("font_size", 11)
-	l_kicker.add_theme_color_override("font_color", COL_AMBER)
+	l_kicker.text = "V1PER-MODS  //  EDITION 2.2  ·  GODOT 4.7 VULKAN FORWARD+  ·  +44°C"
+	l_kicker.add_theme_font_size_override("font_size", 11); l_kicker.add_theme_color_override("font_color", COL_AMBER)
 	vb.add_child(l_kicker)
 
-	var l_title := Label.new()
-	l_title.text = "SKY STRIKE 3D"
-	l_title.add_theme_font_size_override("font_size", 48)
-	l_title.add_theme_color_override("font_color", Color(0.96, 0.97, 0.99))
+	var l_title := Label.new(); l_title.text = "SKY STRIKE 3D"
+	l_title.add_theme_font_size_override("font_size", 48); l_title.add_theme_color_override("font_color", Color(0.99, 0.97, 0.92))
 	vb.add_child(l_title)
 
-	intro_accent_line = ColorRect.new()
-	intro_accent_line.custom_minimum_size = Vector2(0, 2)
-	intro_accent_line.color = COL_AMBER
+	intro_accent_line = ColorRect.new(); intro_accent_line.custom_minimum_size = Vector2(0, 2); intro_accent_line.color = COL_AMBER
 	vb.add_child(intro_accent_line)
 
 	var l_sub := Label.new()
-	l_sub.text = "ТВД ИРАН 84×84 КМ  ·  12 БОРТОВ 1:1  ·  16 ЗРК / ЗСУ  ·  6-DOF"
-	l_sub.add_theme_font_size_override("font_size", 12)
-	l_sub.add_theme_color_override("font_color", Color(0.76, 0.81, 0.86, 0.92))
+	l_sub.text = "ТВД ИРАН 84×84 КМ  ·  12 БОРТОВ 1:1  ·  3D КОКПИТЫ  ·  16 ЗРК / ЗСУ  ·  ОНЛАЙН"
+	l_sub.add_theme_font_size_override("font_size", 12); l_sub.add_theme_color_override("font_color", Color(0.86, 0.80, 0.70, 0.94))
 	vb.add_child(l_sub)
 
 	var l_skip := Label.new()
@@ -1521,18 +1835,13 @@ func show_brand_splash(game, duration: float = 4.2) -> void:
 	l_skip.offset_left = -420; l_skip.offset_right = -42; l_skip.offset_top = -48; l_skip.offset_bottom = -22
 	l_skip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	l_skip.text = "[ НАЖМИТЕ ЛЮБУЮ КЛАВИШУ ДЛЯ ПРОПУСКА ]"
-	l_skip.add_theme_font_size_override("font_size", 11)
-	l_skip.add_theme_color_override("font_color", Color(0.72, 0.76, 0.80, 0.78))
+	l_skip.add_theme_font_size_override("font_size", 11); l_skip.add_theme_color_override("font_color", Color(0.80, 0.74, 0.64, 0.80))
 	root_sp.add_child(l_skip)
 
 	game.ui_layer.add_child(root_sp)
-	if game.menu_panel != null:
-		game.menu_panel.modulate.a = 0.0
-	splash_overlay = root_sp
-	splash_duration = maxf(1.2, duration)
-	splash_timer = splash_duration
-	game.intro_active = true
-	game.intro_elapsed = 0.0
+	if game.menu_panel != null: game.menu_panel.modulate.a = 0.0
+	splash_overlay = root_sp; splash_duration = maxf(1.2, duration); splash_timer = splash_duration
+	game.intro_active = true; game.intro_elapsed = 0.0
 
 
 func step_brand_splash(dt: float, game = null) -> void:
@@ -1544,28 +1853,21 @@ func step_brand_splash(dt: float, game = null) -> void:
 	splash_timer -= dt
 	var elapsed := splash_duration - splash_timer
 	var t_norm := clampf(elapsed / splash_duration, 0.0, 1.0)
-	if game != null:
-		game.intro_elapsed = elapsed
-
+	if game != null: game.intro_elapsed = elapsed
 	if intro_fade_rect != null:
 		intro_fade_rect.color.a = 1.0 - clampf(elapsed / 0.75, 0.0, 1.0)
-
 	if intro_title_box != null:
 		var in_a := clampf((elapsed - 0.35) / 0.65, 0.0, 1.0)
 		var out_a := clampf(splash_timer / 0.75, 0.0, 1.0)
 		var slide := (1.0 - pow(1.0 - in_a, 3.0))
 		intro_title_box.modulate.a = minf(in_a, out_a)
 		intro_title_box.offset_left = lerpf(28.0, 64.0, slide)
-		intro_title_box.offset_right = intro_title_box.offset_left + 796.0
-
+		intro_title_box.offset_right = intro_title_box.offset_left + 816.0
 	var bar_h := 78.0 * clampf(splash_timer / 0.85, 0.0, 1.0)
-	if intro_top_bar != null:
-		intro_top_bar.offset_bottom = bar_h
-	if intro_bot_bar != null:
-		intro_bot_bar.offset_top = -bar_h
+	if intro_top_bar != null: intro_top_bar.offset_bottom = bar_h
+	if intro_bot_bar != null: intro_bot_bar.offset_top = -bar_h
 	if game != null and game.menu_panel != null and t_norm > 0.76:
 		game.menu_panel.modulate.a = clampf((t_norm - 0.76) / 0.24, 0.0, 1.0)
-
 	if splash_timer <= 0.0:
 		dismiss_brand_splash(game)
 

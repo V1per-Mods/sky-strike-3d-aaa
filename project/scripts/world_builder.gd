@@ -635,7 +635,7 @@ static func build_world(
 ) -> Dictionary:
 	for ch in world_root.get_children():
 		world_root.remove_child(ch)
-		ch.queue_free()
+		ch.free()
 
 	var radar_dishes: Array = []
 	var cloud_centers: Array = []
@@ -2018,13 +2018,13 @@ static func apply_environment(
 	var is_med := settings.quality_preset == "medium"
 	var is_rt := settings.ray_tracing_enabled
 
-	# Blazing golden arid desert sun (~34 deg elevation — scorching daylight with crisp LONG dark shadows!)
+	# Scorching golden summer desert sun (~25 deg elevation ahead-right — radiant visible sun disc + long dramatic shadows!)
 	settings.apply_shadow_size(sun_light)
-	sun_light.light_color = Color(1.0, 0.92, 0.77)
-	sun_light.light_energy = 2.85
+	sun_light.light_color = Color(1.0, 0.88, 0.66)
+	sun_light.light_energy = 2.95
 	sun_light.light_indirect_energy = 0.78
-	sun_light.light_angular_distance = 0.38
-	sun_light.rotation_degrees = Vector3(-34.0, 38.0, 0.0)
+	sun_light.light_angular_distance = 0.55
+	sun_light.rotation_degrees = Vector3(-22.0, 148.0, 0.0)
 	var toward_sun := sun_light.global_transform.basis.z.normalized()
 
 	var env := Environment.new()
@@ -2038,7 +2038,7 @@ static func apply_environment(
 	sky_mat.set_shader_parameter("sun_dir", toward_sun)
 	sky_mat.set_shader_parameter("sun_color", sun_light.light_color)
 	sky_mat.set_shader_parameter("weather_id", 0)
-	sky_mat.set_shader_parameter("energy_mul", 1.06)
+	sky_mat.set_shader_parameter("energy_mul", 0.98)
 	sky_mat.set_shader_parameter("lightning_flash", 0.0)
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
@@ -2046,8 +2046,8 @@ static func apply_environment(
 
 	# High-contrast sunlit desert shadow punch (deep cool-tinted shadows against blazing golden sand!)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.45 if is_ulq else (0.58 if is_low else 0.72)
-	env.ambient_light_energy = 0.38
+	env.ambient_light_sky_contribution = 0.48 if is_ulq else (0.62 if is_low else 0.78)
+	env.ambient_light_energy = 0.42
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED if is_ulq else Environment.REFLECTION_SOURCE_SKY
 
 	match settings.tonemap_mode:
@@ -2063,14 +2063,14 @@ static func apply_environment(
 	var base_exp := 0.90 if settings.tonemap_mode == "agx" else 0.78
 	env.tonemap_exposure = base_exp * clampf(settings.exposure_bias, 0.75, 1.35)
 	env.adjustment_enabled = not is_ulq
-	env.adjustment_contrast = clampf(settings.contrast_val * 1.07, 0.90, 1.35)
-	env.adjustment_saturation = clampf(settings.saturation_val * 1.03, 0.75, 1.35)
+	env.adjustment_contrast = clampf(settings.contrast_val * 1.09, 0.90, 1.36)
+	env.adjustment_saturation = clampf(settings.saturation_val * 1.08, 0.75, 1.40)
 
 	env.glow_enabled = settings.bloom_enabled
 	env.glow_normalized = true
 	env.glow_intensity = 0.34 if is_rt else 0.28
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 1.35
+	env.glow_bloom = 0.025
+	env.glow_hdr_threshold = 1.65
 
 	# Grounded high-noon ambient occlusion under buildings, wings, pylons & vehicles
 	env.ssao_enabled = settings.ssao_enabled
@@ -2102,13 +2102,14 @@ static func apply_environment(
 	env.fog_enabled = settings.fog_enabled
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	var dist_scale := clampf(68000.0 / maxf(28000.0, settings.draw_distance), 0.72, 1.65)
-	env.fog_density = 0.0000105 * dist_scale
-	env.fog_light_color = Color(0.91, 0.77, 0.55)
-	env.fog_light_energy = 1.06
-	env.fog_sun_scatter = 0.46
-	env.fog_aerial_perspective = 0.62
+	env.fog_density = 0.0000072 * dist_scale
+	env.fog_light_color = Color(0.95, 0.76, 0.44)
+	env.fog_light_energy = 1.02
+	env.fog_sun_scatter = 0.42
+	env.fog_aerial_perspective = 0.54
 	env.fog_height = 420.0
-	env.fog_height_density = 0.00014 if is_low else 0.00052
+	env.fog_height_density = 0.00012 if is_low else 0.00028
+	env.fog_sky_affect = 0.26
 
 	env.volumetric_fog_enabled = settings.volumetric_fog
 	env.volumetric_fog_density = 0.00028

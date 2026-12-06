@@ -23,6 +23,7 @@ const CAM_MODE_NAMES := [
 
 # Core managers
 const FrustumStreamerScript = preload("res://scripts/frustum_streamer.gd")
+const CockpitBuilderScript = preload("res://scripts/cockpit_builder.gd")
 var settings: SettingsManager
 var builder: AircraftBuilder
 var vfx: VfxPool
@@ -53,9 +54,9 @@ var hangar_preview_holder: Node3D
 var hangar_ring_mat: StandardMaterial3D
 var hangar_pad_mat: Material
 var hangar_refl_probe: ReflectionProbe
-var hangar_cam_angle: float = 2.02
-var hangar_cam_pitch: float = 0.19
-var hangar_cam_dist: float = 34.5
+var hangar_cam_angle: float = 1.48
+var hangar_cam_pitch: float = 0.14
+var hangar_cam_dist: float = 30.5
 var hangar_dragging: bool = false
 var hangar_fps_timer: float = 0.0
 var intro_active: bool = false
@@ -106,6 +107,9 @@ var game_role: String = "pilot"   # pilot | sam
 var cam_mode: int = 0             # 0=Chase, 1=Cockpit, 2=Nose, 3=Orbit, 4=Target
 var orbit_angle_x: float = 0.35
 var orbit_angle_y: float = 0.22
+var cp_look_yaw: float = 0.0
+var cp_look_pitch: float = 0.0
+var cp_g_dip: float = 0.0
 
 # Playable SAM/AAA Operator Mode (16 real-world 1:1 systems, unlimited 84x84 km movement!)
 var sam_active: bool = false
@@ -125,12 +129,25 @@ var sam_gun_cd: float = 0.0
 var sam_dust_cd: float = 0.0
 var sam_radar_sweep: float = 0.0
 
-# Online 1v1 Duel or 7v7 (ENet UDP + Auto UPnP + Full FX Sync)
+# Online 1v1 Duel or 6v6 (ENet UDP + Auto UPnP + LAN/Radmin Discovery + RTT Ping + Chat)
+const NET_DISC_PORT := 24566
 var net_mode: String = "solo"     # solo | host | client
 var net_peer: ENetMultiplayerPeer = null
 var net_friend_id: int = 0
 var net_friend_ac_id: String = "f22"
 var net_host_ac_id: String = "su35"
+var net_host_name: String = "HOST"
+var net_friend_name: String = "ОЖИДАНИЕ..."
+var net_host_ready: bool = false
+var net_client_ready: bool = false
+var net_ping_ms: int = -1
+var net_ping_timer: float = 0.0
+var net_udp_tx: PacketPeerUDP = null
+var net_udp_rx: PacketPeerUDP = null
+var net_disc_timer: float = 0.0
+var net_discovered: Dictionary = {}
+var net_disc_sig: String = ""
+var net_chat_lines: Array[String] = []
 var net_duel_only: bool = false
 var net_ext_ip: String = ""
 var net_upnp_thread: Thread = null
@@ -229,16 +246,34 @@ var bar_spec_trn: ProgressBar
 var bar_spec_stl: ProgressBar
 var bar_spec_hp: ProgressBar
 var lbl_spec_wpns: Label
+var lbl_hero_kicker: Label
+var lbl_hero_name: Label
+var lbl_hero_role: Label
+var lbl_hero_chips: Label
+var net_callsign_input: LineEdit
 var net_ip_input: LineEdit
 var net_port_input: LineEdit
 var lbl_net_ip_info: Label
 var lbl_net_status: Label
+var lbl_net_slot_host: Label
+var lbl_net_slot_client: Label
+var lbl_net_badge_host: Label
+var lbl_net_badge_client: Label
+var lbl_net_ping: Label
 var btn_net_copy_ip: Button
+var btn_net_paste_ip: Button
 var btn_net_mode_toggle: Button
+var btn_net_score_limit: Button
+var btn_net_ready: Button
 var btn_net_host: Button
 var btn_net_join: Button
 var btn_net_start: Button
 var btn_net_leave: Button
+var net_lan_list: VBoxContainer
+var lbl_net_chat: Label
+var net_chat_scroll: ScrollContainer
+var net_chat_input: LineEdit
+var btn_net_chat_send: Button
 var gameover_panel: PanelContainer
 var lbl_go_title: Label
 var lbl_go_sub: Label
@@ -247,6 +282,7 @@ var lbl_go_sub: Label
 func _ready() -> void:
 	settings = SettingsManager.new()
 	settings.load_settings()
+	net_host_name = settings.callsign
 	selected_faction = settings.last_faction
 	selected_ac_id = String(AircraftSpecs.find_spec(selected_faction, settings.last_aircraft)["id"])
 	selected_sam_id = "s400" if selected_faction == "RU" else "patriot"
@@ -274,7 +310,8 @@ func _ready() -> void:
 	_build_hangar_stage()
 	_rebuild_hangar_preview()
 	apply_all_graphics(false)
-	_update_net_ui("ОФФЛАЙН (СОЛО 6 НА 6 · 6-DOF · ПВО)")
+	_update_net_ui("ОФФЛАЙН  //  СОЛО 6 × 6  ·  6-DOF  ·  ПВО")
+	_append_net_chat("СИСТЕМА", "Брифинг-комната готова. LAN / Radmin автопоиск: UDP %d." % NET_DISC_PORT)
 	_refresh_menu_cards()
 	_refresh_hud_hints()
 	ui_builder.show_brand_splash(self)
@@ -515,6 +552,8 @@ func apply_all_graphics(rebuild_terrain: bool = false) -> void:
 		sky_mat = WorldBuilder.apply_environment(world_env, sun_light, cam, hdris, terrain_mat, ocean_mat, cloud_mat, settings, runway_mat, concrete_mat, hangar_pad_mat, struct_mats, foliage_mats)
 		_sync_aircraft_weather_wetness()
 		_refresh_hangar_reflection_probe()
+	if ui_builder != null:
+		ui_builder.refresh_display_telemetry(self)
 
 
 func _sync_aircraft_weather_wetness() -> void:
@@ -600,7 +639,7 @@ func _build_hangar_stage() -> void:
 			bl.mesh = bcy; bl.material_override = bollard_mat; bl.position = Vector3(cx, 0.32, cz)
 			bl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			hangar_root.add_child(bl)
-	for mpos in [Vector3(24.0, 0.0, -21.0), Vector3(-24.0, 0.0, 21.0)]:
+	for mpos in [Vector3(34.0, 0.0, -30.0), Vector3(-34.0, 0.0, 30.0)]:
 		var pole := MeshInstance3D.new()
 		var pm := CylinderMesh.new(); pm.top_radius = 0.18; pm.bottom_radius = 0.30; pm.height = 14.5; pm.radial_segments = 8
 		pole.mesh = pm; pole.material_override = mast_mat; pole.position = mpos + Vector3(0.0, 7.25, 0.0)
@@ -635,7 +674,7 @@ func _build_hangar_stage() -> void:
 		hangar_root.add_child(ol)
 
 	hangar_preview_holder = Node3D.new()
-	hangar_preview_holder.rotation_degrees.y = 22.0
+	hangar_preview_holder.rotation_degrees.y = -132.0
 	hangar_root.add_child(hangar_preview_holder)
 
 
@@ -771,7 +810,7 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 			j.flap_l = built["flap_l"]; j.flap_r = built["flap_r"]
 			j.elevator_l = built["elevator_l"]; j.elevator_r = built["elevator_r"]
 			j.rudders = built["rudders"]; j.stations = built["stations"]
-			j.cockpit_node = built["cockpit"]; j.wingtip_local = built["wingtip_local"]
+			j.cockpit_node = built["cockpit"]; j.cockpit_refs = built.get("cockpit_refs", {}); j.wingtip_local = built["wingtip_local"]
 			j.model_scale = 1.5
 			j.update_damage_shader()
 
@@ -936,6 +975,7 @@ func open_pause_menu(from_gameover: bool = false) -> void:
 	btn_quick_restart.visible = running and net_mode == "solo"
 	_stop_loop_audio()
 	_refresh_menu_cards()
+	_update_net_ui()
 	_rebuild_hangar_preview()
 
 
@@ -1053,6 +1093,7 @@ func _process(delta: float) -> void:
 		if hangar_fps_timer >= 0.45 and ui_builder.lbl_top_fps != null:
 			hangar_fps_timer = 0.0
 			ui_builder.lbl_top_fps.text = "VULKAN  |  %d FPS" % Engine.get_frames_per_second()
+	_step_online_lobby_net(dt)
 	for d in radar_dishes:
 		if is_instance_valid(d):
 			(d as Node3D).rotate_y(dt * 1.35)
@@ -1087,14 +1128,16 @@ func _process(delta: float) -> void:
 				VfxPool.safe_look_at(cam, tgt)
 			else:
 				if not hangar_dragging:
-					hangar_cam_angle += dt * 0.055
-				var cp := clampf(hangar_cam_pitch, 0.07, 0.62)
+					hangar_cam_angle += dt * 0.042
+				var cp := clampf(hangar_cam_pitch, 0.05, 0.58)
 				var horiz_r := cos(cp) * hangar_cam_dist
-				var vert_h := sin(cp) * hangar_cam_dist + 0.6
-				cam.fov = lerpf(cam.fov, 40.0, 1.0 - exp(-5.0 * dt))
+				var vert_h := sin(cp) * hangar_cam_dist + 0.35
+				cam.near = 0.45
+				cam.fov = lerpf(cam.fov, 41.0, 1.0 - exp(-5.0 * dt))
 				cam.position = h_ctr + Vector3(cos(hangar_cam_angle) * horiz_r, vert_h, sin(hangar_cam_angle) * horiz_r)
-				# Slight right/center shift so fighter sits cleanly between the two slim War Thunder panels
-				var look_shift := (cam.position - h_ctr).cross(Vector3.UP).normalized() * 1.4
+				# Frame jet majestically above the bottom carousel & slightly left of the right dossier card
+				var cam_right := (cam.position - h_ctr).cross(Vector3.UP).normalized()
+				var look_shift := -cam_right * 2.5 + Vector3(0.0, -0.85, 0.0)
 				VfxPool.safe_look_at(cam, h_ctr + look_shift)
 		_update_storm_rain_and_lightning(dt, true)
 		if vfx != null:
@@ -2871,9 +2914,10 @@ func _damage_jet(v: AircraftSpecs.Jet, dmg: float, hit_pos: Vector3 = Vector3.ZE
 			if j.state != "dead" and j.state != "dying":
 				if j.faction == "RU": ru_a += 1
 				else: us_a += 1
-		if not match_over and (ru_a == 0 or us_a == 0):
+		var hit_limit := (net_mode == "host" and (int(score["RU"]) >= settings.net_score_limit or int(score["US"]) >= settings.net_score_limit))
+		if not match_over and (ru_a == 0 or us_a == 0 or hit_limit):
 			match_over = true
-			var win_fac := "RU" if us_a == 0 else "US"
+			var win_fac := "RU" if (us_a == 0 or (hit_limit and int(score["RU"]) >= int(score["US"]))) else "US"
 			var won := (win_fac == selected_faction)
 			lbl_go_title.text = "ПОБЕДА ЭСКАДРИЛЬИ!" if won else "ПОРАЖЕНИЕ"
 			lbl_go_sub.text = "Воздух: РФ %d : %d USAF  |  Наземка/ПВО: РФ %d : %d USAF" % [
@@ -2881,6 +2925,9 @@ func _damage_jet(v: AircraftSpecs.Jet, dmg: float, hit_pos: Vector3 = Vector3.ZE
 			]
 			gameover_panel.visible = true
 			if net_mode == "host" and net_friend_id != 0:
+				net_host_ready = false; net_client_ready = false
+				_push_lobby_meta()
+				_append_net_chat("МАТЧ", "Бой завершён (%s победа). Лобби готово к реваншу!" % ("ВКС РФ" if win_fac == "RU" else "USAF"))
 				_rpc_host_match_over.rpc_id(net_friend_id, win_fac, lbl_go_sub.text, false)
 
 
@@ -2929,7 +2976,7 @@ func _spawn_ai_ejection_chute(j: AircraftSpecs.Jet) -> void:
 		return
 	var r := Node3D.new()
 	r.position = j.pos + j.up_vec() * 14.0
-	var pb := AircraftBuilder.build_detailed_pilot_and_seat(j.faction)
+	var pb := AircraftBuilder.build_detailed_pilot_and_seat(j.faction, String(j.spec.get("id", "")))
 	var seat_n: Node3D = pb["seat"]
 	seat_n.visible = false
 	r.add_child(pb["root"])
@@ -3265,11 +3312,12 @@ func _update_pilot_camera_and_audio(p: AircraftSpecs.Jet, dt: float) -> void:
 	var max_ab := float(p.spec["max_spd"]) * (1.44 if bool(p.spec.get("is_hypersonic", false)) else 1.30)
 	var spd_r := clampf((p.speed - float(p.spec["min_spd"])) / maxf(1.0, max_ab - float(p.spec["min_spd"])), 0.0, 1.0)
 
-	var base_fov := 62.0 if p.airbrake else lerpf(64.0, 73.0, spd_r * (1.0 if p.afterburner else 0.55))
-	if p.cobra_phase != 0:
+	var base_fov := 72.0 if cam_mode == 1 else (62.0 if p.airbrake else lerpf(64.0, 73.0, spd_r * (1.0 if p.afterburner else 0.55)))
+	if p.cobra_phase != 0 and cam_mode != 1:
 		base_fov = lerpf(75.5, 80.5, clampf((absf(p.aoa_rad) - 0.70) / 1.35, 0.0, 1.0))
 	if zoom_held:
-		base_fov = 26.0
+		base_fov = 28.0 if cam_mode == 1 else 26.0
+	cam.near = 0.10 if cam_mode == 1 else 0.55
 	cam.fov = lerpf(cam.fov, base_fov, 1.0 - exp(-7.5 * dt))
 
 	p.root.visible = (cam_mode != 2)
@@ -3340,10 +3388,42 @@ func _update_pilot_camera_and_audio(p: AircraftSpecs.Jet, dt: float) -> void:
 				lu = Vector3.UP if absf(ld.y) < 0.90 else p.right_vec()
 			cam.look_at(look_pt, lu)
 	elif cam_mode == 1:
-		# COCKPIT CAM (full 3D roll inside sculpted canopy bow + HUD combiner!)
+		# Lazy-build real 1:1 3D cockpit if player switched into an allied bot jet!
+		if p.cockpit_refs.is_empty() and p.root != null and is_instance_valid(p.root):
+			var mk_cp := String(p.spec.get("mesh", ""))
+			var rig_cp: Dictionary = mesh_rigs.get(mk_cp, {})
+			var pal_cp: Array = p.spec.get("pal", [Color(0.50, 0.48, 0.44)])
+			var built_cp: Dictionary = CockpitBuilderScript.build_cockpit_interior(p.spec, rig_cp, pal_cp[0])
+			var cn_new: Node3D = built_cp["root"]
+			p.root.add_child(cn_new)
+			p.cockpit_node = cn_new
+			p.cockpit_refs = built_cp
+			cn_new.visible = true
+		# COCKPIT CAM (real 1:1 FlightGear 3D cabin + G-force head sway + [C] freelook + animated controls!)
 		var eye_l := p.cockpit_node.position if p.cockpit_node != null else Vector3(0.0, 2.2, -5.8)
-		cam.position = p.pos + p.rot * eye_l + sh * 0.14
-		cam.basis = p.rot
+		var tgt_dip := clampf((p.g_load - 1.0) * -0.011, -0.075, 0.055)
+		cp_g_dip = lerpf(cp_g_dip, tgt_dip, 1.0 - exp(-7.0 * dt))
+		var head_lean := Vector3(-clampf(p.ctrl_ail_anim, -1.0, 1.0) * 0.045, cp_g_dip, clampf(p.throttle - 0.7, -0.4, 0.5) * 0.032)
+		if free_look:
+			var vp_cp := get_viewport().get_visible_rect().size
+			if vp_cp.x > 1.0 and vp_cp.y > 1.0:
+				var mp_cp := get_viewport().get_mouse_position()
+				var nx_cp := clampf((mp_cp.x / vp_cp.x) * 2.0 - 1.0, -1.0, 1.0)
+				var ny_cp := clampf((mp_cp.y / vp_cp.y) * 2.0 - 1.0, -1.0, 1.0)
+				cp_look_yaw = lerpf(cp_look_yaw, deg_to_rad(-nx_cp * 132.0), 1.0 - exp(-12.0 * dt))
+				cp_look_pitch = lerpf(cp_look_pitch, deg_to_rad(clampf(-ny_cp * 72.0, -55.0, 82.0)), 1.0 - exp(-12.0 * dt))
+		else:
+			cp_look_yaw = lerpf(cp_look_yaw, 0.0, 1.0 - exp(-9.5 * dt))
+			cp_look_pitch = lerpf(cp_look_pitch, 0.0, 1.0 - exp(-9.5 * dt))
+		var look_basis := Basis(Vector3.UP, cp_look_yaw) * Basis(Vector3.RIGHT, cp_look_pitch)
+		cam.position = p.pos + p.rot * (eye_l + head_lean) + sh * 0.085
+		cam.basis = (p.rot * look_basis).orthonormalized()
+		var is_lk_cp := (locked_target != null and lock_progress >= 0.80) or (locked_ground_target != null and ground_lock_prog >= 0.65)
+		var has_inc_cp := false
+		for m_cp in missiles:
+			if _missile_targets_jet(m_cp, p):
+				has_inc_cp = true; break
+		CockpitBuilderScript.animate_cockpit(p.cockpit_refs, p, is_lk_cp, has_inc_cp)
 	elif cam_mode == 2:
 		# NOSE / CLEAN HUD CAM
 		cam.position = p.pos + fwd * 14.5 + up * 1.8 + sh * 0.12
@@ -3637,22 +3717,24 @@ func _input(event: InputEvent) -> void:
 			return
 	# Interactive War Thunder 360-degree hangar orbit (drag) & zoom (scroll) in open viewport center!
 	if (not running or paused) and (ui_builder == null or ui_builder.splash_overlay == null):
-		var vp_w := get_viewport().get_visible_rect().size.x
-		var left_x := ui_builder.left_panel_ref.offset_right + 8.0 if (ui_builder != null and ui_builder.left_panel_ref != null) else 430.0
-		var right_x := vp_w - 326.0
+		var vp_sz_h := get_viewport().get_visible_rect().size
+		var is_hangar_open := (active_menu_tab == "hangar")
+		var left_x := 16.0 if is_hangar_open else (vp_sz_h.x - 326.0)
+		var right_x := vp_sz_h.x - 328.0
+		var bot_y := vp_sz_h.y - 144.0 if is_hangar_open else vp_sz_h.y - 16.0
 		if event is InputEventMouseButton:
 			var mb := event as InputEventMouseButton
-			var in_center := mb.position.x > left_x and mb.position.x < right_x and mb.position.y > 56.0
+			var in_center := is_hangar_open and mb.position.x > left_x and mb.position.x < right_x and mb.position.y > 56.0 and mb.position.y < bot_y
 			if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
 				hangar_dragging = mb.pressed and in_center
 			elif mb.pressed and in_center and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-				hangar_cam_dist = clampf(hangar_cam_dist - 1.8, 13.5, 46.0)
+				hangar_cam_dist = clampf(hangar_cam_dist - 1.8, 12.5, 46.0)
 			elif mb.pressed and in_center and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				hangar_cam_dist = clampf(hangar_cam_dist + 1.8, 13.5, 46.0)
+				hangar_cam_dist = clampf(hangar_cam_dist + 1.8, 12.5, 46.0)
 		elif event is InputEventMouseMotion and hangar_dragging:
 			var mm := event as InputEventMouseMotion
 			hangar_cam_angle += mm.relative.x * 0.0065
-			hangar_cam_pitch = clampf(hangar_cam_pitch + mm.relative.y * 0.0048, 0.07, 0.62)
+			hangar_cam_pitch = clampf(hangar_cam_pitch + mm.relative.y * 0.0048, 0.05, 0.58)
 	if event is InputEventKey and ui_builder != null and ui_builder.listening_action != "":
 		if ui_builder.handle_rebind_event(self, event):
 			get_viewport().set_input_as_handled()
@@ -3843,10 +3925,11 @@ func _update_hud_panels() -> void:
 		if j.state != "dead" and j.state != "dying":
 			if j.faction == "RU": ru_a += 1
 			else: us_a += 1
+	var ping_s := ("  |  PING %d мс" % net_ping_ms) if (net_mode != "solo" and net_ping_ms >= 0) else ""
 	var tag := " [ОНЛАЙН]" if net_mode != "solo" else (" [ПВО]" if sam_active else "")
-	lbl_score.text = "ВКС РФ %d (%d/%d · ПВО:%d)  :  (ПВО:%d · %d/%d) %d USAF%s  |  %d FPS" % [
+	lbl_score.text = "ВКС РФ %d (%d/%d · ПВО:%d)  :  (ПВО:%d · %d/%d) %d USAF%s%s  |  %d FPS" % [
 		int(score["RU"]), ru_a, AircraftSpecs.SQUAD_SIZE, int(ground_kills["RU"]),
-		int(ground_kills["US"]), us_a, AircraftSpecs.SQUAD_SIZE, int(score["US"]), tag, Engine.get_frames_per_second()
+		int(ground_kills["US"]), us_a, AircraftSpecs.SQUAD_SIZE, int(score["US"]), tag, ping_s, Engine.get_frames_per_second()
 	]
 
 	if sam_active and player_sam != null:
@@ -4067,7 +4150,7 @@ func _refresh_menu_cards() -> void:
 				var cold_b := " [ВПУ]" if String(sp.get("launch_style", "")) == "vls_cold" else ""
 				b.visible = true
 				b.text = "%s%s%s\n%s · РЛС %.0f км" % ["▸ " if sel else "", String(sp["name"]), cold_b, String(sp["short"]), float(sp["radar_km"])]
-				ui_builder._set_card_selected(b, sel)
+				ui_builder._set_carousel_selected(b, sel)
 			else:
 				b.visible = false
 	else:
@@ -4079,8 +4162,8 @@ func _refresh_menu_cards() -> void:
 				var sel := (String(sp["id"]) == selected_ac_id)
 				var cbadge := " [УВТ]" if bool(sp.get("tvc", false)) else (" [СМ]" if int(sp.get("cobra_tier", 0)) >= 2 else "")
 				b.visible = true
-				b.text = "%s%s%s\n%s · %d км/ч" % ["▸ " if sel else "", String(sp["name"]), cbadge, String(sp["role"]), int(sp["kmh"])]
-				ui_builder._set_card_selected(b, sel)
+				b.text = "%s%s%s\n%s\n%d КМ/Ч · %d ХП" % ["▸ " if sel else "", String(sp["name"]), cbadge, String(sp["role"]), int(sp["kmh"]), int(sp["hp"])]
+				ui_builder._set_carousel_selected(b, sel)
 			else:
 				b.visible = false
 
@@ -4109,6 +4192,13 @@ func _refresh_menu_cards() -> void:
 			+ "• [R] РЛС / SACLOS · [V] Оптика 1×/3×/6×/12×\n\n"
 			+ String(sp.get("desc", ""))
 		)
+		if lbl_hero_kicker != null:
+			lbl_hero_kicker.text = "//  %s  ·  ЗЕНИТНО-РАКЕТНЫЙ КОМПЛЕКС  ·  1:1" % ("ПВО РФ" if selected_faction == "RU" else "ПВО НАТО")
+			lbl_hero_name.text = String(sp["name"]).to_upper()
+			lbl_hero_role.text = String(sp["role"])
+			lbl_hero_chips.text = "РЛС %.0f КМ  ·  ЗУР ×%d  ·  %.0f G  ·  ХОД %d КМ/Ч  ·  %d ХП" % [
+				float(sp["radar_km"]), int(sp["long_ammo"]), float(sp.get("max_g", 30.0)), int(sp["kmh"]), int(sp["hp"])
+			]
 	else:
 		var cur: Dictionary = AircraftSpecs.find_spec(selected_faction, selected_ac_id)
 		lbl_spec_name.text = String(cur["name"])
@@ -4141,6 +4231,14 @@ func _refresh_menu_cards() -> void:
 				"БЕЗ ЛТЦ (Гипер + Стелс)" if no_fl else ("%d ЛТЦ + ДО + СПО" % fl_cnt), sw_note
 			]
 		)
+		if lbl_hero_kicker != null:
+			lbl_hero_kicker.text = "//  %s  ·  АВИАЦИЯ 1:1  ·  3D КОКПИТ" % ("ВКС РФ" if selected_faction == "RU" else "ВВС США")
+			lbl_hero_name.text = String(cur["name"]).to_upper()
+			lbl_hero_role.text = String(cur["role"])
+			var c_chip := ("КОБРА %.0f°" % float(cur["cobra_aoa"])) if ctier >= 1 else "КЛАССИК"
+			lbl_hero_chips.text = "%d КМ/Ч  ·  M%.1f  ·  %.1f G  ·  %s  ·  ЭПР %.2f  ·  %d ХП" % [
+				int(cur["kmh"]), float(cur["kmh"]) / 1225.0, float(cur.get("max_g", 9.0)), c_chip, float(cur["stealth"]), int(cur["hp"])
+			]
 
 	var g_map := {"ulq": "ULQ", "low": "Низкие", "medium": "Средние", "high": "Высокие", "movie": "Кино + RT"}
 	var cm_map := {"kb_assisted": "Клавиатура (СДУ)", "kb_full": "Клавиатура (Full-Real)", "mouse_kb": "Мышь + Клав."}
@@ -4166,10 +4264,16 @@ func _on_menu_card_pressed(slot_idx: int) -> void:
 		settings.last_role = "pilot"; settings.last_aircraft = selected_ac_id; settings.save_settings()
 		_refresh_menu_cards(); _rebuild_hangar_preview(); _update_net_ui()
 		if net_mode == "client" and net_peer != null and net_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+			net_client_ready = false
 			_rpc_client_pick_ac.rpc_id(1, selected_ac_id)
-		elif net_mode == "host" and net_friend_id != 0:
+			_push_lobby_meta()
+		elif net_mode == "host":
 			net_host_ac_id = selected_ac_id
-			_rpc_host_pick_ac.rpc_id(net_friend_id, selected_ac_id, net_duel_only)
+			net_host_ready = false
+			if net_friend_id != 0:
+				_rpc_host_pick_ac.rpc_id(net_friend_id, selected_ac_id, net_duel_only)
+				_push_lobby_meta()
+		_update_net_ui()
 
 
 # ---------- Beta Online 1v1 + 12 Bots (ENet UDP, guarded signals!) ----------
@@ -4223,8 +4327,237 @@ func _format_ip_summary() -> String:
 
 func _copy_host_ip_to_clipboard() -> void:
 	var best_ip := net_ext_ip if net_ext_ip != "" else _get_local_lan_ip()
-	DisplayServer.clipboard_set(best_ip)
-	_update_net_ui("[ OK ] Скопировано в буфер: %s (отправьте другу)" % best_ip)
+	var port := clampi(int(net_port_input.text) if (net_port_input and net_port_input.text.is_valid_int()) else settings.net_last_port, 1024, 65535)
+	var invite := "%s:%d" % [best_ip, port]
+	DisplayServer.clipboard_set(invite)
+	_append_net_chat("СИСТЕМА", "Инвайт скопирован: %s" % invite)
+	_update_net_ui("[ OK ] СКОПИРОВАНО: %s  (ОТПРАВЬТЕ ДРУГУ)" % invite)
+
+
+func _paste_and_fill_ip() -> void:
+	var raw := DisplayServer.clipboard_get().strip_edges()
+	if raw == "":
+		_update_net_ui("[ ! ] БУФЕР ОБМЕНА ПУСТ")
+		return
+	raw = raw.replace(" ", "")
+	var ip_part := raw
+	var port_part := ""
+	if ":" in raw and raw.count(":") == 1:
+		var sp := raw.split(":")
+		ip_part = sp[0].strip_edges()
+		port_part = sp[1].strip_edges()
+	if net_ip_input != null and ip_part != "":
+		net_ip_input.text = ip_part
+	if net_port_input != null and port_part.is_valid_int():
+		net_port_input.text = str(clampi(int(port_part), 1024, 65535))
+	_update_net_ui("[ OK ] ВСТАВЛЕНО: %s%s" % [ip_part, (":" + port_part) if port_part != "" else ""])
+
+
+func _on_callsign_changed(new_txt: String) -> void:
+	var clean := new_txt.strip_edges().left(16).to_upper()
+	if clean == "":
+		clean = "PILOT-01"
+	settings.callsign = clean
+	settings.save_settings()
+	if net_mode == "host" or net_mode == "solo":
+		net_host_name = clean
+	elif net_mode == "client":
+		net_friend_name = clean
+	_push_lobby_meta()
+	_update_net_ui()
+
+
+func _cycle_net_score_limit() -> void:
+	if net_mode == "client":
+		return
+	var opts := [10, 15, 20, 30]
+	var cur_i := opts.find(settings.net_score_limit)
+	settings.net_score_limit = int(opts[(cur_i + 1) % opts.size()])
+	settings.save_settings()
+	_append_net_chat("ЛОББИ", "Лимит очков боя: %d" % settings.net_score_limit)
+	_push_lobby_meta()
+	_update_net_ui()
+
+
+func _toggle_net_ready() -> void:
+	if net_mode == "solo":
+		return
+	if net_mode == "host":
+		net_host_ready = not net_host_ready
+		_append_net_chat(settings.callsign, "ГОТОВ К ВЫЛЕТУ" if net_host_ready else "СНЯЛ ГОТОВНОСТЬ")
+	elif net_mode == "client":
+		net_client_ready = not net_client_ready
+		_append_net_chat(settings.callsign, "ГОТОВ К ВЫЛЕТУ" if net_client_ready else "СНЯЛ ГОТОВНОСТЬ")
+	_push_lobby_meta()
+	_update_net_ui()
+
+
+func _append_net_chat(sender: String, msg: String) -> void:
+	var clean := msg.strip_edges().left(140)
+	if clean == "":
+		return
+	var tm := Time.get_time_dict_from_system()
+	var line := "[%02d:%02d:%02d] %s: %s" % [int(tm["hour"]), int(tm["minute"]), int(tm["second"]), sender, clean]
+	net_chat_lines.append(line)
+	while net_chat_lines.size() > 36:
+		net_chat_lines.pop_front()
+	if lbl_net_chat != null:
+		lbl_net_chat.text = "\n".join(net_chat_lines)
+	if net_chat_scroll != null:
+		net_chat_scroll.call_deferred("set_v_scroll", 999999)
+
+
+func _send_net_chat_msg() -> void:
+	if net_chat_input == null:
+		return
+	var txt := net_chat_input.text.strip_edges().left(120)
+	net_chat_input.text = ""
+	if txt == "":
+		return
+	var who := settings.callsign if settings.callsign != "" else "PILOT"
+	_append_net_chat(who, txt)
+	if net_mode == "host" and net_friend_id != 0:
+		_rpc_lobby_chat.rpc_id(net_friend_id, who, txt)
+	elif net_mode == "client" and net_peer != null and net_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_rpc_lobby_chat.rpc_id(1, who, txt)
+
+
+func _push_lobby_meta() -> void:
+	if net_mode == "host" and net_friend_id != 0:
+		_rpc_lobby_meta.rpc_id(net_friend_id, true, settings.callsign, selected_ac_id, net_host_ready, net_duel_only, settings.net_score_limit)
+	elif net_mode == "client" and net_peer != null and net_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_rpc_lobby_meta.rpc_id(1, false, settings.callsign, selected_ac_id, net_client_ready, net_duel_only, settings.net_score_limit)
+
+
+func _close_udp_discovery() -> void:
+	if net_udp_tx != null:
+		net_udp_tx.close(); net_udp_tx = null
+	if net_udp_rx != null:
+		net_udp_rx.close(); net_udp_rx = null
+
+
+func _join_discovered_lobby(ip: String, port: int) -> void:
+	if net_ip_input != null: net_ip_input.text = ip
+	if net_port_input != null: net_port_input.text = str(port)
+	_append_net_chat("LAN", "Подключение к найденному лобби %s:%d..." % [ip, port])
+	_join_online_lobby()
+
+
+func _refresh_lan_list_ui() -> void:
+	if net_lan_list == null:
+		return
+	var keys := net_discovered.keys()
+	keys.sort()
+	var sig := ""
+	for k in keys:
+		var d: Dictionary = net_discovered[k]
+		sig += "%s|%s|%s|%s;" % [k, String(d.get("host", "")), String(d.get("ac", "")), str(d.get("duel", false))]
+	if sig == net_disc_sig:
+		return
+	net_disc_sig = sig
+	for ch in net_lan_list.get_children():
+		net_lan_list.remove_child(ch)
+		ch.queue_free()
+	if keys.is_empty():
+		var le := Label.new()
+		le.text = "Поиск лобби в LAN / Radmin VPN (UDP %d)..." % NET_DISC_PORT
+		le.add_theme_font_size_override("font_size", 10)
+		le.add_theme_color_override("font_color", Color(0.58, 0.54, 0.48))
+		net_lan_list.add_child(le)
+		return
+	for k in keys:
+		var d: Dictionary = net_discovered[k]
+		var ip_s := String(d.get("ip", "127.0.0.1"))
+		var pt := int(d.get("port", AircraftSpecs.NET_DEFAULT_PORT))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var lb := Label.new()
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lb.clip_text = true
+		lb.text = "● %s  [%s]  ·  %s  ·  %s:%d" % [
+			String(d.get("host", "HOST")),
+			String(d.get("ac", "su35")).to_upper(),
+			"1×1" if bool(d.get("duel", false)) else "6×6",
+			ip_s, pt
+		]
+		lb.add_theme_font_size_override("font_size", 10)
+		lb.add_theme_color_override("font_color", Color(0.95, 0.88, 0.72))
+		var jb := Button.new()
+		jb.text = "ВОЙТИ"
+		jb.custom_minimum_size = Vector2(68, 24)
+		jb.add_theme_font_size_override("font_size", 10)
+		if ui_builder != null:
+			ui_builder._style_btn(jb, ui_builder.style_btn_norm, ui_builder.style_btn_hov, ui_builder.style_btn_press, Color(0.98, 0.86, 0.48))
+		jb.pressed.connect(func(): _join_discovered_lobby(ip_s, pt))
+		row.add_child(lb); row.add_child(jb)
+		net_lan_list.add_child(row)
+
+
+func _step_online_lobby_net(dt: float) -> void:
+	# 1. Real-time ENet RTT Ping Heartbeat (1 Hz in lobby & active match!)
+	var is_conn := (net_mode == "host" and net_friend_id != 0) or (net_mode == "client" and net_peer != null and net_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED)
+	if is_conn:
+		net_ping_timer += dt
+		if net_ping_timer >= 1.0:
+			net_ping_timer = 0.0
+			var peer_tgt := net_friend_id if net_mode == "host" else 1
+			_rpc_net_ping.rpc_id(peer_tgt, Time.get_ticks_msec())
+	else:
+		net_ping_ms = -1
+		net_ping_timer = 0.0
+
+	# 2. UDP LAN / Radmin Auto-Discovery Beacon (host broadcasts while waiting in lobby)
+	if net_mode == "host" and net_friend_id == 0 and not running:
+		net_disc_timer += dt
+		if net_disc_timer >= 1.2:
+			net_disc_timer = 0.0
+			if net_udp_tx == null:
+				net_udp_tx = PacketPeerUDP.new()
+				net_udp_tx.set_broadcast_enabled(true)
+			var payload := JSON.stringify({
+				"app": "SkyStrike3D_22",
+				"host": settings.callsign,
+				"ac": selected_ac_id,
+				"duel": net_duel_only,
+				"limit": settings.net_score_limit,
+				"ip": _get_local_lan_ip(),
+				"port": settings.net_last_port,
+			}).to_utf8_buffer()
+			net_udp_tx.set_dest_address("255.255.255.255", NET_DISC_PORT)
+			net_udp_tx.put_packet(payload)
+	elif net_udp_tx != null:
+		net_udp_tx.close(); net_udp_tx = null
+
+	# 3. UDP Discovery Listener (active only when viewing ONLINE tab in solo mode)
+	if net_mode == "solo" and not running and active_menu_tab == "online":
+		if net_udp_rx == null:
+			var rx := PacketPeerUDP.new()
+			if rx.bind(NET_DISC_PORT) == OK:
+				net_udp_rx = rx
+		if net_udp_rx != null:
+			var now_ms := Time.get_ticks_msec()
+			while net_udp_rx.get_available_packet_count() > 0:
+				var pkt := net_udp_rx.get_packet()
+				var from_ip := net_udp_rx.get_packet_ip()
+				var parsed = JSON.parse_string(pkt.get_string_from_utf8())
+				if parsed is Dictionary and String(parsed.get("app", "")) == "SkyStrike3D_22":
+					var ip_use := from_ip if (from_ip != "" and from_ip != "0.0.0.0") else String(parsed.get("ip", "127.0.0.1"))
+					var pt_use := clampi(int(parsed.get("port", AircraftSpecs.NET_DEFAULT_PORT)), 1024, 65535)
+					var key := "%s:%d" % [ip_use, pt_use]
+					net_discovered[key] = {
+						"ip": ip_use, "port": pt_use,
+						"host": String(parsed.get("host", "HOST")).left(16),
+						"ac": String(parsed.get("ac", "su35")),
+						"duel": bool(parsed.get("duel", false)),
+						"limit": int(parsed.get("limit", 15)),
+						"seen_ms": now_ms,
+					}
+			for k in net_discovered.keys().duplicate():
+				if now_ms - int((net_discovered[k] as Dictionary).get("seen_ms", 0)) > 5000:
+					net_discovered.erase(k)
+			_refresh_lan_list_ui()
+	elif net_udp_rx != null:
+		net_udp_rx.close(); net_udp_rx = null
 
 
 func _toggle_net_duel_mode() -> void:
@@ -4232,9 +4565,12 @@ func _toggle_net_duel_mode() -> void:
 		return
 	net_duel_only = not net_duel_only
 	if btn_net_mode_toggle:
-		btn_net_mode_toggle.text = "РЕЖИМ БОЯ: ДУЭЛЬ 1v1  (БЕЗ БОТОВ И ПВО)" if net_duel_only else "РЕЖИМ БОЯ: 6 × 6  (С БОТАМИ И ПВО)"
+		btn_net_mode_toggle.text = "ФОРМАТ: 1 × 1 ДУЭЛЬ  (БЕЗ БОТОВ)" if net_duel_only else "ФОРМАТ: 6 × 6  (БОТЫ + ПВО)"
+	_append_net_chat("ЛОББИ", "Режим боя: %s" % ("1×1 Дуэль" if net_duel_only else "6×6 + ПВО"))
 	if net_mode == "host" and net_friend_id != 0:
 		_rpc_host_pick_ac.rpc_id(net_friend_id, selected_ac_id, net_duel_only)
+		_push_lobby_meta()
+	_update_net_ui()
 
 
 func _try_upnp_forward(port: int) -> void:
@@ -4267,9 +4603,12 @@ func _host_online_lobby() -> void:
 		net_peer = null; _update_net_ui("[ ! ] Ошибка запуска сервера на порту %d (код %d)" % [port, err]); return
 	multiplayer.multiplayer_peer = net_peer
 	net_mode = "host"; net_friend_id = 0; selected_faction = "RU"
+	net_host_name = settings.callsign; net_friend_name = "ОЖИДАНИЕ..."
+	net_host_ready = false; net_client_ready = false; net_ping_ms = -1; net_disc_timer = 1.2
 	if String(AircraftSpecs.find_spec("RU", selected_ac_id)["id"]) != selected_ac_id: selected_ac_id = "su35"
 	net_host_ac_id = selected_ac_id
 	_refresh_menu_cards(); _rebuild_hangar_preview()
+	_append_net_chat("СИСТЕМА", "Лобби создано (%s:%d). Маяк LAN/Radmin активен." % [_get_local_lan_ip(), port])
 	_update_net_ui("ЛОББИ СОЗДАНО (1/2)  ·  ХОСТ: ВКС РФ  ·  IP %s:%d" % [_get_local_lan_ip(), port])
 	# Non-blocking background UPnP attempt for direct internet play!
 	if net_upnp_thread != null and net_upnp_thread.is_started():
@@ -4289,8 +4628,11 @@ func _join_online_lobby() -> void:
 		net_peer = null; _update_net_ui("[ ! ] Не удалось подключиться к %s:%d" % [ip_s, port]); return
 	multiplayer.multiplayer_peer = net_peer
 	net_mode = "client"; selected_faction = "US"
+	net_friend_name = settings.callsign; net_host_name = "ПОДКЛЮЧЕНИЕ..."
+	net_host_ready = false; net_client_ready = false; net_ping_ms = -1
 	if String(AircraftSpecs.find_spec("US", selected_ac_id)["id"]) != selected_ac_id: selected_ac_id = "f22"
 	_refresh_menu_cards(); _rebuild_hangar_preview()
+	_append_net_chat("СИСТЕМА", "Подключение к %s:%d..." % [ip_s, port])
 	_update_net_ui("[ ... ] ПОДКЛЮЧЕНИЕ К %s:%d (USAF)..." % [ip_s, port])
 
 
@@ -4298,11 +4640,15 @@ func _leave_online_lobby() -> void:
 	if net_peer != null:
 		net_peer.close(); net_peer = null
 	multiplayer.multiplayer_peer = null
+	_close_udp_discovery()
 	net_mode = "solo"; net_friend_id = 0; remote_player_jet = null
-	_update_net_ui("ОФФЛАЙН (СОЛО 6 НА 6 · 6-DOF · ПВО)")
+	net_host_name = settings.callsign; net_friend_name = "ОЖИДАНИЕ..."
+	net_host_ready = false; net_client_ready = false; net_ping_ms = -1
+	_update_net_ui("ОФФЛАЙН  //  СОЛО 6 × 6  ·  6-DOF  ·  ПВО")
 
 
 func _exit_tree() -> void:
+	_close_udp_discovery()
 	if net_upnp_thread != null and net_upnp_thread.is_started():
 		net_upnp_thread.wait_to_finish()
 		net_upnp_thread = null
@@ -4310,15 +4656,53 @@ func _exit_tree() -> void:
 
 func _update_net_ui(status_msg: String = "") -> void:
 	if lbl_net_status and status_msg != "": lbl_net_status.text = status_msg
+	var is_conn := (net_mode == "host" and net_friend_id != 0) or (net_mode == "client" and net_peer != null and net_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED)
+	if lbl_net_slot_host != null:
+		var h_id := selected_ac_id if (net_mode == "host" or (net_mode == "solo" and selected_faction == "RU")) else net_host_ac_id
+		var h_sp := AircraftSpecs.find_spec("RU", h_id)
+		var h_nm := settings.callsign if (net_mode == "host" or net_mode == "solo") else net_host_name
+		lbl_net_slot_host.text = "%s\n%s  ·  %d км/ч" % [h_nm, String(h_sp["name"]), int(h_sp["kmh"])]
+	if lbl_net_slot_client != null:
+		if net_mode == "client":
+			var c_sp := AircraftSpecs.find_spec("US", selected_ac_id)
+			lbl_net_slot_client.text = "%s\n%s  ·  %d км/ч" % [settings.callsign, String(c_sp["name"]), int(c_sp["kmh"])]
+		elif net_mode == "host" and net_friend_id != 0:
+			var f_sp := AircraftSpecs.find_spec("US", net_friend_ac_id)
+			lbl_net_slot_client.text = "%s\n%s  ·  %d км/ч" % [net_friend_name, String(f_sp["name"]), int(f_sp["kmh"])]
+		else:
+			lbl_net_slot_client.text = "ПУСТОЙ СЛОТ\nОжидание подключения игрока 2..."
+	if lbl_net_badge_host != null:
+		var hb_txt := "● ГОТОВ" if net_host_ready else ("● В ЛОББИ" if net_mode != "solo" else "● ЛОКАЛЬНО")
+		lbl_net_badge_host.text = hb_txt
+		lbl_net_badge_host.add_theme_color_override("font_color", Color(0.32, 0.96, 0.54) if net_host_ready else Color(0.94, 0.72, 0.24))
+	if lbl_net_badge_client != null:
+		var cb_txt := "● ГОТОВ" if net_client_ready else ("● В СЕТИ" if is_conn else "○ ОЖИДАНИЕ")
+		lbl_net_badge_client.text = cb_txt
+		lbl_net_badge_client.add_theme_color_override("font_color", Color(0.32, 0.96, 0.54) if net_client_ready else (Color(0.42, 0.84, 1.0) if is_conn else Color(0.56, 0.52, 0.46)))
+	if lbl_net_ping != null:
+		if is_conn and net_ping_ms >= 0:
+			lbl_net_ping.text = "PING\n%d мс" % net_ping_ms
+			lbl_net_ping.add_theme_color_override("font_color", Color(0.32, 0.96, 0.54) if net_ping_ms < 65 else (Color(0.96, 0.76, 0.20) if net_ping_ms < 140 else Color(1.0, 0.32, 0.24)))
+		else:
+			lbl_net_ping.text = "VS\n%s" % ("1×1" if net_duel_only else "6×6")
+			lbl_net_ping.add_theme_color_override("font_color", Color(0.94, 0.68, 0.20))
+	if btn_net_ready != null:
+		btn_net_ready.visible = (net_mode != "solo")
+		var my_rdy := net_host_ready if net_mode == "host" else net_client_ready
+		btn_net_ready.text = "✓ ГОТОВ К ВЫЛЕТУ  (ОТМЕНИТЬ)" if my_rdy else "ПОДТВЕРДИТЬ ГОТОВНОСТЬ"
+	if btn_net_score_limit != null:
+		btn_net_score_limit.disabled = (net_mode == "client")
+		btn_net_score_limit.text = "ЛИМИТ: %d ОЧК." % settings.net_score_limit
 	if btn_net_start:
 		btn_net_start.visible = (net_mode == "host"); btn_net_start.disabled = (net_friend_id == 0)
-		btn_net_start.text = "ЗАПУСТИТЬ ОНЛАЙН  (2/2)" if net_friend_id != 0 else "ОЖИДАНИЕ ДРУГА  (1/2)..."
+		var both_rdy := net_host_ready and net_client_ready
+		btn_net_start.text = ("СТАРТ БОЯ  (2/2 · ВСЕ ГОТОВЫ!)" if both_rdy else "ЗАПУСТИТЬ ОНЛАЙН  (2/2)") if net_friend_id != 0 else "ОЖИДАНИЕ ДРУГА  (1/2)..."
 	if btn_net_leave: btn_net_leave.visible = (net_mode != "solo")
 	if btn_net_host: btn_net_host.disabled = (net_mode != "solo")
 	if btn_net_join: btn_net_join.disabled = (net_mode != "solo")
 	if btn_net_mode_toggle:
 		btn_net_mode_toggle.disabled = (net_mode == "client")
-		btn_net_mode_toggle.text = "РЕЖИМ БОЯ: ДУЭЛЬ 1v1  (БЕЗ БОТОВ И ПВО)" if net_duel_only else "РЕЖИМ БОЯ: 6 × 6  (С БОТАМИ И ПВО)"
+		btn_net_mode_toggle.text = "ФОРМАТ: 1 × 1 ДУЭЛЬ  (БЕЗ БОТОВ)" if net_duel_only else "ФОРМАТ: 6 × 6  (БОТЫ + ПВО)"
 	if btn_start_main:
 		if net_mode == "host":
 			btn_start_main.text = "СТАРТ ОНЛАЙН  //  2/2" if net_friend_id != 0 else "ОЖИДАНИЕ ДРУГА..."
@@ -4333,19 +4717,30 @@ func _update_net_ui(status_msg: String = "") -> void:
 func _on_net_peer_connected(id: int) -> void:
 	if net_mode == "host":
 		net_friend_id = id
+		net_client_ready = false
+		net_ping_timer = 1.0
 		_rpc_host_pick_ac.rpc_id(id, selected_ac_id, net_duel_only)
+		_push_lobby_meta()
+		_append_net_chat("СИСТЕМА", "Игрок 2 (USAF) подключился к брифингу!")
 		_update_net_ui("[ OK ] ДРУГ ПОДКЛЮЧЁН (2/2)  ·  ВЫБИРАЙТЕ БОРТЫ И ЖМИТЕ СТАРТ")
 
 
 func _on_net_peer_disconnected(id: int) -> void:
 	if net_mode == "host" and id == net_friend_id:
 		net_friend_id = 0
+		net_friend_name = "ОЖИДАНИЕ..."
+		net_client_ready = false; net_ping_ms = -1
 		if remote_player_jet: remote_player_jet.is_remote_human = false; remote_player_jet = null
+		_append_net_chat("СИСТЕМА", "Игрок 2 отключился — борт передан боту.")
 		_update_net_ui("[ ! ] ДРУГ ОТКЛЮЧИЛСЯ — БОРТ ПЕРЕДАН БОТУ")
 
 
 func _on_net_connected_ok() -> void:
+	net_client_ready = false
+	net_ping_timer = 1.0
 	_rpc_client_pick_ac.rpc_id(1, selected_ac_id)
+	_push_lobby_meta()
+	_append_net_chat("СИСТЕМА", "Успешное подключение к хосту (вы за USAF)!")
 	_update_net_ui("[ OK ] ПОДКЛЮЧЕНО (2/2)  ·  ВЫ ЗА USAF  ·  ОЖИДАЙТЕ СТАРТА")
 
 
@@ -4377,7 +4772,8 @@ func _send_net_sync() -> void:
 		var snap := []
 		for idx_j in range(jets.size()):
 			var sj: AircraftSpecs.Jet = jets[idx_j]
-			snap.append([idx_j, sj.pos, sj.rot.get_rotation_quaternion(), sj.speed, sj.throttle, sj.afterburner, sj.hp, sj.state, sj.gear_down, sj.cobra_phase])
+			var tmask := (1 if sj.wing_l_torn else 0) | (2 if sj.wing_r_torn else 0) | (4 if sj.tail_torn else 0)
+			snap.append([idx_j, sj.pos, sj.rot.get_rotation_quaternion(), sj.speed, sj.throttle, sj.afterburner, sj.hp, sj.state, sj.gear_down, sj.cobra_phase, sj.airbrake, tmask])
 		var gt_mask := 0
 		for gi in range(mini(ground_targets.size(), 60)):
 			if bool(ground_targets[gi]["alive"]):
@@ -4404,8 +4800,47 @@ func _rpc_host_pick_ac(ac_id: String, duel_only: bool) -> void:
 		_update_net_ui("[ OK ] ПОДКЛЮЧЕНО  ·  ХОСТ (ВКС РФ): %s  ·  %s" % [ac_id.to_upper(), mode_s])
 
 
+@rpc("any_peer", "reliable")
+func _rpc_lobby_meta(is_host: bool, cs: String, ac_id: String, rdy: bool, duel_only: bool, score_lim: int) -> void:
+	var clean_cs := cs.strip_edges().left(16).to_upper()
+	if clean_cs == "": clean_cs = "PILOT"
+	if is_host and net_mode == "client":
+		net_host_name = clean_cs
+		net_host_ac_id = ac_id
+		net_host_ready = rdy
+		net_duel_only = duel_only
+		settings.net_score_limit = clampi(score_lim, 5, 50)
+		_update_net_ui()
+	elif (not is_host) and net_mode == "host":
+		net_friend_name = clean_cs
+		net_friend_ac_id = ac_id
+		net_client_ready = rdy
+		_update_net_ui()
+
+
+@rpc("any_peer", "reliable")
+func _rpc_lobby_chat(sender: String, msg: String) -> void:
+	_append_net_chat(sender.left(16), msg.left(120))
+
+
+@rpc("any_peer", "unreliable")
+func _rpc_net_ping(t_ms: int) -> void:
+	var from_id := multiplayer.get_remote_sender_id()
+	if from_id > 0:
+		_rpc_net_pong.rpc_id(from_id, t_ms)
+
+
+@rpc("any_peer", "unreliable")
+func _rpc_net_pong(t_ms: int) -> void:
+	net_ping_ms = clampi(Time.get_ticks_msec() - t_ms, 0, 9999)
+	if not running or paused:
+		_update_net_ui()
+
+
 @rpc("authority", "call_local", "reliable")
 func _rpc_start_online_match(ru_ids: Array, us_ids: Array, weather_k: String, seed_val: int, duel_only: bool = false) -> void:
+	_close_udp_discovery()
+	net_host_ready = false; net_client_ready = false
 	settings.weather = weather_k
 	net_duel_only = duel_only
 	if net_mode == "client": selected_faction = "US"; selected_ac_id = String(us_ids[0])
@@ -4454,6 +4889,19 @@ func _rpc_sync_world_state(jets_snap: Array, sc_ru: int, sc_us: int, gk_ru: int,
 		j.hp = float(item[6]); j.state = String(item[7]); j.gear_down = bool(item[8])
 		if item.size() > 9:
 			j.cobra_phase = int(item[9])
+		if item.size() > 10:
+			j.airbrake = bool(item[10])
+		if item.size() > 11:
+			var tm_s := int(item[11])
+			var wl_t := (tm_s & 1) != 0
+			var wr_t := (tm_s & 2) != 0
+			var tl_t := (tm_s & 4) != 0
+			if wl_t != j.wing_l_torn or wr_t != j.wing_r_torn or tl_t != j.tail_torn:
+				j.wing_l_torn = wl_t; j.wing_r_torn = wr_t; j.tail_torn = tl_t
+				if wl_t: j.wing_l_cut = minf(j.wing_l_cut, 2.8)
+				if wr_t: j.wing_r_cut = minf(j.wing_r_cut, 2.8)
+				if tl_t: j.tail_cut = minf(j.tail_cut, 5.2)
+				j.update_damage_shader()
 		j.root.visible = (j.state != "dead")
 
 
@@ -4561,8 +5009,21 @@ func _update_storm_rain_and_lightning(dt: float, in_hangar: bool) -> void:
 			rain_overlay_mat.set_shader_parameter("speed_factor", spd_f)
 			if cam != null and sun_light != null:
 				var sun_dir := sun_light.global_transform.basis.z.normalized()
-				var sx := clampf(0.5 + sun_dir.dot(cam.global_transform.basis.x) * 0.55, 0.08, 0.92)
+				var cam_fwd := -cam.global_transform.basis.z
+				var sun_dot := sun_dir.dot(cam_fwd)
+				var vp_sz := get_viewport().get_visible_rect().size
+				var sx := clampf(0.5 + sun_dir.dot(cam.global_transform.basis.x) * 0.55, -0.25, 1.25)
+				var sy := clampf(0.5 - sun_dir.dot(cam.global_transform.basis.y) * 0.55, -0.25, 1.25)
+				var sun_far := cam.global_position + sun_dir * 50000.0
+				if sun_dot > 0.12 and vp_sz.x > 1.0 and vp_sz.y > 1.0 and not cam.is_position_behind(sun_far):
+					var sp := cam.unproject_position(sun_far)
+					sx = clampf(sp.x / vp_sz.x, -0.35, 1.35)
+					sy = clampf(sp.y / vp_sz.y, -0.35, 1.35)
+				var edge_fade := clampf(1.0 - maxf(0.0, maxf(absf(sx - 0.5) - 0.52, absf(sy - 0.5) - 0.52)) * 2.4, 0.0, 1.0)
+				var s_vis := clampf((sun_dot - 0.15) / 0.50, 0.0, 1.0) * edge_fade
 				rain_overlay_mat.set_shader_parameter("sun_screen_x", sx)
+				rain_overlay_mat.set_shader_parameter("sun_screen_y", sy)
+				rain_overlay_mat.set_shader_parameter("sun_visible", s_vis)
 
 	# In hangar, gently spawn rolling golden wind-blown dust wisps across the far apron behind the jet!
 	if in_hangar and not is_ulq and vfx != null:
@@ -4622,7 +5083,7 @@ func trigger_ejection() -> void:
 	world_root.add_child(can_root)
 
 	# 2. Spawn full-scale detailed articulated 3D pilot + K-36D / ACES II rocket ejection seat!
-	var built := AircraftBuilder.build_detailed_pilot_and_seat(fac)
+	var built := AircraftBuilder.build_detailed_pilot_and_seat(fac, String(p.spec.get("id", "")) if p != null else "")
 	var p_root: Node3D = built["root"]
 	var seat_n: Node3D = built["seat"]
 	var rockets_n: Node3D = built["rockets"]

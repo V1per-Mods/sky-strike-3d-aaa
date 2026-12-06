@@ -289,6 +289,7 @@ class Jet:
 	var wing_l_node: Node3D
 	var wing_r_node: Node3D
 	var cockpit_node: Node3D
+	var cockpit_refs: Dictionary = {}
 	var wingtip_local: Vector3 = Vector3(10.0, 0.0, 4.0)
 
 	# Animated aerodynamic control surfaces

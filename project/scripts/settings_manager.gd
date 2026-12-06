@@ -47,11 +47,23 @@ const ACTION_DEFS := [
 ]
 
 const RESOLUTION_OPTIONS := [
-	["native",    "Родное экрана"],
+	["native",    "Родное монитора"],
+	["640x360",   "640 × 360 (nHD · пиксели)"],
+	["854x480",   "854 × 480 (FWVGA)"],
+	["960x540",   "960 × 540 (qHD)"],
 	["1280x720",  "1280 × 720 (HD)"],
+	["1366x768",  "1366 × 768 (WXGA)"],
 	["1600x900",  "1600 × 900 (HD+)"],
 	["1920x1080", "1920 × 1080 (Full HD)"],
 	["2560x1440", "2560 × 1440 (2K QHD)"],
+	["3840x2160", "3840 × 2160 (4K UHD)"],
+]
+
+const PIXEL_SCALE_OPTIONS := [
+	["auto",        "Авто (по режиму AA / FSR 2.2)"],
+	["fsr1",        "AMD FSR 1.0 (чёткий апскейл)"],
+	["bilinear",    "Билинейное (мягкое)"],
+	["pixel_crisp", "Реальные пиксели (Nearest · 1:1)"],
 ]
 
 const FPS_OPTIONS := [0, 60, 90, 120, 144, 240]
@@ -103,7 +115,12 @@ var ray_tracing_enabled: bool = false    # Real-time SDFGI + RT Reflections (Vul
 var frustum_culling_enabled: bool = true # Stream world, clouds & lights only in camera FOV!
 var msaa_level: int = 0                  # Legacy alias kept synced with aa_mode
 var resolution: String = "native"
-var window_mode: String = "maximized"    # windowed | maximized | borderless | fullscreen
+var pixel_scale_mode: String = "auto"      # auto | fsr1 | bilinear | pixel_crisp
+var window_mode: String = "maximized"      # windowed | maximized | borderless | fullscreen
+var last_render_px: Vector2i = Vector2i(1920, 1080)
+var last_eff_scale: float = 1.0
+var callsign: String = ""                  # Online lobby pilot callsign (persisted!)
+var net_score_limit: int = 15              # Online match score limit (10 / 15 / 20 / 30)
 var vsync_enabled: bool = true
 var fps_limit: int = 0                   # 0 = unlimited
 var weather: String = "clear"            # Locked: bright high-noon sunny desert daylight
@@ -233,7 +250,7 @@ func load_settings(path: String = CONFIG_PATH) -> void:
 		terrain_detail = clampi(int(cfg.get_value("graphics", "terrain_detail", terrain_detail)), 0, 2)
 		water_quality = clampi(int(cfg.get_value("graphics", "water_quality", water_quality)), 0, 3)
 		draw_distance = clampf(float(cfg.get_value("graphics", "draw_distance", draw_distance)), 28000.0, 96000.0)
-		render_scale = clampf(float(cfg.get_value("graphics", "render_scale", render_scale)), 0.50, 1.0)
+		render_scale = clampf(float(cfg.get_value("graphics", "render_scale", render_scale)), 0.25, 2.0)
 		aa_mode = String(cfg.get_value("graphics", "aa_mode", aa_mode))
 		fsr_sharpness = clampf(float(cfg.get_value("graphics", "fsr_sharpness", fsr_sharpness)), 0.0, 2.0)
 		anisotropy = clampi(int(cfg.get_value("graphics", "anisotropy", anisotropy)), 0, 4)
@@ -253,6 +270,9 @@ func load_settings(path: String = CONFIG_PATH) -> void:
 		frustum_culling_enabled = bool(cfg.get_value("graphics", "frustum_culling_enabled", frustum_culling_enabled))
 		msaa_level = clampi(int(cfg.get_value("graphics", "msaa_level", msaa_level)), 0, 2)
 		resolution = String(cfg.get_value("graphics", "resolution", resolution))
+		pixel_scale_mode = String(cfg.get_value("graphics", "pixel_scale_mode", pixel_scale_mode))
+		if pixel_scale_mode not in ["auto", "fsr1", "bilinear", "pixel_crisp"]:
+			pixel_scale_mode = "auto"
 		window_mode = String(cfg.get_value("graphics", "window_mode", window_mode))
 		vsync_enabled = bool(cfg.get_value("graphics", "vsync_enabled", vsync_enabled))
 		fps_limit = clampi(int(cfg.get_value("graphics", "fps_limit", fps_limit)), 0, 300)
@@ -273,6 +293,11 @@ func load_settings(path: String = CONFIG_PATH) -> void:
 			last_role = "pilot"
 		net_last_ip = String(cfg.get_value("online", "last_ip", net_last_ip))
 		net_last_port = clampi(int(cfg.get_value("online", "last_port", net_last_port)), 1024, 65535)
+		callsign = String(cfg.get_value("online", "callsign", callsign)).strip_edges().left(16)
+		net_score_limit = clampi(int(cfg.get_value("online", "score_limit", net_score_limit)), 5, 50)
+	if callsign == "":
+		var uenv := OS.get_environment("USERNAME").strip_edges().left(12).to_upper()
+		callsign = uenv if uenv != "" else "PILOT-01"
 	apply_input_map()
 	apply_audio()
 
@@ -322,6 +347,7 @@ func save_settings(path: String = CONFIG_PATH) -> int:
 	cfg.set_value("graphics", "frustum_culling_enabled", frustum_culling_enabled)
 	cfg.set_value("graphics", "msaa_level", msaa_level)
 	cfg.set_value("graphics", "resolution", resolution)
+	cfg.set_value("graphics", "pixel_scale_mode", pixel_scale_mode)
 	cfg.set_value("graphics", "window_mode", window_mode)
 	cfg.set_value("graphics", "vsync_enabled", vsync_enabled)
 	cfg.set_value("graphics", "fps_limit", fps_limit)
@@ -338,6 +364,8 @@ func save_settings(path: String = CONFIG_PATH) -> int:
 	cfg.set_value("hangar", "role", last_role)
 	cfg.set_value("online", "last_ip", net_last_ip)
 	cfg.set_value("online", "last_port", net_last_port)
+	cfg.set_value("online", "callsign", callsign)
+	cfg.set_value("online", "score_limit", net_score_limit)
 	return cfg.save(path)
 
 
@@ -492,8 +520,150 @@ func _set_bus_linear(bname: String, lin: float) -> void:
 	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(0.001, v)))
 
 
+static func get_monitor_info() -> Dictionary:
+	if DisplayServer.get_name() == "headless":
+		return {"screen": 0, "size": Vector2i(1920, 1080), "usable": Rect2i(0, 0, 1920, 1040), "hz": 60.0, "dpi": 96, "count": 1}
+	var scr := DisplayServer.window_get_current_screen()
+	if scr < 0:
+		scr = 0
+	var sz := DisplayServer.screen_get_size(scr)
+	if sz.x <= 0 or sz.y <= 0:
+		sz = Vector2i(1920, 1080)
+	var usable := DisplayServer.screen_get_usable_rect(scr)
+	var hz := DisplayServer.screen_get_refresh_rate(scr)
+	if hz <= 1.0:
+		hz = 60.0
+	return {
+		"screen": scr,
+		"size": sz,
+		"usable": usable,
+		"hz": hz,
+		"dpi": DisplayServer.screen_get_dpi(scr),
+		"count": maxi(1, DisplayServer.get_screen_count()),
+	}
+
+
+static func get_available_resolutions() -> Array:
+	var mi := get_monitor_info()
+	var msz: Vector2i = mi["size"]
+	var hz: float = float(mi["hz"])
+	var aspect := float(msz.x) / maxf(1.0, float(msz.y))
+	var res_list: Array = [
+		["native", "Родное монитора (%d × %d · %.0f Гц)" % [msz.x, msz.y, hz]]
+	]
+	var cands: Array = [
+		[640, 360, "nHD"],
+		[854, 480, "480p"],
+		[960, 540, "qHD"],
+		[1280, 720, "HD"],
+		[1366, 768, "WXGA"],
+		[1600, 900, "HD+"],
+		[1920, 1080, "Full HD"],
+		[2560, 1440, "2K QHD"],
+		[3840, 2160, "4K UHD"],
+	]
+	if absf(aspect - 1.6) < 0.08:
+		cands.append_array([[1280, 800, "16:10"], [1440, 900, "16:10"], [1680, 1050, "16:10"], [1920, 1200, "WUXGA"], [2560, 1600, "WQXGA"]])
+	elif aspect > 2.05:
+		cands.append_array([[2560, 1080, "21:9 FHD"], [3440, 1440, "21:9 QHD"]])
+	elif aspect < 1.45:
+		cands.append_array([[1024, 768, "4:3"], [1280, 960, "4:3"], [1440, 1080, "4:3"]])
+	var seen := {}
+	var has_exact := false
+	for c in cands:
+		if int(c[0]) == msz.x and int(c[1]) == msz.y:
+			has_exact = true
+			break
+	if not has_exact:
+		cands.append([msz.x, msz.y, "Монитор"])
+	cands.sort_custom(func(a, b): return (int(a[0]) * int(a[1])) < (int(b[0]) * int(b[1])))
+	for c in cands:
+		var w := int(c[0]); var h := int(c[1]); var tag := String(c[2])
+		var key := "%dx%d" % [w, h]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		# Allow native & below, plus up to 2.0x height for real supersampling (SSAA/DSR)
+		if float(h) > float(msz.y) * 2.02:
+			continue
+		var suf := ""
+		if w == msz.x and h == msz.y:
+			suf = "  [РОДНОЕ]"
+		elif w > msz.x or h > msz.y:
+			suf = "  [SSAA]"
+		res_list.append([key, "%d × %d (%s)%s" % [w, h, tag, suf]])
+	return res_list
+
+
+func parse_target_resolution() -> Vector2i:
+	var msz: Vector2i = get_monitor_info()["size"]
+	if resolution == "native" or not ("x" in resolution):
+		return msz
+	var parts := resolution.split("x")
+	if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+		return Vector2i(clampi(int(parts[0]), 320, 7680), clampi(int(parts[1]), 200, 4320))
+	return msz
+
+
+func format_live_display_info(viewport: Viewport) -> String:
+	var mi := get_monitor_info()
+	var msz: Vector2i = mi["size"]
+	var hz: float = float(mi["hz"])
+	var wsz := Vector2i(msz.x, msz.y)
+	if viewport != null:
+		var vs := viewport.get_visible_rect().size
+		if vs.x > 0 and vs.y > 0:
+			wsz = Vector2i(int(round(vs.x)), int(round(vs.y)))
+	var rpx := last_render_px
+	var mp := float(rpx.x * rpx.y) / 1000000.0
+	var pm_lbl := "NEAREST 1:1" if pixel_scale_mode == "pixel_crisp" else ("FSR 1.0" if pixel_scale_mode == "fsr1" else ("BILINEAR" if pixel_scale_mode == "bilinear" else aa_mode.to_upper()))
+	return "МОНИТОР #%d: %d×%d @ %.0f Гц  |  ОКНО: %d×%d  |  РЕНДЕР 3D: %d×%d px (%.0f%% · %.2f MP · %s)" % [
+		int(mi["screen"]) + 1, msz.x, msz.y, hz, wsz.x, wsz.y, rpx.x, rpx.y, last_eff_scale * 100.0, mp, pm_lbl
+	]
+
+
 func apply_display(viewport: Viewport) -> void:
 	Engine.max_fps = fps_limit
+	var is_headless := (DisplayServer.get_name() == "headless")
+	var cli_locked := false
+	for arg in OS.get_cmdline_args():
+		if arg == "--windowed" or arg.begins_with("--resolution"):
+			cli_locked = true
+			break
+
+	var target_res := parse_target_resolution()
+	var mi := get_monitor_info()
+	var msz: Vector2i = mi["size"]
+
+	# 1. Apply real OS window mode & physical size BEFORE computing effective 3D render scale!
+	if not is_headless and not cli_locked:
+		DisplayServer.window_set_vsync_mode(
+			DisplayServer.VSYNC_ENABLED if vsync_enabled else DisplayServer.VSYNC_DISABLED
+		)
+		match window_mode:
+			"fullscreen":
+				if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+					DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+			"borderless":
+				if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN:
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+			"maximized":
+				if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_MAXIMIZED:
+					DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+			_:
+				if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
+					DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+				var u: Rect2i = mi["usable"]
+				var fit_w := mini(target_res.x, maxi(640, u.size.x))
+				var fit_h := mini(target_res.y, maxi(360, u.size.y - 24))
+				var win_sz := Vector2i(fit_w, fit_h)
+				if DisplayServer.window_get_size() != win_sz:
+					DisplayServer.window_set_size(win_sz)
+					DisplayServer.window_set_position(u.position + (u.size - win_sz) / 2)
+
 	if viewport != null:
 		viewport.use_debanding = debanding_enabled
 		viewport.fsr_sharpness = clampf(fsr_sharpness, 0.0, 2.0)
@@ -505,84 +675,93 @@ func apply_display(viewport: Viewport) -> void:
 			"high": viewport.mesh_lod_threshold = 0.85
 			_: viewport.mesh_lod_threshold = 0.45
 
-		# Apply Godot 4.7.2 FSR 2.2 / TAA / MSAA / FXAA (eliminates flickering specular dots!)
+		# Compute ACTUAL Vulkan 3D pixel scale from chosen resolution x manual render_scale in ALL modes!
+		var base_win := msz
+		if cli_locked and not is_headless:
+			var cur_ws := DisplayServer.window_get_size()
+			if cur_ws.x > 100 and cur_ws.y > 100:
+				base_win = cur_ws
+		elif window_mode == "windowed" and not is_headless:
+			var u2: Rect2i = mi["usable"]
+			base_win = Vector2i(mini(target_res.x, maxi(640, u2.size.x)), mini(target_res.y, maxi(360, u2.size.y - 24)))
+		elif window_mode == "maximized" and not is_headless:
+			var u3: Rect2i = mi["usable"]
+			if u3.size.x > 100 and u3.size.y > 100:
+				base_win = u3.size
+
+		var user_rs := clampf(render_scale, 0.25, 2.0)
+		var res_ratio := 1.0
+		if resolution != "native":
+			res_ratio = clampf(float(target_res.y) / maxf(1.0, float(base_win.y)), 0.25, 2.0)
+
+		var win_node := viewport as Window
+		if win_node != null:
+			# Keep UI/HUD 100% readable & clickable at all resolutions (even 640x360!)
+			win_node.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+			win_node.content_scale_size = Vector2i.ZERO
+			win_node.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST if pixel_scale_mode == "pixel_crisp" else Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR
+
+		var eff_scale := clampf(res_ratio * user_rs, 0.25, 2.0)
+		last_eff_scale = eff_scale
+		last_render_px = Vector2i(maxi(160, int(round(float(base_win.x) * eff_scale))), maxi(90, int(round(float(base_win.y) * eff_scale))))
+
+		# Reset AA cleanly BEFORE setting scaling_3d_mode (prevents FSR2 + TAA warning!)
 		viewport.msaa_3d = Viewport.MSAA_DISABLED
 		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 		viewport.use_taa = false
-		var eff_scale := clampf(render_scale, 0.50, 1.0)
-		match aa_mode:
-			"off":
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if eff_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
-				viewport.scaling_3d_scale = eff_scale
-			"fxaa":
-				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if eff_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
-				viewport.scaling_3d_scale = eff_scale
-			"taa":
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-				viewport.scaling_3d_scale = eff_scale
-				viewport.use_taa = true
-				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-			"fsr2_native":
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
-				viewport.scaling_3d_scale = 1.0
-				render_scale = 1.0
-			"fsr2_quality":
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
-				viewport.scaling_3d_scale = 0.67
-				render_scale = 0.67
-			"fsr2_balanced":
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
-				viewport.scaling_3d_scale = 0.59
-				render_scale = 0.59
-			"fsr2_perf":
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
-				viewport.scaling_3d_scale = 0.50
-				render_scale = 0.50
-			"msaa2":
-				viewport.msaa_3d = Viewport.MSAA_2X
-				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-				viewport.scaling_3d_scale = eff_scale
-			"msaa4_taa":
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-				viewport.scaling_3d_scale = eff_scale
-				viewport.msaa_3d = Viewport.MSAA_4X
-				viewport.use_taa = true
-			_:
-				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-				viewport.scaling_3d_scale = eff_scale
-				viewport.use_taa = true
+		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 
-	# Never resize/switch fullscreen in headless mode or when user passes --windowed CLI tests
-	if DisplayServer.get_name() == "headless":
-		return
-	for arg in OS.get_cmdline_args():
-		if arg == "--windowed" or arg.begins_with("--resolution"):
-			return
-
-	DisplayServer.window_set_vsync_mode(
-		DisplayServer.VSYNC_ENABLED if vsync_enabled else DisplayServer.VSYNC_DISABLED
-	)
-	match window_mode:
-		"fullscreen":
-			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
-		"borderless":
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-		"maximized":
-			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
-		_:
-			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-			if resolution != "native" and "x" in resolution:
-				var parts := resolution.split("x")
-				if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
-					var sz := Vector2i(int(parts[0]), int(parts[1]))
-					DisplayServer.window_set_size(sz)
-					var scr := DisplayServer.screen_get_size()
-					DisplayServer.window_set_position((scr - sz) / 2)
+		var want_fsr2 := aa_mode in ["fsr2_native", "fsr2_quality", "fsr2_balanced", "fsr2_perf"]
+		if pixel_scale_mode == "pixel_crisp":
+			# Raw un-antialiased exact 3D pixels (FSR1 max sharpness if < 1.0, zero blur/TAA!)
+			viewport.fsr_sharpness = 0.0
+			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if eff_scale < 0.995 else Viewport.SCALING_3D_MODE_BILINEAR
+			viewport.scaling_3d_scale = eff_scale
+		elif pixel_scale_mode == "fsr1" and eff_scale < 0.995:
+			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+			viewport.scaling_3d_scale = eff_scale
+			if aa_mode in ["fxaa", "taa", "msaa2"]:
+				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		elif pixel_scale_mode == "bilinear":
+			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+			viewport.scaling_3d_scale = eff_scale
+			if aa_mode in ["taa", "msaa4_taa"]:
+				viewport.use_taa = true
+			elif aa_mode == "fxaa":
+				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+		elif want_fsr2 and eff_scale <= 1.001:
+			# Godot FSR 2.2 accepts 0.25 .. 1.0 (honors user's real resolution & render_scale!)
+			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+			viewport.scaling_3d_scale = clampf(eff_scale, 0.25, 1.0)
+		elif want_fsr2 and eff_scale > 1.001:
+			# Real supersampling (> 100%, e.g. 1440p/4K SSAA on a 1080p monitor) via bilinear downsample + TAA!
+			viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+			viewport.scaling_3d_scale = eff_scale
+			viewport.use_taa = true
+		else:
+			match aa_mode:
+				"off":
+					viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if eff_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+					viewport.scaling_3d_scale = eff_scale
+				"fxaa":
+					viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+					viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if eff_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+					viewport.scaling_3d_scale = eff_scale
+				"taa":
+					viewport.scaling_3d_scale = eff_scale
+					viewport.use_taa = true
+					viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+				"msaa2":
+					viewport.msaa_3d = Viewport.MSAA_2X
+					viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+					viewport.scaling_3d_scale = eff_scale
+				"msaa4_taa":
+					viewport.scaling_3d_scale = eff_scale
+					viewport.msaa_3d = Viewport.MSAA_4X
+					viewport.use_taa = true
+				_:
+					viewport.scaling_3d_scale = eff_scale
+					viewport.use_taa = true
 
 
 func apply_shadow_size(sun: DirectionalLight3D) -> void:
