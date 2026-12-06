@@ -174,14 +174,14 @@ func build_pools(world_root: Node3D, detail_level: int = 1) -> void:
 	bullet_idx = 0; smoke_idx = 0; flare_idx = 0; flak_idx = 0
 	expl_idx = 0; expl_light_idx = 0; debris_idx = 0; crater_idx = 0; vapor_idx = 0
 
-	var b_cnt := 180
-	var s_cnt := 220 if detail_level == 0 else (340 if detail_level == 1 else 440)
-	var f_cnt := 72
-	var fk_cnt := 38
-	var ex_cnt := 22
-	var db_cnt := 76
-	var cr_cnt := 28
-	var vp_cnt := 10
+	var b_cnt := 96 if detail_level < 0 else 180
+	var s_cnt := 96 if detail_level < 0 else (200 if detail_level == 0 else (340 if detail_level == 1 else 440))
+	var f_cnt := 40 if detail_level < 0 else 72
+	var fk_cnt := 18 if detail_level < 0 else 38
+	var ex_cnt := 12 if detail_level < 0 else 22
+	var db_cnt := 28 if detail_level < 0 else 76
+	var cr_cnt := 10 if detail_level < 0 else 28
+	var vp_cnt := 0 if detail_level < 0 else 10
 
 	for _i in range(b_cnt):
 		var bm := MeshInstance3D.new()

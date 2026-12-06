@@ -141,16 +141,16 @@ const AA_OPTIONS := [
 const TONEMAP_OPTIONS := [
 	["agx",    "AgX (Кино · Godot 4.7 ★)"],
 	["aces",   "ACES Filmic (Контраст)"],
-	["linear", "Линейный (ULQ)"],
+	["linear", "Линейный (POTATO)"],
 ]
 
 const SYSTEM_REQUIREMENTS := {
 	"ulq": {
-		"title": "УЛЬТРА-НИЗКИЕ / ULQ (720p · 60+ FPS)",
-		"cpu": "Intel i3-6100 / AMD Athlon 3000G / Ryzen 3 1200",
-		"gpu": "NVIDIA GTX 750 Ti / AMD RX 550 (2 ГБ, Vulkan 1.2)",
-		"ram": "8 ГБ ОЗУ · 1.2 ГБ диск (538 МБ после установки)",
-		"notes": "Масштаб 65%, без теней и постобработки, простая вода, FOV-стриминг 8 км."
+		"title": "POTATO",
+		"cpu": "2-ядерный x64 (Intel i3 / AMD Athlon / Ryzen 3)",
+		"gpu": "NVIDIA GeForce GT 730 / GTX 750 / AMD Radeon R7 250 / RX 550 (1–2 ГБ, Vulkan 1.2)",
+		"ram": "4–8 ГБ ОЗУ · 1.2 ГБ диск",
+		"notes": "Масштаб 50% (bilinear), без теней/тумана/постобработки, мин. сетка 112×112, 24% зданий, 20 машин, мин. частицы."
 	},
 	"low": {
 		"title": "НИЗКИЕ (1080p · 60+ FPS)",
@@ -188,6 +188,16 @@ var vol_engine: float = 0.78
 var vol_weapons: float = 0.85
 var vol_env: float = 0.80
 var vol_ui: float = 0.82
+
+const UA_LIVERY_JETS := ["f16c", "mirage2000", "gripen"]
+var ua_liveries: Dictionary = {
+	"f16c": true,
+	"mirage2000": true,
+	"gripen": true,
+	"su27_ua": true,
+	"mig29_ua": true,
+	"su24m_ua": true,
+}
 
 # Last selected hangar choices & online lobby defaults
 var last_faction: String = "RU"
@@ -247,10 +257,11 @@ func load_settings(path: String = CONFIG_PATH) -> void:
 
 		quality_preset = String(cfg.get_value("graphics", "quality_preset", quality_preset))
 		if quality_preset == "ultra": quality_preset = "movie"
+		elif quality_preset == "potato": quality_preset = "ulq"
 		shadow_quality = clampi(int(cfg.get_value("graphics", "shadow_quality", shadow_quality)), 0, 4)
 		terrain_detail = clampi(int(cfg.get_value("graphics", "terrain_detail", terrain_detail)), 0, 2)
 		water_quality = clampi(int(cfg.get_value("graphics", "water_quality", water_quality)), 0, 3)
-		draw_distance = clampf(float(cfg.get_value("graphics", "draw_distance", draw_distance)), 28000.0, 96000.0)
+		draw_distance = clampf(float(cfg.get_value("graphics", "draw_distance", draw_distance)), 18000.0, 96000.0)
 		render_scale = clampf(float(cfg.get_value("graphics", "render_scale", render_scale)), 0.25, 2.0)
 		aa_mode = String(cfg.get_value("graphics", "aa_mode", aa_mode))
 		fsr_sharpness = clampf(float(cfg.get_value("graphics", "fsr_sharpness", fsr_sharpness)), 0.0, 2.0)
@@ -290,8 +301,13 @@ func load_settings(path: String = CONFIG_PATH) -> void:
 			last_faction = "RU"
 		last_aircraft = String(cfg.get_value("hangar", "aircraft", last_aircraft))
 		last_role = String(cfg.get_value("hangar", "role", last_role))
-		if last_role not in ["pilot", "sam"]:
+		if last_role not in ["pilot", "sam", "tank", "infantry"]:
 			last_role = "pilot"
+		for ujid in UA_LIVERY_JETS:
+			ua_liveries[ujid] = bool(cfg.get_value("hangar", "ua_livery_" + ujid, true))
+		ua_liveries["su27_ua"] = true
+		ua_liveries["mig29_ua"] = true
+		ua_liveries["su24m_ua"] = true
 		net_last_ip = String(cfg.get_value("online", "last_ip", net_last_ip))
 		net_last_port = clampi(int(cfg.get_value("online", "last_port", net_last_port)), 1024, 65535)
 		callsign = String(cfg.get_value("online", "callsign", callsign)).strip_edges().left(16)
@@ -363,6 +379,8 @@ func save_settings(path: String = CONFIG_PATH) -> int:
 	cfg.set_value("hangar", "faction", last_faction)
 	cfg.set_value("hangar", "aircraft", last_aircraft)
 	cfg.set_value("hangar", "role", last_role)
+	for ujid in UA_LIVERY_JETS:
+		cfg.set_value("hangar", "ua_livery_" + ujid, bool(ua_liveries.get(ujid, true)))
 	cfg.set_value("online", "last_ip", net_last_ip)
 	cfg.set_value("online", "last_port", net_last_port)
 	cfg.set_value("online", "callsign", callsign)
@@ -387,15 +405,17 @@ func apply_input_map() -> void:
 
 
 func apply_quality_preset(preset: String) -> void:
-	quality_preset = "movie" if preset == "ultra" else preset
+	quality_preset = "movie" if preset == "ultra" else ("ulq" if preset == "potato" else preset)
 	match quality_preset:
 		"ulq":
 			shadow_quality = 0; terrain_detail = 0; water_quality = 0
-			draw_distance = 32000.0; render_scale = 0.65
-			aa_mode = "off"; anisotropy = 1; tonemap_mode = "linear"
-			debanding_enabled = false; fog_enabled = true; bloom_enabled = false
+			draw_distance = 24000.0; render_scale = 0.50
+			aa_mode = "off"; pixel_scale_mode = "bilinear"
+			anisotropy = 0; tonemap_mode = "linear"
+			debanding_enabled = false; fog_enabled = false; bloom_enabled = false
 			ssao_enabled = false; ssil_enabled = false; ssr_enabled = false
 			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 0
+			frustum_culling_enabled = true
 		"low":
 			shadow_quality = 1; terrain_detail = 0; water_quality = 1
 			draw_distance = 45000.0; render_scale = 0.85
@@ -434,6 +454,7 @@ func apply_quality_preset(preset: String) -> void:
 func get_sysreq_text(preset: String = "") -> String:
 	var k := preset if preset != "" else quality_preset
 	if k == "ultra": k = "movie"
+	elif k == "potato": k = "ulq"
 	var req: Dictionary = SYSTEM_REQUIREMENTS.get(k, SYSTEM_REQUIREMENTS["high"])
 	return "%s\nCPU: %s  |  GPU: %s\n%s\n%s" % [
 		String(req["title"]), String(req["cpu"]), String(req["gpu"]),

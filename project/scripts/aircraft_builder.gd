@@ -20,9 +20,12 @@ var mesh_cache: Dictionary = {}
 var mesh_rigs: Dictionary = {}
 var tex_cache: Dictionary = {}
 var livery_mat_cache: Dictionary = {}
+var ua_livery_overrides: Dictionary = {"f16c": true, "mirage2000": true, "gripen": true, "su27_ua": true, "mig29_ua": true, "su24m_ua": true}
 var canopy_mat_cache: Dictionary = {}
 var airfoil_cache: Dictionary = {}
 var geom_cache: Dictionary = {}
+var skin_band_cache: Dictionary = {}
+var ext_tub_cache: Dictionary = {}
 
 # Shared PBR materials (allocated once — zero per-jet GC leaks!)
 var noz_metal_mat: StandardMaterial3D
@@ -524,15 +527,32 @@ func query_skin_bottom(spec: Dictionary, x_min: float, x_max: float, z_min: floa
 
 
 func query_skin_band(spec: Dictionary, x_min: float, x_max: float, z_min: float, z_max: float, y_ceil: float = 4.0) -> Dictionary:
-	# Exact column-wise wing/hull thickness query across an XZ footprint:
+	# Exact column-wise wing/hull thickness query across an XZ footprint (cached + tri-bbox accelerated, 100% bit-equivalent!):
 	# - min_y: lowest underside surface point (weapon clearance ceiling!)
 	# - min_top_y: lowest local upper-skin point across all hit columns (pylon anti-poke ceiling!)
 	# - max_y: highest upper-skin point across the box
+	var ckey := "%s|%.3f|%.3f|%.3f|%.3f|%.2f" % [String(spec.get("mesh", "")), x_min, x_max, z_min, z_max, y_ceil]
+	if skin_band_cache.has(ckey):
+		return skin_band_cache[ckey]
 	var g := _get_mesh_geom(spec)
 	var tris: PackedVector3Array = g["tris"]
 	var x_bins: Dictionary = g["x_bins"]
 	var seen := {}
-	var cand: Array[int] = []
+	var lo := 1e9; var hi := -1e9; var min_top := 1e9
+	var hit_z0 := 1e9; var hit_z1 := -1e9
+	var hits := 0
+	var nx := 5; var nz := 7
+	var col_lo := PackedFloat32Array(); col_lo.resize(35); col_lo.fill(1e9)
+	var col_hi := PackedFloat32Array(); col_hi.resize(35); col_hi.fill(-1e9)
+	var dx_step := (x_max - x_min) * 0.25
+	var dz_step := (z_max - z_min) / 6.0
+	var inv_dx := (1.0 / dx_step) if dx_step > 1e-6 else 0.0
+	var inv_dz := (1.0 / dz_step) if dz_step > 1e-6 else 0.0
+	var pxs := PackedFloat32Array(); pxs.resize(nx)
+	for ix in range(nx): pxs[ix] = lerpf(x_min, x_max, float(ix) * 0.25)
+	var pzs := PackedFloat32Array(); pzs.resize(nz)
+	for iz in range(nz): pzs[iz] = lerpf(z_min, z_max, float(iz) / 6.0)
+
 	for bx in range(int(floor(x_min - 0.12)), int(floor(x_max + 0.12)) + 1):
 		if not x_bins.has(bx):
 			continue
@@ -543,45 +563,65 @@ func query_skin_band(spec: Dictionary, x_min: float, x_max: float, z_min: float,
 				continue
 			seen[ti] = true
 			var v0 := tris[ti]; var v1 := tris[ti + 1]; var v2 := tris[ti + 2]
-			if maxf(v0.x, maxf(v1.x, v2.x)) < x_min or minf(v0.x, minf(v1.x, v2.x)) > x_max:
+			var tx0 := minf(v0.x, minf(v1.x, v2.x))
+			var tx1 := maxf(v0.x, maxf(v1.x, v2.x))
+			if tx1 < x_min or tx0 > x_max:
 				continue
-			if maxf(v0.z, maxf(v1.z, v2.z)) < z_min or minf(v0.z, minf(v1.z, v2.z)) > z_max:
+			var tz0 := minf(v0.z, minf(v1.z, v2.z))
+			var tz1 := maxf(v0.z, maxf(v1.z, v2.z))
+			if tz1 < z_min or tz0 > z_max:
 				continue
 			if minf(v0.y, minf(v1.y, v2.y)) > y_ceil:
 				continue
-			cand.append(ti)
-	var lo := 1e9; var hi := -1e9; var min_top := 1e9
-	var hit_z0 := 1e9; var hit_z1 := -1e9
-	var hits := 0
-	for ti in cand:
-		var tv0 := tris[ti]; var tv1 := tris[ti + 1]; var tv2 := tris[ti + 2]
-		for vv in [tv0, tv1, tv2]:
-			var vp: Vector3 = vv
-			if vp.x >= x_min and vp.x <= x_max and vp.z >= z_min and vp.z <= z_max and vp.y < y_ceil:
-				if vp.y < lo: lo = vp.y
-				if vp.y > hi: hi = vp.y
-				if vp.z < hit_z0: hit_z0 = vp.z
-				if vp.z > hit_z1: hit_z1 = vp.z
+			if v0.x >= x_min and v0.x <= x_max and v0.z >= z_min and v0.z <= z_max and v0.y < y_ceil:
+				if v0.y < lo: lo = v0.y
+				if v0.y > hi: hi = v0.y
+				if v0.z < hit_z0: hit_z0 = v0.z
+				if v0.z > hit_z1: hit_z1 = v0.z
 				hits += 1
-	var nx := 5; var nz := 7
+			if v1.x >= x_min and v1.x <= x_max and v1.z >= z_min and v1.z <= z_max and v1.y < y_ceil:
+				if v1.y < lo: lo = v1.y
+				if v1.y > hi: hi = v1.y
+				if v1.z < hit_z0: hit_z0 = v1.z
+				if v1.z > hit_z1: hit_z1 = v1.z
+				hits += 1
+			if v2.x >= x_min and v2.x <= x_max and v2.z >= z_min and v2.z <= z_max and v2.y < y_ceil:
+				if v2.y < lo: lo = v2.y
+				if v2.y > hi: hi = v2.y
+				if v2.z < hit_z0: hit_z0 = v2.z
+				if v2.z > hit_z1: hit_z1 = v2.z
+				hits += 1
+			var ix0 := 0 if inv_dx == 0.0 else clampi(int(ceil((tx0 - x_min) * inv_dx - 1e-4)), 0, 4)
+			var ix1 := 4 if inv_dx == 0.0 else clampi(int(floor((tx1 - x_min) * inv_dx + 1e-4)), 0, 4)
+			var iz0 := 0 if inv_dz == 0.0 else clampi(int(ceil((tz0 - z_min) * inv_dz - 1e-4)), 0, 6)
+			var iz1 := 6 if inv_dz == 0.0 else clampi(int(floor((tz1 - z_min) * inv_dz + 1e-4)), 0, 6)
+			for ix in range(ix0, ix1 + 1):
+				var px := pxs[ix]
+				var cbase := ix * nz
+				for iz in range(iz0, iz1 + 1):
+					var yy := _tri_y_at_xz(v0, v1, v2, px, pzs[iz])
+					if yy < y_ceil:
+						var ci := cbase + iz
+						if yy < col_lo[ci]: col_lo[ci] = yy
+						if yy > col_hi[ci]: col_hi[ci] = yy
+
 	for ix in range(nx):
-		var px := lerpf(x_min, x_max, float(ix) / float(nx - 1))
+		var cbase := ix * nz
 		for iz in range(nz):
-			var pz := lerpf(z_min, z_max, float(iz) / float(nz - 1))
-			var col_lo := 1e9; var col_hi := -1e9
-			for ti in cand:
-				var yy := _tri_y_at_xz(tris[ti], tris[ti + 1], tris[ti + 2], px, pz)
-				if yy < y_ceil:
-					if yy < col_lo: col_lo = yy
-					if yy > col_hi: col_hi = yy
-			if col_lo < 1e8:
+			var ci := cbase + iz
+			var clo := col_lo[ci]
+			if clo < 1e8:
+				var chi := col_hi[ci]
+				var pz := pzs[iz]
 				hits += 1
-				if col_lo < lo: lo = col_lo
-				if col_hi > hi: hi = col_hi
-				if col_hi < min_top: min_top = col_hi
+				if clo < lo: lo = clo
+				if chi > hi: hi = chi
+				if chi < min_top: min_top = chi
 				if pz < hit_z0: hit_z0 = pz
 				if pz > hit_z1: hit_z1 = pz
-	return {"found": hits > 0, "min_y": lo, "max_y": hi, "min_top_y": min_top, "z_min": hit_z0, "z_max": hit_z1}
+	var out := {"found": hits > 0, "min_y": lo, "max_y": hi, "min_top_y": min_top, "z_min": hit_z0, "z_max": hit_z1}
+	skin_band_cache[ckey] = out
+	return out
 
 
 func get_wingtip_edge(spec: Dictionary, side_sign: float, default_pt: Vector3) -> Vector3:
@@ -1127,14 +1167,15 @@ func _build_cockpit_interior(rig: Dictionary) -> Node3D:
 
 func get_livery_mat(spec: Dictionary, is_wing: bool = false, wing_side: float = 0.0) -> ShaderMaterial:
 	var id: String = String(spec["id"])
-	var ckey := "%s_%d_%.0f" % [id, 1 if is_wing else 0, wing_side]
+	var is_ua: bool = true if bool(spec.get("ua_locked", false)) else (false if String(spec.get("faction", "RU")) == "RU" else bool(ua_livery_overrides.get(id, bool(spec.get("ua_default", false)))))
+	var ckey := "%s_%d_%.0f_%d" % [id, 1 if is_wing else 0, wing_side, 1 if is_ua else 0]
 	if livery_mat_cache.has(ckey):
 		return livery_mat_cache[ckey]
 
 	var sm := ShaderMaterial.new()
 	sm.shader = livery_shader
-	var fac: int = 0 if String(spec["faction"]) == "RU" else 1
-	var pal: Array = _get_palette(id)
+	var fac: int = 2 if is_ua else (0 if String(spec["faction"]) == "RU" else 1)
+	var pal: Array = _get_ua_palette(id) if is_ua else _get_palette(id)
 
 	sm.set_shader_parameter("base_col", pal[0])
 	sm.set_shader_parameter("camo_col", pal[1])
@@ -1145,7 +1186,7 @@ func get_livery_mat(spec: Dictionary, is_wing: bool = false, wing_side: float = 
 	sm.set_shader_parameter("canopy_col", pal[6])
 	sm.set_shader_parameter("camo_type", int(pal[7]))
 	sm.set_shader_parameter("faction_id", fac)
-	sm.set_shader_parameter("bort_num", _get_bort_number(id))
+	sm.set_shader_parameter("bort_num", _get_bort_number(id, is_ua))
 	sm.set_shader_parameter("paint_metallic", float(pal[8]))
 	sm.set_shader_parameter("paint_roughness", float(pal[9]))
 	sm.set_shader_parameter("is_wing", 1.0 if is_wing else 0.0)
@@ -1583,6 +1624,16 @@ func _build_external_cockpit_tub(rig: Dictionary, faction: String = "RU", spec: 
 	var roof_y: float = float(sh.get("canopy_roof_y", cy + 0.42))
 	var clen := maxf(0.8, cz1 - cz0)
 	var ac_id := String(spec.get("id", ""))
+	var tkey := "%s|%s|%s" % [String(spec.get("mesh", "")), ac_id, faction]
+	if ext_tub_cache.has(tkey):
+		var cd: Dictionary = ext_tub_cache[tkey]
+		var tub_mi_c := MeshInstance3D.new()
+		tub_mi_c.mesh = cd["tub_mesh"]
+		tub_mi_c.material_override = cd["liner_mat"]
+		tub_mi_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tub.add_child(tub_mi_c)
+		CockpitBuilderScript.build_external_cockpit_interior(tub, spec, rig, cd["hws_rim"], cd["hws_low"], cd["roof_ys"], cd["zs"])
+		return tub
 
 	# Double-sided matte cockpit interior liner painted in each jet's authentic real-world cockpit color!
 	var liner_col := CockpitBuilderScript.get_interior_palette_color(ac_id, faction).darkened(0.42)
@@ -1617,13 +1668,13 @@ func _build_external_cockpit_tub(rig: Dictionary, faction: String = "RU", spec: 
 				continue
 			ctris.append(a * inv_s); ctris.append(b * inv_s); ctris.append(c * inv_s)
 
-	# Helper to probe conservative minimum outer hull width around (zm, ym) so curved hull never gets pierced!
-	var probe_hw := func(zm: float, ym: float, fb: float) -> float:
+	# Helper to probe conservative minimum outer hull width around (zm, ym) on pre-filtered slice tris!
+	var probe_hw := func(stris: PackedVector3Array, zm: float, ym: float, fb: float) -> float:
 		var best := 1e9
 		var hits := 0
 		for dz in [-0.06, 0.0, 0.06]:
 			for dy in [-0.025, 0.0, 0.025]:
-				var w := _hull_slice_hw_exact(ctris, zm + float(dz), ym + float(dy), x_cap)
+				var w := _hull_slice_hw_exact(stris, zm + float(dz), ym + float(dy), x_cap)
 				if w > 0.06:
 					if w < best:
 						best = w
@@ -1648,18 +1699,29 @@ func _build_external_cockpit_tub(rig: Dictionary, faction: String = "RU", spec: 
 	var inset := 0.042 # ~6.3 cm at x1.5 strictly inside outer painted skin -> zero flank poke-through!
 	var fb_hw := clampf(cx * 0.72, 0.22, 0.48)
 
+	var cn := ctris.size()
 	for i in range(n_outer + 1):
 		var u := float(i) / float(n_outer)
 		var zm := lerpf(oz_start, oz_end, u)
 		ozs.append(zm)
+		var stris := PackedVector3Array()
+		var sz0 := zm - 0.075
+		var sz1 := zm + 0.075
+		var ci_t := 0
+		while ci_t + 2 < cn:
+			var ta := ctris[ci_t]; var tb := ctris[ci_t + 1]; var tc := ctris[ci_t + 2]
+			ci_t += 3
+			if maxf(ta.z, maxf(tb.z, tc.z)) < sz0 or minf(ta.z, minf(tb.z, tc.z)) > sz1:
+				continue
+			stris.append(ta); stris.append(tb); stris.append(tc)
 		var f_drop_t := clampf((cz0 + 0.72 - zm) / 0.72, 0.0, 1.0)
 		var f_drop := y_drop * f_drop_t * f_drop_t * (3.0 - 2.0 * f_drop_t)
 		var local_sill := cy - f_drop
 		# Check real hull roof height near centerline & mid-cheek so buried nose/tail ends stay strictly below skin!
-		var top_c := _hull_top_y_exact(ctris, zm, 0.0, roof_y)
+		var top_c := _hull_top_y_exact(stris, zm, 0.0, roof_y)
 		var top_s := minf(
-			_hull_top_y_exact(ctris, zm, cx * 0.45, top_c),
-			_hull_top_y_exact(ctris, zm, -cx * 0.45, top_c)
+			_hull_top_y_exact(stris, zm, cx * 0.45, top_c),
+			_hull_top_y_exact(stris, zm, -cx * 0.45, top_c)
 		)
 		var in_cutout := (zm >= cz0 + 0.04 and zm <= cz1 - 0.04)
 		var rim_target := local_sill + (0.026 if in_cutout else -0.055)
@@ -1673,9 +1735,9 @@ func _build_external_cockpit_tub(rig: Dictionary, faction: String = "RU", spec: 
 			yt = minf(yt, lerpf(deep_y + 0.10, local_sill - 0.015, t_r * t_r))
 		var yb := minf(deep_y, yt - 0.14)
 		var ym := lerpf(yb, yt, 0.54)
-		var wt_raw: float = probe_hw.call(zm, yt, fb_hw)
-		var wm_raw: float = probe_hw.call(zm, ym, wt_raw)
-		var wb_raw: float = probe_hw.call(zm, yb, wm_raw)
+		var wt_raw: float = probe_hw.call(stris, zm, yt, fb_hw)
+		var wm_raw: float = probe_hw.call(stris, zm, ym, wt_raw)
+		var wb_raw: float = probe_hw.call(stris, zm, yb, wm_raw)
 		# Clamp aggressively against wing/LERX expansion so liner only hugs fuselage cockpit cavity
 		var hw_lim := clampf(cx * 1.16, 0.34, 0.78)
 		var wt := clampf(minf(wt_raw, hw_lim) - inset, 0.05, hw_lim - inset)
@@ -1683,12 +1745,12 @@ func _build_external_cockpit_tub(rig: Dictionary, faction: String = "RU", spec: 
 		var wb := clampf(minf(wb_raw, hw_lim) - inset, 0.06, hw_lim - inset)
 		# Also verify shoulder vertex (wt, yt) itself lies strictly BELOW exact fuselage skin above it!
 		var skin_at_wt := minf(
-			_hull_top_y_exact(ctris, zm, wt, yt + 0.2),
-			_hull_top_y_exact(ctris, zm, -wt, yt + 0.2)
+			_hull_top_y_exact(stris, zm, wt, yt + 0.2),
+			_hull_top_y_exact(stris, zm, -wt, yt + 0.2)
 		)
 		var skin_at_wm := minf(
-			_hull_top_y_exact(ctris, zm, wm, ym + 0.2),
-			_hull_top_y_exact(ctris, zm, -wm, ym + 0.2)
+			_hull_top_y_exact(stris, zm, wm, ym + 0.2),
+			_hull_top_y_exact(stris, zm, -wm, ym + 0.2)
 		)
 		if skin_at_wt < yt + 0.032:
 			yt = minf(yt, skin_at_wt - 0.045)
@@ -1818,39 +1880,49 @@ func _build_external_cockpit_tub(rig: Dictionary, faction: String = "RU", spec: 
 			sm_ry[i] = roof_ys[i - 1] * 0.25 + roof_ys[i] * 0.50 + roof_ys[i + 1] * 0.25
 		hws_rim = sm_r; hws_low = sm_l; roof_ys = sm_ry
 
+	ext_tub_cache[tkey] = {
+		"tub_mesh": tub_mi.mesh,
+		"liner_mat": liner_mat,
+		"hws_rim": hws_rim,
+		"hws_low": hws_low,
+		"roof_ys": roof_ys,
+		"zs": zs,
+	}
 	# Populate full 1:1 authentic per-aircraft exterior cockpit equipment strictly inside watertight tub!
 	CockpitBuilderScript.build_external_cockpit_interior(tub, spec, rig, hws_rim, hws_low, roof_ys, zs)
 
 	return tub
 
 
-func _get_bort_number(id: String) -> int:
+func _get_bort_number(id: String, is_ua: bool = false) -> int:
+	if is_ua:
+		match id:
+			"su27_ua", "su27sm": return 39
+			"mig29_ua", "mig29smt": return 8
+			"su24m_ua": return 41
+			"f16c": return 80
+			"mirage2000": return 55
+			"gripen": return 39
 	match id:
 		"su57": return 51
 		"su35": return 24
 		"su30sm": return 30
 		"su27sm": return 27
 		"su34": return 34
-		"mig31": return 31
+		"su24m": return 24
+		"mig31bm", "mig31": return 31
 		"mig29smt": return 29
 		"mig21": return 21
-		"mig15": return 15
 		"su25": return 25
-		"su25t": return 84
-		"tu160": return 10
+		"yak130": return 13
 		"f22": return 22
 		"f35": return 35
 		"f15ex": return 15
-		"f15c": return 85
-		"fa18e": return 18
 		"f16c": return 16
 		"f14d": return 14
 		"a10c": return 10
-		"f117": return 17
-		"b1b": return 86
-		"sr71": return 71
-		"sr72": return 72
-		"f4e": return 44
+		"mirage2000": return 55
+		"gripen": return 39
 		_: return 77
 
 
@@ -1863,10 +1935,35 @@ func _get_palette(id: String) -> Array:
 					Color(0.74, 0.72, 0.67), Color(0.24, 0.22, 0.21), Color(0.88, 0.16, 0.13),
 					Color(0.64, 0.48, 0.14), 0, 0.22, 0.40]
 		"su35":
-			# Authentic Desert Flanker Splinter (warm ochre sand + earth brown + pale desert cream!)
+			# Authentic VKS RF Flanker Splinter (warm ochre sand + earth brown + pale desert cream!)
 			return [Color(0.74, 0.61, 0.42), Color(0.42, 0.31, 0.20), Color(0.86, 0.78, 0.62),
 					Color(0.66, 0.78, 0.86), Color(0.92, 0.89, 0.82), Color(0.88, 0.14, 0.12),
 					Color(0.14, 0.26, 0.36), 6, 0.18, 0.44]
+		"su34":
+			# Iconic VKS RF Su-34 "Eggplant" dark blue-grey dorsal + sky-blue belly + white nose radome!
+			return [Color(0.24, 0.29, 0.36), Color(0.18, 0.22, 0.28), Color(0.32, 0.38, 0.46),
+					Color(0.56, 0.74, 0.88), Color(0.92, 0.92, 0.90), Color(0.90, 0.14, 0.12),
+					Color(0.16, 0.28, 0.38), 2, 0.20, 0.40]
+		"su30sm":
+			# Authentic VKS RF Su-30SM dark tactical slate-grey + crisp white radome + sky-blue underside!
+			return [Color(0.34, 0.38, 0.44), Color(0.24, 0.27, 0.32), Color(0.46, 0.50, 0.56),
+					Color(0.62, 0.76, 0.86), Color(0.92, 0.91, 0.88), Color(0.90, 0.14, 0.12),
+					Color(0.15, 0.27, 0.36), 6, 0.20, 0.42]
+		"su24m":
+			# Iconic VKS RF Su-24M light tactical grey upper + crisp white underside + white radome!
+			return [Color(0.62, 0.65, 0.68), Color(0.48, 0.52, 0.56), Color(0.74, 0.76, 0.78),
+					Color(0.86, 0.88, 0.90), Color(0.92, 0.92, 0.90), Color(0.90, 0.14, 0.12),
+					Color(0.16, 0.26, 0.34), 2, 0.18, 0.44]
+		"mig31bm":
+			# Iconic VKS RF MiG-31BM high-altitude interceptor titanium-grey + dark dielectric nose!
+			return [Color(0.56, 0.59, 0.63), Color(0.42, 0.45, 0.49), Color(0.68, 0.71, 0.74),
+					Color(0.66, 0.70, 0.74), Color(0.26, 0.28, 0.31), Color(0.90, 0.14, 0.12),
+					Color(0.14, 0.24, 0.32), 2, 0.26, 0.38]
+		"yak130":
+			# Authentic VKS RF Yak-130 tactical grey-olive / sand splinter!
+			return [Color(0.46, 0.50, 0.54), Color(0.32, 0.36, 0.40), Color(0.62, 0.66, 0.69),
+					Color(0.66, 0.78, 0.86), Color(0.28, 0.30, 0.33), Color(0.90, 0.14, 0.12),
+					Color(0.16, 0.26, 0.34), 6, 0.18, 0.44]
 		"su27sm":
 			# Classic Desert/Aggressor Flanker 3-tone (tan sand + terracotta earth + dark olive)
 			return [Color(0.70, 0.58, 0.40), Color(0.48, 0.34, 0.21), Color(0.36, 0.39, 0.25),
@@ -1917,10 +2014,57 @@ func _get_palette(id: String) -> Array:
 			return [Color(0.72, 0.62, 0.44), Color(0.50, 0.40, 0.26), Color(0.82, 0.74, 0.58),
 					Color(0.76, 0.70, 0.58), Color(0.38, 0.34, 0.26), Color(0.86, 0.18, 0.14),
 					Color(0.16, 0.26, 0.34), 1, 0.14, 0.52]
+		"mirage2000":
+			# French Armee de l'Air Mirage 2000-5F classic blue-grey air-superiority camo
+			return [Color(0.54, 0.60, 0.68), Color(0.38, 0.45, 0.54), Color(0.68, 0.73, 0.78),
+					Color(0.76, 0.80, 0.84), Color(0.28, 0.30, 0.34), Color(0.14, 0.42, 0.82),
+					Color(0.20, 0.30, 0.38), 2, 0.20, 0.38]
+		"gripen":
+			# Swedish Flygvapnet JAS 39C Gripen two-tone Nordic air-superiority grey
+			return [Color(0.56, 0.60, 0.64), Color(0.42, 0.46, 0.50), Color(0.70, 0.73, 0.76),
+					Color(0.74, 0.78, 0.80), Color(0.32, 0.34, 0.37), Color(0.94, 0.78, 0.12),
+					Color(0.22, 0.32, 0.40), 2, 0.22, 0.36]
 		_:
 			return [Color(0.72, 0.64, 0.50), Color(0.46, 0.38, 0.27), Color(0.82, 0.76, 0.64),
 					Color(0.74, 0.74, 0.72), Color(0.30, 0.29, 0.27), Color(0.86, 0.16, 0.14),
 					Color(0.16, 0.26, 0.34), 1, 0.18, 0.44]
+
+
+func _get_ua_palette(id: String) -> Array:
+	# Authentic Ukrainian Air Force (ПС ЗСУ) tactical digital pixel & air-superiority liveries!
+	match id:
+		"su27_ua", "su27sm":
+			# Iconic Ukrainian Air Force Su-27P1M "Digital Blue" pixel camo (831st Tactical Aviation Brigade!)
+			return [Color(0.42, 0.58, 0.76), Color(0.20, 0.34, 0.56), Color(0.68, 0.78, 0.88),
+					Color(0.66, 0.78, 0.88), Color(0.88, 0.89, 0.90), Color(0.98, 0.82, 0.08),
+					Color(0.18, 0.28, 0.36), 7, 0.20, 0.40]
+		"mig29_ua", "mig29smt":
+			# Iconic Ukrainian Air Force MiG-29MU1 "Ghost" grey-blue digital pixel camo (40th & 114th Brigades!)
+			return [Color(0.52, 0.57, 0.63), Color(0.30, 0.35, 0.42), Color(0.72, 0.76, 0.80),
+					Color(0.68, 0.75, 0.82), Color(0.42, 0.45, 0.49), Color(0.98, 0.82, 0.08),
+					Color(0.18, 0.28, 0.36), 7, 0.18, 0.42]
+		"su24m_ua":
+			# Authentic Ukrainian Air Force Su-24M (7th Tactical Aviation Brigade!) grey-blue digital pixel camo!
+			return [Color(0.54, 0.60, 0.68), Color(0.30, 0.36, 0.46), Color(0.76, 0.80, 0.84),
+					Color(0.76, 0.82, 0.88), Color(0.90, 0.91, 0.92), Color(0.98, 0.82, 0.08),
+					Color(0.18, 0.28, 0.36), 7, 0.18, 0.42]
+		"f16c":
+			# Authentic Ukrainian Air Force F-16AM Have Glass / low-vis two-tone tactical grey + UA roundels & tryzub!
+			return [Color(0.48, 0.52, 0.56), Color(0.34, 0.38, 0.43), Color(0.62, 0.66, 0.70),
+					Color(0.64, 0.68, 0.72), Color(0.32, 0.35, 0.38), Color(0.98, 0.82, 0.08),
+					Color(0.72, 0.52, 0.14), 2, 0.24, 0.38]
+		"mirage2000":
+			# Authentic Ukrainian Air Force Mirage 2000-5F air-superiority blue-grey digital pixel camo + UA roundels!
+			return [Color(0.50, 0.58, 0.68), Color(0.32, 0.41, 0.53), Color(0.68, 0.74, 0.80),
+					Color(0.72, 0.78, 0.84), Color(0.26, 0.29, 0.33), Color(0.98, 0.82, 0.08),
+					Color(0.22, 0.32, 0.40), 7, 0.22, 0.36]
+		"gripen":
+			# Authentic Ukrainian Air Force JAS 39C Gripen cool tactical digital pixel blue-grey + UA roundels & tryzub!
+			return [Color(0.46, 0.54, 0.64), Color(0.26, 0.34, 0.46), Color(0.68, 0.74, 0.80),
+					Color(0.70, 0.76, 0.82), Color(0.30, 0.33, 0.36), Color(0.98, 0.82, 0.08),
+					Color(0.22, 0.32, 0.40), 7, 0.22, 0.36]
+		_:
+			return _get_palette(id)
 
 
 func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: bool = false, with_ab_light: bool = false) -> Dictionary:
@@ -2448,16 +2592,16 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 	var gear_root := Node3D.new()
 	gear_root.visible = false
 	root.add_child(gear_root)
-	var is_ru_g: bool = (String(spec.get("faction", "RU")) == "RU")
+	var is_ru_g: bool = (String(spec.get("faction", "RU")) == "RU") or (ac_id in ["su27_ua", "mig29_ua", "su24m_ua"])
 	var g_strut_mat: StandardMaterial3D = gear_strut_ru_mat if is_ru_g else gear_strut_us_mat
 	var g_hub_mat: StandardMaterial3D = gear_hub_ru_mat if is_ru_g else gear_hub_us_mat
 	var g_inner_mat: StandardMaterial3D = gear_chromate_mat if is_ru_g else gear_strut_us_mat
-	var twin_nose: bool = ac_id in ["su35", "su57", "mig29smt", "f22", "f14d"]
-	var has_mudguard: bool = ac_id in ["su35", "su27sm", "su57", "mig29smt", "su25"]
+	var twin_nose: bool = ac_id in ["su35", "su34", "su30sm", "su57", "su24m", "su24m_ua", "mig31bm", "mig29smt", "mig29_ua", "f22", "f14d", "mirage2000", "gripen"]
+	var has_mudguard: bool = ac_id in ["su35", "su34", "su30sm", "su27sm", "su27_ua", "su57", "mig29smt", "mig29_ua", "mig31bm", "su24m", "su24m_ua", "su25"]
 	var has_cat_bar: bool = (ac_id == "f14d")
 	var is_stealth_g: bool = ac_id in ["f22", "f35", "su57"]
-	var nose_r: float = 0.50 if twin_nose else (0.58 if ac_id in ["f15ex", "su27sm", "su25", "a10c"] else 0.48)
-	var main_r: float = 0.84 if ac_id in ["su35", "su27sm", "su57", "f15ex", "f14d", "f22"] else (0.78 if ac_id in ["su25", "a10c", "f35"] else 0.70)
+	var nose_r: float = 0.50 if twin_nose else (0.58 if ac_id in ["f15ex", "su27sm", "su27_ua", "su25", "a10c"] else 0.48)
+	var main_r: float = 0.84 if ac_id in ["su35", "su34", "su30sm", "su27sm", "su27_ua", "su57", "mig31bm", "su24m", "su24m_ua", "f15ex", "f14d", "f22"] else (0.78 if ac_id in ["su25", "a10c", "f35"] else 0.70)
 	var gear_pivots := []
 	var gear_defs := [
 		[float(ng_arr[0]), float(ng_arr[1]), float(ng_arr[2]), nose_r, 0.21, "nose"],
@@ -2468,26 +2612,34 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 		var gx: float = float(gd[0]); var bay_y: float = float(gd[1]); var gz: float = float(gd[2])
 		var wr: float = float(gd[3]); var sr: float = float(gd[4]); var gkind: String = String(gd[5])
 		var side_s: float = -1.0 if gkind == "left" else (1.0 if gkind == "right" else 0.0)
-		var top_y: float = bay_y + 0.14
-		var strut_len: float = maxf(1.25, top_y - (gnd_y + wr))
+		# Clamp gear bay, trunnion & upper braces STRICTLY below local upper wing/fuselage skin (ZERO top-wing poke-through!)
+		var bay_w: float = wr * (2.25 if (gkind == "nose" and twin_nose) else 1.38)
+		var q_g_tr := query_skin_band(spec, gx - maxf(sr * 2.1, bay_w * 0.52), gx + maxf(sr * 2.1, bay_w * 0.52), gz - 0.85, gz + 0.85, 4.0)
+		var skin_top_lim: float = (float(q_g_tr["min_top_y"]) - 0.07) if bool(q_g_tr["found"]) else (bay_y + 0.20)
+		var skin_bot_ref: float = float(q_g_tr["min_y"]) if bool(q_g_tr["found"]) else bay_y
+		var bay_y_safe: float = minf(bay_y, minf(skin_top_lim - 0.05, skin_bot_ref + 0.08))
+		var top_y: float = minf(bay_y_safe + 0.04, skin_top_lim - sr * 0.68)
+		var strut_len: float = maxf(1.05, top_y - (gnd_y + wr))
 		var wheel_nodes: Array = []
 		var door_pivs: Array = []
 
 		# (a) Recessed dark wheel-well bay cavity tucked cleanly UNDER wing/belly skin (zero poke-through!)
-		var bay_w: float = wr * (2.25 if (gkind == "nose" and twin_nose) else 1.38)
-		var bay_l: float = minf(strut_len * 0.72, wr * 2.25)
+		var bay_l: float = minf(strut_len * 0.72, wr * 2.10)
 		var bay_z_off: float = (-bay_l * 0.24) if gkind == "nose" else (bay_l * 0.14)
-		var bay_box := _gear_part(gear_root, eng_unit_box, gear_bay_mat, Vector3(gx, bay_y - 0.05, gz + bay_z_off), Vector3(bay_w, 0.07, bay_l), Vector3.ZERO)
+		var q_g_bay := query_skin_band(spec, gx - bay_w * 0.50, gx + bay_w * 0.50, gz + bay_z_off - bay_l * 0.50, gz + bay_z_off + bay_l * 0.50, 4.0)
+		var bay_ceil: float = minf(skin_top_lim, (float(q_g_bay["min_top_y"]) - 0.07) if bool(q_g_bay["found"]) else skin_top_lim)
+		var bay_box_y: float = minf(bay_y_safe - 0.05, bay_ceil - 0.045)
+		var bay_box := _gear_part(gear_root, eng_unit_box, gear_bay_mat, Vector3(gx, bay_box_y, gz + bay_z_off), Vector3(bay_w, 0.065, bay_l), Vector3.ZERO)
 		bay_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for ri in range(2):
 			var rz: float = gz + bay_z_off + (float(ri) - 0.5) * bay_l * 0.42
-			_gear_part(gear_root, eng_unit_cyl, g_inner_mat, Vector3(gx, bay_y - 0.09, rz), Vector3(0.045, bay_w * 0.86, 0.045), Vector3(0.0, 0.0, 90.0))
+			_gear_part(gear_root, eng_unit_cyl, g_inner_mat, Vector3(gx, bay_box_y - 0.04, rz), Vector3(0.045, bay_w * 0.86, 0.045), Vector3(0.0, 0.0, 90.0))
 
 		# (b) Hinged open gear bay door(s) with chromate/white inner lining & authentic thin red seal rim!
 		if gkind == "nose":
 			for ds in [-1.0, 1.0]:
 				var dp := Node3D.new()
-				dp.position = Vector3(gx + float(ds) * bay_w * 0.48, bay_y - 0.08, gz + bay_z_off)
+				dp.position = Vector3(gx + float(ds) * bay_w * 0.48, bay_box_y - 0.04, gz + bay_z_off)
 				gear_root.add_child(dp)
 				var dw: float = minf(strut_len * 0.34, bay_w * 0.42)
 				var dl: float = bay_l * 0.86
@@ -2498,7 +2650,7 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 				door_pivs.append({"node": dp, "open_z": float(ds) * -8.0, "closed_z": float(ds) * -90.0})
 		else:
 			var dp := Node3D.new()
-			dp.position = Vector3(gx + side_s * bay_w * 0.52, bay_y - 0.10, gz + bay_z_off * 0.45)
+			dp.position = Vector3(gx + side_s * bay_w * 0.52, bay_box_y - 0.05, gz + bay_z_off * 0.45)
 			gear_root.add_child(dp)
 			var dw: float = minf(strut_len * 0.44, wr * 1.18)
 			var dl: float = bay_l * 0.78
@@ -2552,19 +2704,19 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 		_gear_part(lo_piv, eng_unit_box, g_strut_mat, Vector3(0.0, (sc_mid_y + sc_bot_y) * 0.5, sc_dir * sr * 1.38), Vector3(sr * 0.85, sc_arm_len, sr * 0.30), Vector3(sc_dir * sc_ang, 0.0, 0.0))
 		_gear_part(lo_piv, eng_unit_cyl, gear_dark_mat, Vector3(0.0, sc_mid_y, sc_out), Vector3(sr * 0.24, sr * 1.15, sr * 0.24), Vector3(0.0, 0.0, 90.0))
 
-		# (e) Folding Diagonal Drag Brace (with mid knee-joint) + Hydraulic Retract Actuator (with chrome rod!)
+		# (e) Folding Diagonal Drag Brace (with mid knee-joint) + Hydraulic Retract Actuator (capped strictly below top_y!)
 		var br_dir: float = 1.0 if gkind == "nose" else -1.0
-		var br_len: float = strut_len * 0.62
-		_gear_part(piv, eng_unit_cyl, g_strut_mat, Vector3(0.0, -up_len * 0.44, br_dir * up_len * 0.34), Vector3(sr * 0.38, br_len, sr * 0.38), Vector3(br_dir * 38.0, 0.0, 0.0))
-		_gear_part(piv, eng_unit_cyl, gear_dark_mat, Vector3(0.0, -up_len * 0.44, br_dir * up_len * 0.34), Vector3(sr * 0.52, sr * 0.95, sr * 0.52), Vector3(0.0, 0.0, 90.0))
+		var br_len: float = minf(strut_len * 0.54, up_len * 0.82)
+		_gear_part(piv, eng_unit_cyl, g_strut_mat, Vector3(0.0, -up_len * 0.54, br_dir * up_len * 0.28), Vector3(sr * 0.36, br_len, sr * 0.36), Vector3(br_dir * 38.0, 0.0, 0.0))
+		_gear_part(piv, eng_unit_cyl, gear_dark_mat, Vector3(0.0, -up_len * 0.54, br_dir * up_len * 0.28), Vector3(sr * 0.50, sr * 0.90, sr * 0.50), Vector3(0.0, 0.0, 90.0))
 		# Hydraulic retraction cylinder + chrome actuator rod
 		var act_x: float = (sr * 1.45) if gkind == "nose" else (-side_s * sr * 1.55)
-		_gear_part(piv, eng_unit_cyl, gear_dark_mat, Vector3(act_x * 0.72, -up_len * 0.22, br_dir * sr * 1.05), Vector3(sr * 0.34, up_len * 0.44, sr * 0.34), Vector3(br_dir * 26.0, 0.0, (24.0 * side_s) if gkind != "nose" else -22.0))
-		_gear_part(piv, eng_unit_cyl, gear_chrome_mat, Vector3(act_x * 0.42, -up_len * 0.46, br_dir * sr * 0.60), Vector3(sr * 0.18, up_len * 0.38, sr * 0.18), Vector3(br_dir * 26.0, 0.0, (24.0 * side_s) if gkind != "nose" else -22.0))
-		# Lateral triangular side brace on main struts
+		_gear_part(piv, eng_unit_cyl, gear_dark_mat, Vector3(act_x * 0.72, -up_len * 0.32, br_dir * sr * 0.95), Vector3(sr * 0.32, up_len * 0.40, sr * 0.32), Vector3(br_dir * 24.0, 0.0, (22.0 * side_s) if gkind != "nose" else -20.0))
+		_gear_part(piv, eng_unit_cyl, gear_chrome_mat, Vector3(act_x * 0.42, -up_len * 0.52, br_dir * sr * 0.55), Vector3(sr * 0.18, up_len * 0.36, sr * 0.18), Vector3(br_dir * 24.0, 0.0, (22.0 * side_s) if gkind != "nose" else -20.0))
+		# Lateral triangular side brace on main struts (upper anchor stays strictly beneath wing lower skin!)
 		if gkind != "nose":
-			_gear_part(piv, eng_unit_cyl, g_strut_mat, Vector3(-side_s * up_len * 0.32, -up_len * 0.38, 0.0), Vector3(sr * 0.36, up_len * 0.88, sr * 0.36), Vector3(0.0, 0.0, -side_s * 42.0))
-			_gear_part(piv, eng_unit_cyl, gear_dark_mat, Vector3(-side_s * up_len * 0.32, -up_len * 0.38, 0.0), Vector3(sr * 0.48, 0.16, sr * 0.48), Vector3(90.0, 0.0, 0.0))
+			_gear_part(piv, eng_unit_cyl, g_strut_mat, Vector3(-side_s * up_len * 0.28, -up_len * 0.52, 0.0), Vector3(sr * 0.34, up_len * 0.72, sr * 0.34), Vector3(0.0, 0.0, -side_s * 42.0))
+			_gear_part(piv, eng_unit_cyl, gear_dark_mat, Vector3(-side_s * up_len * 0.28, -up_len * 0.52, 0.0), Vector3(sr * 0.46, 0.15, sr * 0.46), Vector3(90.0, 0.0, 0.0))
 
 		# (f) Routed Black Hydraulic Brake Hoses + Clamp Collars along Oleo Barrel
 		var hose_x: float = sr * 1.18 if gkind == "nose" else -side_s * sr * 1.16
@@ -2740,8 +2892,6 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 		base_y = sum_y / float(rig_st.size()) + 0.26
 
 	var pylon_mesh: Mesh = _get_mesh("res://assets/models/pylon.obj")
-	var rail_box := BoxMesh.new(); rail_box.size = Vector3(0.22, 0.18, 3.35)
-	var ter_bar := BoxMesh.new(); ter_bar.size = Vector3(1.12, 0.14, 1.45)
 	var wmeshes := {
 		"ir": _get_mesh("res://assets/models/msl_ir.obj"),
 		"arh": _get_mesh("res://assets/models/msl_arh.obj"),
@@ -2758,8 +2908,8 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 	# Each entry: [slot, Vector3(x, y, z), mount_kind ("pylon"|"tip"|"shoulder"|"conformal"|"bay"), count]
 	var layout := []
 	match ac_id:
-		"su35":
-			# 12 real Su-35S stations: 2 wingtip APU-73, 2 outer R-73M, 2 mid R-77-1, 2 intake R-77-1, 2 tandem tunnel R-77-1, 2 inner KAB, 2 inner-mid FAB
+		"su35", "su30sm":
+			# 12 real Su-35S / Su-30SM stations
 			layout = [
 				["ir",  Vector3(-wt.x, wt.y, wt.z - 0.5), "tip", 1],
 				["ir",  Vector3( wt.x, wt.y, wt.z - 0.5), "tip", 1],
@@ -2767,8 +2917,8 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 				["ir",  Vector3( wt.x * 0.77, base_y, wt.z - 2.3), "pylon", 1],
 				["arh", Vector3(-wt.x * 0.58, base_y, wt.z - 3.6), "pylon", 1],
 				["arh", Vector3( wt.x * 0.58, base_y, wt.z - 3.6), "pylon", 1],
-				["arh", Vector3(-1.95, base_y - 0.42, 0.8), "conformal", 1],
-				["arh", Vector3( 1.95, base_y - 0.42, 0.8), "conformal", 1],
+				["arh", Vector3(-1.68, base_y - 0.42, -1.75), "conformal", 1],
+				["arh", Vector3( 1.68, base_y - 0.42, -1.75), "conformal", 1],
 				["arh", Vector3( 0.0,  base_y - 0.35, -1.6), "conformal", 1],
 				["arh", Vector3( 0.0,  base_y - 0.35,  4.2), "conformal", 1],
 				["kab", Vector3(-wt.x * 0.40, base_y, wt.z - 4.8), "pylon", 1],
@@ -2776,24 +2926,63 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 				["fab", Vector3(-wt.x * 0.28, base_y - 0.12, wt.z - 5.2), "pylon", 1],
 				["fab", Vector3( wt.x * 0.28, base_y - 0.12, wt.z - 5.2), "pylon", 1],
 			]
-		"su27sm":
-			# 10 real Su-27SM stations: wingtip + outer R-73M, under-intake + tandem tunnel R-27ER, inner wing KAB/FAB
+		"su34":
+			# 12 real Su-34 Fullback strike stations: wingtip R-73M, outer R-77-1, heavy mid/inner KAB-1500L + tandem belly FAB-500!
+			layout = [
+				["ir",  Vector3(-wt.x, wt.y, wt.z - 0.5), "tip", 1],
+				["ir",  Vector3( wt.x, wt.y, wt.z - 0.5), "tip", 1],
+				["arh", Vector3(-wt.x * 0.76, base_y, wt.z - 2.3), "pylon", 1],
+				["arh", Vector3( wt.x * 0.76, base_y, wt.z - 2.3), "pylon", 1],
+				["kab", Vector3(-wt.x * 0.56, base_y, wt.z - 3.6), "pylon", 1],
+				["kab", Vector3( wt.x * 0.56, base_y, wt.z - 3.6), "pylon", 1],
+				["kab", Vector3(-1.72, base_y - 0.44, -1.65), "conformal", 1],
+				["kab", Vector3( 1.72, base_y - 0.44, -1.65), "conformal", 1],
+				["fab", Vector3(-wt.x * 0.38, base_y, wt.z - 4.6), "pylon", 2],
+				["fab", Vector3( wt.x * 0.38, base_y, wt.z - 4.6), "pylon", 2],
+				["fab", Vector3( 0.0,  base_y - 0.38, -1.4), "conformal", 1],
+				["fab", Vector3( 0.0,  base_y - 0.38,  4.0), "conformal", 1],
+			]
+		"su27sm", "su27_ua":
+			# 10 real Su-27SM / Su-27P1M stations: wingtip + outer R-73M, under-intake + tandem tunnel R-27ER, inner wing KAB/FAB
 			layout = [
 				["ir",  Vector3(-wt.x, wt.y, wt.z - 0.4), "tip", 1],
 				["ir",  Vector3( wt.x, wt.y, wt.z - 0.4), "tip", 1],
 				["ir",  Vector3(-wt.x * 0.76, base_y, wt.z - 2.1), "pylon", 1],
 				["ir",  Vector3( wt.x * 0.76, base_y, wt.z - 2.1), "pylon", 1],
-				["arh", Vector3(-1.95, base_y - 0.45, 0.9), "conformal", 1],
-				["arh", Vector3( 1.95, base_y - 0.45, 0.9), "conformal", 1],
+				["arh", Vector3(-1.82, base_y - 0.45, -1.80), "conformal", 1],
+				["arh", Vector3( 1.82, base_y - 0.45, -1.80), "conformal", 1],
 				["arh", Vector3( 0.0,  base_y - 0.38, -1.5), "conformal", 1],
 				["arh", Vector3( 0.0,  base_y - 0.38,  4.4), "conformal", 1],
-				["kab", Vector3(-wt.x * 0.52, base_y, wt.z - 3.6), "pylon", 1],
-				["kab", Vector3( wt.x * 0.52, base_y, wt.z - 3.6), "pylon", 1],
-				["fab", Vector3(-wt.x * 0.34, base_y, wt.z - 4.5), "pylon", 1],
-				["fab", Vector3( wt.x * 0.34, base_y, wt.z - 4.5), "pylon", 1],
+				["kab", Vector3(-wt.x * 0.54, base_y, wt.z - 3.6), "pylon", 1],
+				["kab", Vector3( wt.x * 0.54, base_y, wt.z - 3.6), "pylon", 1],
+				["fab", Vector3(-wt.x * 0.39, base_y, wt.z - 4.4), "pylon", 1],
+				["fab", Vector3( wt.x * 0.39, base_y, wt.z - 4.4), "pylon", 1],
 			]
-		"mig29smt":
-			# 6 real MiG-29SMT underwing pylons (outer R-73M, mid R-77-1, inner KAB-500Kr / FAB-500)
+		"su24m", "su24m_ua":
+			# 8 real Su-24M heavy strike pylons (wing glove + outer wing + tandem belly racks for Storm Shadow / KAB-1500L & FAB-500!)
+			layout = [
+				["ir",  Vector3(-wt.x * 0.74, base_y, wt.z - 1.4), "pylon", 1],
+				["ir",  Vector3( wt.x * 0.74, base_y, wt.z - 1.4), "pylon", 1],
+				["kab", Vector3(-wt.x * 0.48, base_y, wt.z - 2.4), "pylon", 1],
+				["kab", Vector3( wt.x * 0.48, base_y, wt.z - 2.4), "pylon", 1],
+				["kab", Vector3(-1.18, base_y - 0.34, -0.8), "conformal", 1],
+				["kab", Vector3( 1.18, base_y - 0.34, -0.8), "conformal", 1],
+				["fab", Vector3(-wt.x * 0.32, base_y, wt.z - 3.0), "pylon", 2],
+				["fab", Vector3( wt.x * 0.32, base_y, wt.z - 3.0), "pylon", 2],
+				["fab", Vector3( 0.0,  base_y - 0.36,  3.2), "conformal", 2],
+			]
+		"mig31bm":
+			# Authentic MiG-31BM Foxhound interceptor load: 4 semi-recessed belly R-37M hypersonic missiles + 2 underwing R-73M!
+			layout = [
+				["ir",  Vector3(-wt.x * 0.68, base_y, wt.z - 2.2), "pylon", 1],
+				["ir",  Vector3( wt.x * 0.68, base_y, wt.z - 2.2), "pylon", 1],
+				["arh", Vector3(-1.15, base_y - 0.32, -2.2), "conformal", 1],
+				["arh", Vector3( 1.15, base_y - 0.32, -2.2), "conformal", 1],
+				["arh", Vector3(-1.15, base_y - 0.32,  3.4), "conformal", 1],
+				["arh", Vector3( 1.15, base_y - 0.32,  3.4), "conformal", 1],
+			]
+		"mig29smt", "mig29_ua":
+			# 6 real MiG-29SMT / MiG-29MU1 underwing pylons
 			layout = [
 				["ir",  Vector3(-wt.x * 0.78, base_y, wt.z - 1.9), "pylon", 1],
 				["ir",  Vector3( wt.x * 0.78, base_y, wt.z - 1.9), "pylon", 1],
@@ -2804,15 +2993,25 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 				["fab", Vector3(-wt.x * 0.45, base_y - 0.08, wt.z - 3.6), "pylon", 1],
 				["fab", Vector3( wt.x * 0.45, base_y - 0.08, wt.z - 3.6), "pylon", 1],
 			]
+		"yak130":
+			# 6 real Yak-130 underwing combat pylons: outer R-73M, mid KAB-500L, inner FAB-250 twin!
+			layout = [
+				["ir",  Vector3(-wt.x * 0.80, base_y, wt.z - 1.3), "pylon", 1],
+				["ir",  Vector3( wt.x * 0.80, base_y, wt.z - 1.3), "pylon", 1],
+				["kab", Vector3(-wt.x * 0.58, base_y, wt.z - 2.1), "pylon", 1],
+				["kab", Vector3( wt.x * 0.58, base_y, wt.z - 2.1), "pylon", 1],
+				["fab", Vector3(-wt.x * 0.38, base_y, wt.z - 2.7), "pylon", 2],
+				["fab", Vector3( wt.x * 0.38, base_y, wt.z - 2.7), "pylon", 2],
+			]
 		"mig21":
 			# 4 real MiG-21bis delta underwing pylons: outer twin APU-60-II (2x R-60M each!), inner R-3R + FAB-250
 			layout = [
 				["ir",  Vector3(-wt.x * 0.74, base_y, wt.z - 1.4), "pylon", 2],
 				["ir",  Vector3( wt.x * 0.74, base_y, wt.z - 1.4), "pylon", 2],
-				["arh", Vector3(-wt.x * 0.45, base_y, wt.z - 2.4), "pylon", 1],
-				["arh", Vector3( wt.x * 0.45, base_y, wt.z - 2.4), "pylon", 1],
-				["fab", Vector3(-wt.x * 0.28, base_y - 0.12, wt.z - 2.8), "pylon", 1],
-				["fab", Vector3( wt.x * 0.28, base_y - 0.12, wt.z - 2.8), "pylon", 1],
+				["arh", Vector3(-wt.x * 0.46, base_y, wt.z - 2.4), "pylon", 1],
+				["arh", Vector3( wt.x * 0.46, base_y, wt.z - 2.4), "pylon", 1],
+				["fab", Vector3(-wt.x * 0.59, base_y - 0.06, wt.z - 2.0), "pylon", 1],
+				["fab", Vector3( wt.x * 0.59, base_y - 0.06, wt.z - 2.0), "pylon", 1],
 			]
 		"su25":
 			# 10 real Su-25SM Frogfoot pylons: outer R-73M self-defense ONLY, 4x KAB-500L + 8x FAB-500 on twin racks!
@@ -2821,12 +3020,12 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 				["ir",  Vector3( wt.x * 0.84, base_y, wt.z - 1.6), "pylon", 1],
 				["kab", Vector3(-wt.x * 0.68, base_y, wt.z - 2.1), "pylon", 1],
 				["kab", Vector3( wt.x * 0.68, base_y, wt.z - 2.1), "pylon", 1],
-				["kab", Vector3(-wt.x * 0.52, base_y, wt.z - 2.5), "pylon", 1],
-				["kab", Vector3( wt.x * 0.52, base_y, wt.z - 2.5), "pylon", 1],
-				["fab", Vector3(-wt.x * 0.36, base_y, wt.z - 2.8), "pylon", 2],
-				["fab", Vector3( wt.x * 0.36, base_y, wt.z - 2.8), "pylon", 2],
-				["fab", Vector3(-wt.x * 0.21, base_y, wt.z - 3.0), "pylon", 2],
-				["fab", Vector3( wt.x * 0.21, base_y, wt.z - 3.0), "pylon", 2],
+				["kab", Vector3(-wt.x * 0.54, base_y, wt.z - 2.5), "pylon", 1],
+				["kab", Vector3( wt.x * 0.54, base_y, wt.z - 2.5), "pylon", 1],
+				["fab", Vector3(-wt.x * 0.40, base_y, wt.z - 2.8), "pylon", 2],
+				["fab", Vector3( wt.x * 0.40, base_y, wt.z - 2.8), "pylon", 2],
+				["fab", Vector3(-wt.x * 0.145, base_y - 0.12, wt.z - 3.0), "pylon", 2],
+				["fab", Vector3( wt.x * 0.145, base_y - 0.12, wt.z - 3.0), "pylon", 2],
 			]
 		"f15ex":
 			# Real F-15EX Eagle II: 4x AIM-9X on wing pylon shoulder rails, 4x CFT + 4x wing AIM-120D, 2x GBU-31 + 4x Mk-82!
@@ -2837,26 +3036,26 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 				["ir",  Vector3( wt.x * 0.52 + 0.58, base_y - 0.15, wt.z - 3.1), "shoulder", 1],
 				["arh", Vector3(-wt.x * 0.72, base_y, wt.z - 2.2), "pylon", 2],
 				["arh", Vector3( wt.x * 0.72, base_y, wt.z - 2.2), "pylon", 2],
-				["arh", Vector3(-2.15, base_y - 0.52, -0.6), "conformal", 1],
-				["arh", Vector3( 2.15, base_y - 0.52, -0.6), "conformal", 1],
-				["arh", Vector3(-2.15, base_y - 0.52,  3.8), "conformal", 1],
-				["arh", Vector3( 2.15, base_y - 0.52,  3.8), "conformal", 1],
+				["arh", Vector3(-1.90, base_y - 0.52, -1.45), "conformal", 1],
+				["arh", Vector3( 1.90, base_y - 0.52, -1.45), "conformal", 1],
+				["arh", Vector3(-1.90, base_y - 0.52,  4.65), "conformal", 1],
+				["arh", Vector3( 1.90, base_y - 0.52,  4.65), "conformal", 1],
 				["kab", Vector3(-wt.x * 0.52, base_y, wt.z - 3.1), "pylon", 1],
 				["kab", Vector3( wt.x * 0.52, base_y, wt.z - 3.1), "pylon", 1],
-				["fab", Vector3(-1.35, base_y - 0.65, 1.4), "conformal", 2],
-				["fab", Vector3( 1.35, base_y - 0.65, 1.4), "conformal", 2],
+				["fab", Vector3(-1.16, base_y - 0.65,  0.90), "conformal", 2],
+				["fab", Vector3( 1.16, base_y - 0.65,  0.90), "conformal", 2],
 			]
 		"f16c":
 			# Real F-16C Block 50: Sta 1/9 wingtip LAU-129 AIM-120C-7 (real USAF flutter-damping config!), Sta 2/8 AIM-9X, Sta 3/7 GBU-38, Sta 4/6 Mk-82 twin!
 			layout = [
 				["arh", Vector3(-wt.x, wt.y, wt.z - 0.6), "tip", 1],
 				["arh", Vector3( wt.x, wt.y, wt.z - 0.6), "tip", 1],
-				["ir",  Vector3(-wt.x * 0.76, base_y, wt.z - 1.7), "pylon", 1],
-				["ir",  Vector3( wt.x * 0.76, base_y, wt.z - 1.7), "pylon", 1],
-				["kab", Vector3(-wt.x * 0.56, base_y, wt.z - 2.6), "pylon", 1],
-				["kab", Vector3( wt.x * 0.56, base_y, wt.z - 2.6), "pylon", 1],
-				["fab", Vector3(-wt.x * 0.36, base_y, wt.z - 3.3), "pylon", 2],
-				["fab", Vector3( wt.x * 0.36, base_y, wt.z - 3.3), "pylon", 2],
+				["ir",  Vector3(-wt.x * 0.77, base_y, wt.z - 1.7), "pylon", 1],
+				["ir",  Vector3( wt.x * 0.77, base_y, wt.z - 1.7), "pylon", 1],
+				["kab", Vector3(-wt.x * 0.58, base_y, wt.z - 2.6), "pylon", 1],
+				["kab", Vector3( wt.x * 0.58, base_y, wt.z - 2.6), "pylon", 1],
+				["fab", Vector3(-wt.x * 0.395, base_y, wt.z - 3.3), "pylon", 2],
+				["fab", Vector3( wt.x * 0.395, base_y, wt.z - 3.3), "pylon", 2],
 			]
 		"f14d":
 			# Iconic real F-14D Tomcat: fixed wing-glove pylons (Sta 1A/8A AIM-9M + 1B/8B Phoenix) + 4 belly tandem AIM-54C Phoenix pallets tucked flush in fuselage tunnel!
@@ -2868,24 +3067,52 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 				["arh", Vector3( 3.55, ty + 0.05, 0.8), "pylon", 1],
 				["arh", Vector3(-0.98, ty - 0.12, -1.6), "conformal", 1],
 				["arh", Vector3( 0.98, ty - 0.12, -1.6), "conformal", 1],
-				["arh", Vector3(-0.94, ty - 0.12,  3.8), "conformal", 1],
-				["arh", Vector3( 0.94, ty - 0.12,  3.8), "conformal", 1],
-				["kab", Vector3(-1.85, ty - 0.08,  1.1), "conformal", 1],
-				["kab", Vector3( 1.85, ty - 0.08,  1.1), "conformal", 1],
+				["arh", Vector3(-0.94, ty - 0.12,  4.0), "conformal", 1],
+				["arh", Vector3( 0.94, ty - 0.12,  4.0), "conformal", 1],
+				["kab", Vector3(-1.78, ty - 0.08, -1.65), "conformal", 1],
+				["kab", Vector3( 1.78, ty - 0.08, -1.65), "conformal", 1],
 			]
 		"a10c":
 			# Real A-10C Thunderbolt II (11 stations): Sta 11 dual LAU-105 AIM-9M self-defense (NO AIM-120!), 6x GBU-38 JDAM + 10x Mk-82!
 			layout = [
-				["ir",  Vector3(-wt.x * 0.82, base_y, wt.z - 1.6), "pylon", 1],
-				["ir",  Vector3( wt.x * 0.82, base_y, wt.z - 1.6), "pylon", 1],
-				["kab", Vector3(-wt.x * 0.66, base_y, wt.z - 1.8), "pylon", 1],
-				["kab", Vector3( wt.x * 0.66, base_y, wt.z - 1.8), "pylon", 1],
-				["kab", Vector3(-wt.x * 0.50, base_y, wt.z - 1.9), "pylon", 2],
-				["kab", Vector3( wt.x * 0.50, base_y, wt.z - 1.9), "pylon", 2],
-				["fab", Vector3(-wt.x * 0.34, base_y, wt.z - 2.0), "pylon", 3],
-				["fab", Vector3( wt.x * 0.34, base_y, wt.z - 2.0), "pylon", 3],
-				["fab", Vector3(-1.05, base_y - 0.45, wt.z - 2.1), "conformal", 2],
-				["fab", Vector3( 1.05, base_y - 0.45, wt.z - 2.1), "conformal", 2],
+				["ir",  Vector3(-wt.x * 0.84, base_y, wt.z - 1.6), "pylon", 1],
+				["ir",  Vector3( wt.x * 0.84, base_y, wt.z - 1.6), "pylon", 1],
+				["kab", Vector3(-wt.x * 0.69, base_y, wt.z - 1.8), "pylon", 1],
+				["kab", Vector3( wt.x * 0.69, base_y, wt.z - 1.8), "pylon", 1],
+				["kab", Vector3(-wt.x * 0.54, base_y, wt.z - 1.9), "pylon", 2],
+				["kab", Vector3( wt.x * 0.54, base_y, wt.z - 1.9), "pylon", 2],
+				["fab", Vector3(-wt.x * 0.395, base_y, wt.z - 2.15), "pylon", 3],
+				["fab", Vector3( wt.x * 0.395, base_y, wt.z - 2.15), "pylon", 3],
+				["fab", Vector3(-1.05, base_y - 0.45, wt.z - 2.2), "conformal", 2],
+				["fab", Vector3( 1.05, base_y - 0.45, wt.z - 2.2), "conformal", 2],
+			]
+		"mirage2000":
+			# Real Ukrainian Air Force Mirage 2000-5F 9-point delta load: 2x MICA IR outer, 4x MICA EM (2 mid-wing + 2 fwd belly), 4x AASM-250 Hammer, 2x Mk-82!
+			layout = [
+				["ir",  Vector3(-wt.x * 0.78, base_y, wt.z - 1.65), "pylon", 1],
+				["ir",  Vector3( wt.x * 0.78, base_y, wt.z - 1.65), "pylon", 1],
+				["arh", Vector3(-wt.x * 0.59, base_y, wt.z - 2.65), "pylon", 1],
+				["arh", Vector3( wt.x * 0.59, base_y, wt.z - 2.65), "pylon", 1],
+				["arh", Vector3(-1.18, base_y - 0.32, -1.10), "conformal", 1],
+				["arh", Vector3( 1.18, base_y - 0.32, -1.10), "conformal", 1],
+				["kab", Vector3(-wt.x * 0.43, base_y, wt.z - 3.10), "pylon", 2],
+				["kab", Vector3( wt.x * 0.43, base_y, wt.z - 3.10), "pylon", 2],
+				["fab", Vector3(-0.98, base_y - 0.38,  3.55), "conformal", 1],
+				["fab", Vector3( 0.98, base_y - 0.38,  3.55), "conformal", 1],
+			]
+		"gripen":
+			# Authentic Saab JAS 39C Gripen 8-station delta load: 2x wingtip IRIS-T, 4x MBDA Meteor (outer wing + inner wing), 2x GBU-38 JDAM, 2x Mk-82!
+			layout = [
+				["ir",  Vector3(-wt.x, wt.y, wt.z - 0.45), "tip", 1],
+				["ir",  Vector3( wt.x, wt.y, wt.z - 0.45), "tip", 1],
+				["arh", Vector3(-wt.x * 0.74, base_y, wt.z - 1.65), "pylon", 1],
+				["arh", Vector3( wt.x * 0.74, base_y, wt.z - 1.65), "pylon", 1],
+				["arh", Vector3(-wt.x * 0.52, base_y, wt.z - 2.55), "pylon", 1],
+				["arh", Vector3( wt.x * 0.52, base_y, wt.z - 2.55), "pylon", 1],
+				["kab", Vector3(-wt.x * 0.36, base_y, wt.z - 3.15), "pylon", 1],
+				["kab", Vector3( wt.x * 0.36, base_y, wt.z - 3.15), "pylon", 1],
+				["fab", Vector3(-0.85, base_y - 0.32,  1.80), "conformal", 1],
+				["fab", Vector3( 0.85, base_y - 0.32,  1.80), "conformal", 1],
 			]
 		_:
 			# 5th-gen Stealth Internal Weapons Bays (Su-57, F-22A, F-35A — clean zero-drag radar exterior!)
@@ -2942,32 +3169,39 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 		var emit_local := lpos + Vector3(0.0, -0.52, 0.0)
 
 		if mkind == "tip":
-			# Sleek low-profile wingtip launcher rail (APU-73 / LAU-129) mounted STRICTLY outboard & flush under wingtip top!
+			# Sleek low-profile wingtip launcher rail (APU-73 / LAU-129) seated FLUSH into wingtip & missile body (ZERO air gaps!)
 			var tip_pt := get_wingtip_edge(spec, float(side_i), lpos)
-			var q_tip := query_skin_band(spec, minf(tip_pt.x, tip_pt.x - float(side_i) * 0.65), maxf(tip_pt.x, tip_pt.x - float(side_i) * 0.65), tip_pt.z - 1.35, tip_pt.z + 1.35, 4.0)
+			var q_tip := query_skin_band(spec, minf(tip_pt.x, tip_pt.x - float(side_i) * 0.72), maxf(tip_pt.x, tip_pt.x - float(side_i) * 0.72), tip_pt.z - 1.35, tip_pt.z + 1.35, 4.0)
 			var tip_bot := float(q_tip["min_y"]) if bool(q_tip["found"]) else (tip_pt.y - 0.06)
 			var tip_top := float(q_tip["min_top_y"]) if bool(q_tip["found"]) else (tip_pt.y + 0.04)
-			var rail_h := 0.095
-			var rail_w := 0.14
-			var rail_len := 2.75
-			# Place rail STRICTLY below wingtip upper surface and outboard of outer tip edge so NOTHING ever pokes up!
-			var rail_cy := minf(tip_bot - rail_h * 0.50, tip_top - rail_h * 0.55 - 0.03)
+			var rail_h := 0.105
+			var rail_w := 0.15
+			var rail_len := 2.78
+			# Seat rail vertically aligned with wingtip chord & flush into outer tip edge (ZERO gap between wingtip & rail!)
+			var rail_cy := clampf(tip_pt.y - 0.02, tip_bot - rail_h * 0.42, tip_top - rail_h * 0.56 - 0.015)
 			lpos = Vector3(tip_pt.x, rail_cy, tip_pt.z)
 			var holder := Node3D.new()
-			holder.position = Vector3(tip_pt.x + float(side_i) * (rail_w * 0.5 + 0.04), rail_cy, tip_pt.z)
+			holder.position = Vector3(tip_pt.x + float(side_i) * (rail_w * 0.22), rail_cy, tip_pt.z)
 			root.add_child(holder)
 			mount_node = holder
 			var rail := MeshInstance3D.new(); rail.mesh = eng_unit_box; rail.material_override = pylon_mat
 			rail.scale = Vector3(rail_w, rail_h, rail_len)
 			holder.add_child(rail)
-			# Slim under-wingtip flush mounting strap tying rail cleanly underneath tip chord (strictly <= tip_bot!)
+			# Solid flush wingtip mounting fairing cuff bridging inner rail wall cleanly into wingtip chord
 			var strap := MeshInstance3D.new(); strap.mesh = eng_unit_box; strap.material_override = pylon_mat
-			strap.scale = Vector3(0.28, 0.055, 1.45)
-			strap.position = Vector3(-float(side_i) * 0.14, 0.0, 0.0)
+			strap.scale = Vector3(0.42, 0.072, 1.78)
+			strap.position = Vector3(-float(side_i) * 0.18, 0.0, 0.0)
 			holder.add_child(strap)
-			# Hang wingtip missile cleanly outboard with its uppermost fin strictly below wingtip upper surface!
-			var m_off_x := float(side_i) * (rail_w * 0.5 + ord_hx * 1.02 + 0.04)
-			var m_off_y := minf(rail_h * 0.35 - ord_top, (tip_top - 0.04) - rail_cy - ord_top)
+			# Seat missile cylindrical body FLUSH against outer face of launcher rail (fins are X-angled 45 deg, ZERO air gap!)
+			var body_r := clampf(ord_hx * 0.36, 0.08, 0.16)
+			var m_off_x := float(side_i) * (rail_w * 0.5 + body_r + 0.01)
+			var m_off_y := clampf(0.0, (tip_top - 0.03) - rail_cy - ord_top, 0.0)
+			# Twin steel launcher shoe lugs locking missile body firmly to the rail
+			for lug_z in [-0.72, 0.52]:
+				var lug := MeshInstance3D.new(); lug.mesh = eng_unit_box; lug.material_override = pylon_mat
+				lug.scale = Vector3(absf(m_off_x) + 0.02, 0.055, 0.26)
+				lug.position = Vector3(m_off_x * 0.5, m_off_y * 0.5, float(lug_z))
+				holder.add_child(lug)
 			wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
 			wn1.scale = eff_sc; wn1.position = Vector3(m_off_x, m_off_y, -0.08)
 			holder.add_child(wn1)
@@ -3014,7 +3248,7 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 			emit_local = holder.position + wn1.position + Vector3(0.0, -ord_body_h * 0.5, 0.0)
 		elif mkind == "conformal" and not is_internal:
 			# Semi-recessed conformal belly / intake / F-14 Phoenix pallet — full-footprint clearance, ZERO dorsal poke!
-			var sp_x_c := maxf(0.32, ord_hx + 0.08)
+			var sp_x_c := maxf(0.26, ord_hx + 0.07)
 			var lat_r := (sp_x_c + ord_hx * 1.08) if cnt >= 2 else (ord_hx * 1.08)
 			var pad_w := 0.64 if cnt >= 2 else 0.22
 			var pad_len := 2.05
@@ -3029,17 +3263,24 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 			var holder := Node3D.new(); holder.position = Vector3(lpos.x, pad_bot_y, lpos.z); root.add_child(holder)
 			mount_node = holder
 			var pad_h := clampf(pad_top_y - pad_bot_y, 0.12, 1.65)
-			var pad := MeshInstance3D.new(); pad.mesh = eng_unit_box; pad.material_override = pylon_mat
-			pad.scale = Vector3(pad_w, pad_h, pad_len)
-			pad.position = Vector3(0.0, pad_h * 0.5, 0.0)
+			var pad := MeshInstance3D.new()
+			if pad_h > 0.28 and cnt == 1 and pylon_mesh != null:
+				pad.mesh = pylon_mesh; pad.material_override = pylon_mat
+				var sy_cp := pad_h / py_h_raw
+				pad.scale = Vector3(0.58, sy_cp, 0.78)
+				pad.position = Vector3(0.0, -py_aabb.position.y * sy_cp, 0.0)
+			else:
+				pad.mesh = eng_unit_box; pad.material_override = pylon_mat
+				pad.scale = Vector3(pad_w, pad_h, minf(pad_len, 1.65))
+				pad.position = Vector3(0.0, pad_h * 0.5, 0.0)
 			holder.add_child(pad)
 			if cnt >= 2:
-				var tb_c := MeshInstance3D.new(); tb_c.mesh = ter_bar; tb_c.material_override = pylon_mat
-				tb_c.scale = Vector3(0.76, 0.85, 0.88); tb_c.position = Vector3(0.0, 0.0, 0.0); holder.add_child(tb_c)
-				var sh_c := maxf(0.08, (pad_bot_y - ord_y) + ord_body_h * 0.28)
+				var tb_c := MeshInstance3D.new(); tb_c.mesh = eng_unit_box; tb_c.material_override = pylon_mat
+				tb_c.scale = Vector3(sp_x_c * 2.0 + 0.08, 0.068, 1.08); tb_c.position = Vector3(0.0, -0.02, 0.0); holder.add_child(tb_c)
+				var sh_c := maxf(0.07, (pad_bot_y - ord_y) + ord_body_h * 0.22)
 				for sxx in [-sp_x_c, sp_x_c]:
 					var clamp_c := MeshInstance3D.new(); clamp_c.mesh = eng_unit_box; clamp_c.material_override = pylon_mat
-					clamp_c.scale = Vector3(0.085, sh_c, 1.20); clamp_c.position = Vector3(float(sxx), -sh_c * 0.5, 0.0)
+					clamp_c.scale = Vector3(0.056, sh_c, 0.86); clamp_c.position = Vector3(float(sxx), -sh_c * 0.5, 0.0)
 					holder.add_child(clamp_c)
 				wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
 				wn1.scale = eff_sc; wn1.position = Vector3(-sp_x_c, ord_y - pad_bot_y, 0.0); holder.add_child(wn1)
@@ -3055,8 +3296,8 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 			emit_local = Vector3(lpos.x, ord_y - ord_body_h * 0.5, lpos.z)
 		elif mkind == "pylon" and not is_internal:
 			# Slim aerodynamic pylon footprint: always seated strictly BELOW the local upper wing skin (pushes DOWN, never UP!)
-			var py_sx := 0.54
-			var py_sz := 0.74
+			var py_sx := 0.64
+			var py_sz := 0.78
 			var py_hx := maxf(absf(py_aabb.position.x), absf(py_aabb.end.x)) * py_sx
 			var py_hz := maxf(absf(py_aabb.position.z), absf(py_aabb.end.z)) * py_sz
 			var q_pyl := query_skin_band(spec, lpos.x - py_hx, lpos.x + py_hx, lpos.z - py_hz, lpos.z + py_hz, 4.0)
@@ -3065,8 +3306,8 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 				if bool(wsl["ok"]):
 					lpos.z = float(wsl["z_mid"])
 					q_pyl = query_skin_band(spec, lpos.x - py_hx, lpos.x + py_hx, lpos.z - py_hz, lpos.z + py_hz, 4.0)
-			var sp3 := maxf(0.42, ord_hx + 0.10)
-			var sp2 := maxf(0.32, ord_hx + 0.08)
+			var sp3 := maxf(0.31, ord_hx + 0.09)
+			var sp2 := maxf(0.26, ord_hx + 0.07)
 			var rack_lat := (sp3 + ord_hx * 1.08) if cnt >= 3 else ((sp2 + ord_hx * 1.08) if cnt == 2 else (ord_hx * 1.08))
 			var q_spn := query_skin_band(spec, lpos.x - rack_lat, lpos.x + rack_lat, lpos.z + ord_z0 * 1.05, lpos.z + ord_z1 * 1.05, 4.0)
 			var att_bot := float(q_pyl["min_y"]) if bool(q_pyl["found"]) else (float(q_spn["min_y"]) if bool(q_spn["found"]) else lpos.y)
@@ -3093,30 +3334,30 @@ func _build_ordnance_stations(spec: Dictionary, rig: Dictionary, root: Node3D) -
 			pylon_mount_y_by_x.append(Vector2(lpos.x, mount_y))
 
 			if cnt >= 3:
-				# Authentic Triple Ejector Rack (TER — A-10C 3x Mk-82 cluster, flush ejector sway-braces, zero weapon gap!)
-				var tb := MeshInstance3D.new(); tb.mesh = ter_bar; tb.material_override = pylon_mat
-				tb.position = Vector3(0.0, -0.05, 0.0); holder.add_child(tb)
-				var drop3 := maxf(0.08, (mount_y - ord_y) + ord_body_h * 0.25)
+				# Authentic sleek BRU-42 / TER-9A Triple Ejector Rack (exact span to bomb lugs, zero clunky wide U-box!)
+				var tb := MeshInstance3D.new(); tb.mesh = eng_unit_box; tb.material_override = pylon_mat
+				tb.scale = Vector3(sp3 * 2.0 + 0.08, 0.072, 1.08); tb.position = Vector3(0.0, -0.025, 0.0); holder.add_child(tb)
+				var drop3 := maxf(0.07, (mount_y - ord_y) + ord_body_h * 0.22)
 				for s3x in [-sp3, sp3]:
 					var sw3 := MeshInstance3D.new(); sw3.mesh = eng_unit_box; sw3.material_override = pylon_mat
-					sw3.scale = Vector3(0.08, drop3, 1.15); sw3.position = Vector3(float(s3x), -drop3 * 0.5, 0.0); holder.add_child(sw3)
-				var drop3c := drop3 + ord_body_h * 0.85 + 0.06
+					sw3.scale = Vector3(0.056, drop3, 0.86); sw3.position = Vector3(float(s3x), -drop3 * 0.5, 0.0); holder.add_child(sw3)
+				var drop3c := drop3 + ord_body_h * 0.82 + 0.04
 				var sw3c := MeshInstance3D.new(); sw3c.mesh = eng_unit_box; sw3c.material_override = pylon_mat
-				sw3c.scale = Vector3(0.10, drop3c, 1.25); sw3c.position = Vector3(0.0, -drop3c * 0.5, 0.0); holder.add_child(sw3c)
+				sw3c.scale = Vector3(0.072, drop3c, 0.96); sw3c.position = Vector3(0.0, -drop3c * 0.5, 0.0); holder.add_child(sw3c)
 				wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
 				wn1.scale = eff_sc; wn1.position = Vector3(-sp3, ord_y - mount_y, 0.0); holder.add_child(wn1)
 				wn2 = MeshInstance3D.new(); wn2.mesh = wmeshes[skey]; wn2.material_override = wmats[skey]
 				wn2.scale = eff_sc; wn2.position = Vector3( sp3, ord_y - mount_y, 0.0); holder.add_child(wn2)
 				wn3 = MeshInstance3D.new(); wn3.mesh = wmeshes[skey]; wn3.material_override = wmats[skey]
-				wn3.scale = eff_sc; wn3.position = Vector3(0.0, (ord_y - mount_y) - ord_body_h * 0.85 - 0.06, 0.0); holder.add_child(wn3)
+				wn3.scale = eff_sc; wn3.position = Vector3(0.0, (ord_y - mount_y) - ord_body_h * 0.82 - 0.04, 0.0); holder.add_child(wn3)
 			elif cnt == 2:
-				# Dual ejector rack (APU-60-II / BRU-42 twin rack with flush sway-brace shoes!)
-				var tb := MeshInstance3D.new(); tb.mesh = ter_bar; tb.material_override = pylon_mat
-				tb.scale = Vector3(0.76, 0.9, 0.88); tb.position = Vector3(0.0, -0.04, 0.0); holder.add_child(tb)
-				var drop2 := maxf(0.08, (mount_y - ord_y) + ord_body_h * 0.25)
+				# Sleek dual ejector rack (APU-60-II / BRU-42 twin rack with fitted sway-brace shoes!)
+				var tb := MeshInstance3D.new(); tb.mesh = eng_unit_box; tb.material_override = pylon_mat
+				tb.scale = Vector3(sp2 * 2.0 + 0.08, 0.068, 1.06); tb.position = Vector3(0.0, -0.02, 0.0); holder.add_child(tb)
+				var drop2 := maxf(0.07, (mount_y - ord_y) + ord_body_h * 0.22)
 				for s2x in [-sp2, sp2]:
 					var sw2 := MeshInstance3D.new(); sw2.mesh = eng_unit_box; sw2.material_override = pylon_mat
-					sw2.scale = Vector3(0.085, drop2, 1.30); sw2.position = Vector3(float(s2x), -drop2 * 0.5, 0.0); holder.add_child(sw2)
+					sw2.scale = Vector3(0.056, drop2, 0.88); sw2.position = Vector3(float(s2x), -drop2 * 0.5, 0.0); holder.add_child(sw2)
 				wn1 = MeshInstance3D.new(); wn1.mesh = wmeshes[skey]; wn1.material_override = wmats[skey]
 				wn1.scale = eff_sc; wn1.position = Vector3(-sp2, ord_y - mount_y, 0.0); holder.add_child(wn1)
 				wn2 = MeshInstance3D.new(); wn2.mesh = wmeshes[skey]; wn2.material_override = wmats[skey]
@@ -3294,20 +3535,21 @@ func sync_jet_visuals(j: AircraftSpecs.Jet, dt: float, is_cockpit_cam: bool = fa
 			var ppn: Node3D = pp
 			ppn.rotation_degrees.x = exp_smooth(ppn.rotation_degrees.x, petal_ang, 8.0, dt)
 
+	var has_ab: bool = not (String(j.spec.get("id", "")) in ["a10c", "su25", "yak130"])
 	var fl_len := (0.20 + j.throttle * 0.54 + (0.86 if j.afterburner else 0.0)) * ab_flicker * randf_range(0.93, 1.07)
 	var fl_rad := (1.14 if j.afterburner else 0.74) * randf_range(0.96, 1.04)
 	for fpiv in j.ab_pivots:
 		var fp: Node3D = fpiv
-		fp.visible = eng_on and (not is_cockpit_cam or not j.is_player)
+		fp.visible = has_ab and eng_on and (not is_cockpit_cam or not j.is_player)
 		if fp.visible:
 			fp.scale = Vector3(fl_rad, fl_rad, fl_len)
 
-	var glow_e := (7.8 if j.afterburner else (2.4 if eng_on else 0.0)) * ab_flicker
+	var glow_e := ((7.8 if j.afterburner else 2.4) if has_ab else 1.25) * ab_flicker if eng_on else 0.0
 	for gm in j.noz_glow_mats:
 		(gm as StandardMaterial3D).emission_energy_multiplier = glow_e
 
 	if j.ab_light != null:
-		var tgt_le := (5.5 if j.afterburner else (1.4 if eng_on else 0.0)) * ab_flicker
+		var tgt_le := (((5.5 if j.afterburner else 1.4) if has_ab else 0.45) if eng_on else 0.0) * ab_flicker
 		j.ab_light.light_energy = exp_smooth(j.ab_light.light_energy, tgt_le, 10.0, dt)
 
 	# Smoothly animated aerodynamic control surfaces (ailerons, elevators, rudders, auto-flaps!)

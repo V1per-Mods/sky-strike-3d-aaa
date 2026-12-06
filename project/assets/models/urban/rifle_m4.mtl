@@ -1,0 +1,25 @@
+newmtl mat_barrel
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 32.0
+map_Kd ../../textures/urban/m4_B.png
+newmtl mat_grip
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 32.0
+map_Kd ../../textures/urban/m4_A.png
+newmtl mat_trigger
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 32.0
+map_Kd ../../textures/urban/m4_C.png
+newmtl mat_sight
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 32.0
+map_Kd ../../textures/urban/m4_D.png
+newmtl mat_sight2
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 32.0
+map_Kd ../../textures/urban/m4_E.png

@@ -1,0 +1,15 @@
+newmtl mat_Magazine
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 32.0
+map_Kd ../../textures/urban/akm_mag.jpg
+newmtl mat_Upper
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 32.0
+map_Kd ../../textures/urban/akm_upper.jpg
+newmtl mat_Receiver
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 32.0
+map_Kd ../../textures/urban/akm_receiver.jpg

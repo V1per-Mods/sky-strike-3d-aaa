@@ -20,8 +20,12 @@ uniform vec3 foam_color : source_color = vec3(0.86, 0.90, 0.94);
 uniform vec3 sky_reflect_color : source_color = vec3(0.52, 0.70, 0.90);
 uniform vec3 sun_dir = vec3(0.45, 0.62, -0.64);
 uniform vec3 sun_color : source_color = vec3(1.0, 0.93, 0.82);
-uniform vec2 base_ru_xz = vec2(-23000.0, -3200.0);
-uniform vec2 base_us_xz = vec2(23000.0, 3200.0);
+uniform vec2 base_ru_xz = vec2(-38500.0, -4800.0);
+uniform vec2 base_us_xz = vec2(38500.0, 4800.0);
+uniform vec4 river_params  = vec4(0.0, 1.1, 6800.0, -600.0);    // phase_a, phase_b, amp_a, base_x_off
+uniform vec4 river_params2 = vec4(2100.0, 1.0, -1400.0, -34500.0); // amp_b, width_scale, bay_x, bay_z
+uniform vec4 trib_params   = vec4(-0.5, -8600.0, 0.4, 8400.0);  // wt_phase, wt_z_off, et_phase, et_z_off
+uniform vec4 dune_params   = vec4(0.4, -0.3, 39750.0, 0.0);     // phase_x, phase_z, gulf_z, gulf_wave_phase
 uniform float wave_speed = 0.92;
 uniform float wave_strength = 0.18;
 uniform float roughness_val = 0.028;
@@ -30,45 +34,57 @@ uniform float water_quality = 2.0;   // 0=simple, 1=std, 2=high(3D swell+shore),
 
 varying vec3 v_wpos;
 
-// Fast exact match of WorldBuilder.terrain_height() for desert rivers, tributaries & Gulf coast!
+// Fast exact match of WorldBuilder.terrain_height() for seeded 180x180 km random map layout!
 float approx_terrain_h(float wx, float wz) {
 	float d_ru = length(vec2(wx, wz) - base_ru_xz);
 	float d_us = length(vec2(wx, wz) - base_us_xz);
-	float flat_mask = smoothstep(2600.0, 4400.0, min(d_ru, d_us));
+	float flat_mask = smoothstep(2800.0, 4800.0, min(d_ru, d_us));
 
-	float h = (
-		sin(wx * 0.00014 + 0.4) * cos(wz * 0.00015 - 0.3) * 18.0 +
-		sin(wx * 0.00048 - wz * 0.00042) * 8.5 +
-		cos(wx * 0.00008 + wz * 0.00009) * 11.0 +
-		26.0
+	float h = max(12.0,
+		sin(wx * 0.00010 + dune_params.x) * cos(wz * 0.00011 + dune_params.y) * 11.5 +
+		sin(wx * 0.00038 - wz * 0.00034 + dune_params.x * 0.7) * 5.2 +
+		cos(wx * 0.00006 + wz * 0.00007 + dune_params.y * 0.6) * 7.5 +
+		27.0
 	);
 
-	// Main North-South desert river (Karun / Euphrates style)
-	float main_rx = sin(wz * 0.00018) * 3800.0 + sin(wz * 0.00043 + 1.2) * 1100.0 - 400.0;
-	float riv_m = 1.0 - smoothstep(240.0, 620.0, abs(wx - main_rx));
-	h = mix(h, -8.5, riv_m);
+	// Wide navigable North-South desert river + broad southern estuary
+	float main_rx = sin(wz * 0.000095 + river_params.x) * river_params.z + sin(wz * 0.00023 + river_params.y) * river_params2.x + river_params.w;
+	float gulf_z = dune_params.z + sin(wx * 0.000085 + dune_params.w) * 1650.0;
+	float est = smoothstep(gulf_z - 18000.0, gulf_z + 2000.0, wz);
+	float main_hw = (620.0 + 160.0 * sin(wz * 0.00014 + river_params.x + 0.5) + est * 820.0) * river_params2.y;
+	float riv_m = 1.0 - smoothstep(main_hw * 0.58, main_hw * 1.24, abs(wx - main_rx));
+	h = mix(h, -18.0, riv_m);
 
-	// Western oasis tributary
-	if (wx < main_rx + 260.0 && wx > -20500.0) {
-		float tz1 = sin(wx * 0.00022 - 0.6) * 2000.0 - 4200.0;
-		float end_w = smoothstep(-20500.0, -17500.0, wx);
-		float tm1 = (1.0 - smoothstep(185.0, 470.0, abs(wz - tz1))) * end_w;
-		h = mix(h, -6.5, tm1);
+	// Wide Western navigable tributary
+	if (wx < main_rx + 420.0 && wx > -33000.0) {
+		float tz1 = sin(wx * 0.00012 + trib_params.x) * 3200.0 + trib_params.y;
+		float end_w = smoothstep(-33000.0, -28500.0, wx);
+		float tm1 = (1.0 - smoothstep(280.0, 680.0, abs(wz - tz1))) * end_w;
+		h = mix(h, -12.5, tm1);
 	}
-	// Eastern oasis tributary
-	if (wx > main_rx - 260.0 && wx < 20500.0) {
-		float tz2 = cos(wx * 0.00020 + 0.4) * 1700.0 + 4200.0;
-		float end_e = smoothstep(20500.0, 17500.0, wx);
-		float tm2 = (1.0 - smoothstep(185.0, 470.0, abs(wz - tz2))) * end_e;
-		h = mix(h, -6.5, tm2);
+	// Wide Eastern navigable tributary
+	if (wx > main_rx - 420.0 && wx < 33000.0) {
+		float tz2 = cos(wx * 0.00011 + trib_params.z) * 3000.0 + trib_params.w;
+		float end_e = 1.0 - smoothstep(28500.0, 33000.0, wx);
+		float tm2 = (1.0 - smoothstep(280.0, 680.0, abs(wz - tz2))) * end_e;
+		h = mix(h, -12.5, tm2);
+	}
+	// Northern delta inland sea bay
+	vec2 ldp = vec2((wx - river_params2.z) / 4900.0, (wz - river_params2.w) / 3400.0);
+	float lr2 = dot(ldp, ldp);
+	if (lr2 < 1.32) {
+		float lm = 1.0 - smoothstep(0.72, 1.12, sqrt(lr2));
+		h = mix(h, -20.0, lm);
 	}
 
-	// Far southern Persian Gulf coast
-	if (wz > 29000.0) {
-		h -= (wz - 29000.0) * 0.055;
+	// Southern Persian Gulf open sea (gently undulating shoreline right under southern port piers!)
+	float gulf_m = smoothstep(gulf_z, gulf_z + 750.0, wz);
+	h = mix(h, -24.0, gulf_m);
+	if (wz > gulf_z + 750.0) {
+		h -= (wz - (gulf_z + 750.0)) * 0.004;
 	}
 
-	return mix(18.0, max(-45.0, h), flat_mask);
+	return mix(18.0, max(-48.0, h), flat_mask);
 }
 
 void vertex() {
@@ -80,8 +96,8 @@ void vertex() {
 		float w2 = cos(wp.x * -0.0110 + wp.z * 0.0124 + t * 0.91);
 		float w3 = sin(wp.x * 0.0042 - wp.z * 0.0068 + t * 0.52);
 		float dy = (w1 * 0.45 + w2 * 0.35 + w3 * 0.20) * swell_amp;
-		// Keep elevation gentle in narrow desert rivers & far horizon
-		float edge_fade = (1.0 - smoothstep(42000.0, 68000.0, length(wp.xz))) * smoothstep(26000.0, 34000.0, wp.z) * 0.85 + 0.15;
+		// Keep elevation gentle in rivers & strong rolling swell on open southern Persian Gulf
+		float edge_fade = (1.0 - smoothstep(82000.0, 132000.0, length(wp.xz))) * smoothstep(37000.0, 48000.0, wp.z) * 0.85 + 0.15;
 		VERTEX.y += dy * edge_fade;
 		wp.y += dy * edge_fade;
 	}
@@ -165,9 +181,9 @@ void fragment() {
 		// Animated layered breaking surf foam bands lapping against beaches & riverbanks!
 		float surf_w = sin(water_depth * 1.55 - t * 2.35 + h_val * 2.6 + sin(v_wpos.x * 0.015 + v_wpos.z * 0.012) * 1.8);
 		float surf_band = smoothstep(0.45, 0.92, surf_w) * smoothstep(7.5, 0.4, water_depth);
-		float contact_edge = smoothstep(1.85, 0.0, water_depth);
+		float contact_edge = smoothstep(2.0, 0.0, water_depth) * (1.0 - smoothstep(-0.15, 2.2, th));
 		float foam_fade = 1.0 - smoothstep(4500.0, 14000.0, cam_d);
-		shore_foam = clamp(max(contact_edge * 0.88, surf_band * 0.62), 0.0, 0.92) * foam_fade;
+		shore_foam = clamp(max(contact_edge * 0.80, surf_band * 0.56), 0.0, 0.86) * foam_fade;
 	}
 
 	// Calm down chop slightly right in shallow shoreline waters

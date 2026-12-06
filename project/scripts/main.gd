@@ -23,12 +23,33 @@ const CAM_MODE_NAMES := [
 
 # Core managers
 const FrustumStreamerScript = preload("res://scripts/frustum_streamer.gd")
+const MissionManagerScript = preload("res://scripts/mission_manager.gd")
+const NavalManagerScript = preload("res://scripts/naval_manager.gd")
+const ProfileManagerScript = preload("res://scripts/profile_manager.gd")
+const UrbanCombatScript = preload("res://scripts/urban_combat.gd")
+
+const SANDBOX_SPAWNS := [
+	["ВПП (Аэродром)",        "runway"],
+	["Главный мегаполис",     "metro"],
+	["Южный порт (Залив)",    "port_s"],
+	["Северный порт (Лиман)", "port_n"],
+	["Нефтезавод (НПЗ)",      "refinery"],
+	["Старый город",          "historic"],
+	["Случайный город",       "random"],
+]
+var active_map_seed: int = 0
+var _boot_world_fresh: bool = false
+var _boot_world_sandbox: bool = false
+var _boot_world_preset: String = ""
+var _boot_world_faction: String = ""
 const CockpitBuilderScript = preload("res://scripts/cockpit_builder.gd")
 var settings: SettingsManager
 var builder: AircraftBuilder
 var vfx: VfxPool
 var ui_builder: UiBuilder
 var frustum_streamer = FrustumStreamerScript.new()
+var profile_mgr = null
+var urban_combat = UrbanCombatScript.new()
 
 # Cached resources
 var hdris: Dictionary = {}
@@ -103,7 +124,9 @@ var dmg_ember_mat: StandardMaterial3D = null
 var selected_faction: String = "RU"
 var selected_ac_id: String = "su35"
 var selected_sam_id: String = "s400"
-var game_role: String = "pilot"   # pilot | sam
+var selected_tank_id: String = "t90m"
+var selected_inf_id: String = "ru_rifle"
+var game_role: String = "pilot"   # pilot | sam | tank | infantry
 var cam_mode: int = 0             # 0=Chase, 1=Cockpit, 2=Nose, 3=Orbit, 4=Target
 var orbit_angle_x: float = 0.35
 var orbit_angle_y: float = 0.22
@@ -230,12 +253,24 @@ var wpn_slot_subs: Array = []
 var menu_card_buttons: Array = []
 var btn_role_pilot: Button
 var btn_role_sam: Button
+var btn_role_tank: Button
+var btn_role_inf: Button
 var btn_fac_ru: Button
 var btn_fac_us: Button
 var lbl_menu_status: Label
 var btn_resume: Button
 var btn_quick_restart: Button
 var btn_start_main: Button
+var btn_start_sandbox: Button
+var btn_sandbox_spawn: Button
+var btn_reroll_mission: Button
+var lbl_mission_preview: Label
+var mission_mgr: MissionManagerScript
+var naval_mgr: NavalManagerScript
+var sandbox_mode: bool = false
+var sandbox_spawn_idx: int = 0
+var _sandbox_city_idx: int = 0
+var _mission_poll_t: float = 0.0
 var active_menu_tab: String = "hangar"
 var menu_tab_pages: Dictionary = {}
 var menu_tab_btns: Dictionary = {}
@@ -293,6 +328,14 @@ func _ready() -> void:
 
 	builder = AircraftBuilder.new()
 	builder.setup(livery_shader, ab_shader, mesh_cache, mesh_rigs, tex_cache)
+	builder.ua_livery_overrides = settings.ua_liveries
+	profile_mgr = ProfileManagerScript.new()
+	_sync_profile_to_settings()
+	mission_mgr = MissionManagerScript.new()
+	naval_mgr = NavalManagerScript.new()
+	active_map_seed = randi_range(10000, 999999)
+	WorldBuilder.generate_random_layout(active_map_seed)
+	mission_mgr.roll_preview(selected_faction, 0, game_role)
 
 	vfx = VfxPool.new()
 	vfx.init_shared_assets()
@@ -307,6 +350,10 @@ func _ready() -> void:
 		rain_overlay_mat.set_shader_parameter("fbm_tex", WorldBuilder.get_shared_fbm_tex(tex_cache))
 
 	_rebuild_world()
+	_boot_world_fresh = true
+	_boot_world_sandbox = sandbox_mode
+	_boot_world_preset = settings.quality_preset
+	_boot_world_faction = selected_faction
 	_build_hangar_stage()
 	_rebuild_hangar_preview()
 	apply_all_graphics(false)
@@ -506,10 +553,18 @@ func _setup_scene_roots() -> void:
 	cam.make_current()
 
 
-func _rebuild_world() -> void:
+func _rebuild_world(seed_override: int = 0) -> void:
 	# Free any leftover active dynamic missiles/bombs first so zero orphan nodes exist
 	_clear_dynamic_projectiles()
-	var res := WorldBuilder.build_world(world_root, tex_cache, mesh_cache, ground_rig, settings, selected_faction)
+	if seed_override != 0:
+		active_map_seed = 10000 + (absi(seed_override) % 989999)
+	elif active_map_seed == 0:
+		active_map_seed = randi_range(10000, 999999)
+	var res := WorldBuilder.build_world(world_root, tex_cache, mesh_cache, ground_rig, settings, selected_faction, sandbox_mode, active_map_seed)
+	if naval_mgr == null:
+		naval_mgr = NavalManagerScript.new()
+	naval_mgr.spawn_fleet(world_root, res["ground_targets"], sandbox_mode, active_map_seed)
+	_sync_hangar_airbase_pos()
 	terrain_mat = res["terrain_mat"]
 	ocean_mat = res["ocean_mat"]
 	cloud_mat = res["cloud_mat"]
@@ -536,7 +591,8 @@ func _rebuild_world() -> void:
 		var sn = sp_d.get("node", null)
 		if sn != null and is_instance_valid(sn): (sn as Node).queue_free()
 	severed_parts.clear()
-	vfx.build_pools(world_root, settings.terrain_detail)
+	var vfx_lvl := -1 if (settings.quality_preset in ["ulq", "potato"]) else settings.terrain_detail
+	vfx.build_pools(world_root, vfx_lvl)
 	world_built_detail = settings.terrain_detail
 	sky_mat = WorldBuilder.apply_environment(world_env, sun_light, cam, hdris, terrain_mat, ocean_mat, cloud_mat, settings, runway_mat, concrete_mat, hangar_pad_mat, struct_mats, foliage_mats)
 	_sync_aircraft_weather_wetness()
@@ -548,6 +604,10 @@ func apply_all_graphics(rebuild_terrain: bool = false) -> void:
 	settings.apply_audio()
 	if rebuild_terrain and not running:
 		_rebuild_world()
+		_boot_world_fresh = true
+		_boot_world_sandbox = sandbox_mode
+		_boot_world_preset = settings.quality_preset
+		_boot_world_faction = selected_faction
 	else:
 		sky_mat = WorldBuilder.apply_environment(world_env, sun_light, cam, hdris, terrain_mat, ocean_mat, cloud_mat, settings, runway_mat, concrete_mat, hangar_pad_mat, struct_mats, foliage_mats)
 		_sync_aircraft_weather_wetness()
@@ -559,7 +619,7 @@ func apply_all_graphics(rebuild_terrain: bool = false) -> void:
 func _sync_aircraft_weather_wetness() -> void:
 	if builder == null:
 		return
-	var is_low := settings.quality_preset == "low"
+	var is_low := settings.quality_preset in ["ulq", "potato", "low"]
 	var wet := 0.0 if is_low else (0.72 if (settings.weather == "storm" and settings.ray_tracing_enabled) else (0.55 if settings.weather == "storm" else 0.0))
 	for m in builder.livery_mat_cache.values():
 		if m is ShaderMaterial:
@@ -568,7 +628,7 @@ func _sync_aircraft_weather_wetness() -> void:
 
 func _refresh_hangar_reflection_probe() -> void:
 	if hangar_refl_probe != null and is_instance_valid(hangar_refl_probe):
-		hangar_refl_probe.visible = (settings.quality_preset != "low") and (not running or paused)
+		hangar_refl_probe.visible = (not (settings.quality_preset in ["ulq", "potato", "low"])) and (not running or paused)
 		if hangar_refl_probe.visible:
 			hangar_refl_probe.update_mode = ReflectionProbe.UPDATE_ONCE
 
@@ -700,6 +760,24 @@ func _rebuild_hangar_preview() -> void:
 		sr.position = Vector3(0.0, 0.05, 0.0)
 		sr.rotation_degrees.y = 148.0
 		return
+	if game_role == "tank":
+		var tsp := UrbanCombatScript.find_tank_spec(selected_faction, selected_tank_id)
+		selected_tank_id = String(tsp["id"])
+		var bt: Dictionary = urban_combat.build_tank_visual(tsp, hangar_preview_holder)
+		var tr: Node3D = bt["root"]
+		tr.scale = Vector3(1.85, 1.85, 1.85)
+		tr.position = Vector3(0.0, 0.04, 0.0)
+		tr.rotation_degrees.y = 145.0
+		return
+	if game_role == "infantry":
+		var isp := UrbanCombatScript.find_inf_spec(selected_faction, selected_inf_id)
+		selected_inf_id = String(isp["id"])
+		var bi: Dictionary = urban_combat.build_soldier_visual(isp, hangar_preview_holder)
+		var ir: Node3D = bi["root"]
+		ir.scale = Vector3(4.2, 4.2, 4.2)
+		ir.position = Vector3(0.0, 0.02, 0.0)
+		ir.rotation_degrees.y = 160.0
+		return
 
 	var sp: Dictionary = AircraftSpecs.find_spec(selected_faction, selected_ac_id)
 	var built := builder.build_jet_assembly(sp, hangar_preview_holder, false, false)
@@ -751,13 +829,95 @@ func _pick_squad(fac: String, forced_lead_id: String = "", rng_in: RandomNumberG
 	return chosen
 
 
+func reroll_random_mission() -> void:
+	if mission_mgr == null:
+		mission_mgr = MissionManagerScript.new()
+	mission_mgr.roll_preview(selected_faction, 0, game_role)
+	refresh_mission_ui()
+
+
+func refresh_mission_ui() -> void:
+	if lbl_mission_preview == null or mission_mgr == null:
+		return
+	var map_lbl := "КАРТА #%d · %s" % [WorldBuilder.current_map_seed, WorldBuilder.current_biome_name]
+	lbl_mission_preview.text = "%s\nКаждый вылет — случайное расположение карты и комбинированная операция (1–3 задачи: воздух, ПВО, флот, танки, колонны, НПЗ, мосты)." % map_lbl
+
+
+func _resolve_sandbox_spawn_xz(kind: String, rng: RandomNumberGenerator) -> Vector2:
+	var cities: Array = WorldBuilder.CITY_SPECS
+	if cities.is_empty():
+		return Vector2.ZERO
+	match kind:
+		"metro":
+			return Vector2(float(cities[0][1]), float(cities[0][2]))
+		"port_s":
+			for cs in cities:
+				if String(cs[6]) == "port" and float(cs[2]) > 0.0:
+					return Vector2(float(cs[1]), float(cs[2]))
+		"port_n":
+			for cs in cities:
+				if String(cs[6]) == "port" and float(cs[2]) < 0.0:
+					return Vector2(float(cs[1]), float(cs[2]))
+		"refinery":
+			if not WorldBuilder.REFINERY_SPECS.is_empty():
+				var rs: Array = WorldBuilder.REFINERY_SPECS[rng.randi() % WorldBuilder.REFINERY_SPECS.size()]
+				return Vector2(float(rs[0]), float(rs[1]))
+		"historic":
+			for cs in cities:
+				if String(cs[6]) == "historic":
+					return Vector2(float(cs[1]), float(cs[2]))
+	var cp: Array = cities[rng.randi() % cities.size()]
+	return Vector2(float(cp[1]), float(cp[2]))
+
+
+func cycle_sandbox_spawn() -> void:
+	sandbox_spawn_idx = (sandbox_spawn_idx + 1) % SANDBOX_SPAWNS.size()
+	if btn_sandbox_spawn != null:
+		btn_sandbox_spawn.text = "📍 " + String(SANDBOX_SPAWNS[sandbox_spawn_idx][0])
+
+
+func teleport_sandbox_next_city() -> void:
+	if not sandbox_mode or player_jet == null or player_jet.state == "dead":
+		return
+	var cities: Array = WorldBuilder.CITY_SPECS
+	_sandbox_city_idx = (_sandbox_city_idx + 1) % cities.size()
+	var cs: Array = cities[_sandbox_city_idx]
+	var cx := float(cs[1]); var cz := float(cs[2])
+	var gy := maxf(0.0, WorldBuilder.terrain_height(cx, cz))
+	player_jet.pos = Vector3(cx - 2400.0, gy + 680.0, cz + 2400.0)
+	player_jet.prev_pos = player_jet.pos
+	var yaw := atan2(2400.0, -2400.0) + PI
+	player_jet.set_basis_from_euler(0.0, yaw, 0.0)
+	player_jet.speed = maxf(220.0, float(player_jet.spec["min_spd"]) * 1.65)
+	player_jet.vel = player_jet.forward() * player_jet.speed
+	player_jet.throttle = 0.78
+	player_jet.state = "flying"; player_jet.gear_down = false; player_jet.gear_anim = 0.0
+	player_jet.fuel = 1.0
+	cam_fwd_smooth = player_jet.forward()
+	cam_pos_smooth = player_jet.pos - cam_fwd_smooth * 34.0 + Vector3(0.0, 8.0, 0.0)
+	cam_look_smooth = player_jet.pos + cam_fwd_smooth * 120.0
+	_show_banner("ПЕСОЧНИЦА  ·  %s (%s)  ·  [F6] СЛЕД. ГОРОД" % [String(cs[0]), String(cs[6]).to_upper()], Color(0.42, 0.92, 1.0), 4.0)
+
+
+func start_sandbox() -> void:
+	if net_mode != "solo":
+		_show_banner("ПЕСОЧНИЦА ДОСТУПНА В ОДИНОЧНОМ РЕЖИМЕ", Color(0.98, 0.78, 0.28), 2.8)
+		return
+	sandbox_mode = true
+	var ru_ids := [selected_ac_id] if selected_faction == "RU" else []
+	var us_ids := [selected_ac_id] if selected_faction == "US" else []
+	_start_match_internal(ru_ids, us_ids, randi(), false)
+
+
 func start_match() -> void:
 	if net_mode == "host":
+		sandbox_mode = false
 		_start_online_match_host()
 		return
 	elif net_mode == "client":
 		_show_banner("ОЖИДАЙТЕ ЗАПУСКА БОЯ ОТ ХОСТА...", Color(0.45, 0.85, 1.0), 2.5)
 		return
+	sandbox_mode = false
 	var ru_sq := _pick_squad("RU", selected_ac_id if selected_faction == "RU" else "")
 	var us_sq := _pick_squad("US", selected_ac_id if selected_faction == "US" else "")
 	var ru_ids := []; for s in ru_sq: ru_ids.append(String(s["id"]))
@@ -781,7 +941,20 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 	cobra_cam_locked = false; cobra_cam_hold_t = 0.0; cobra_cam_blend = 0.0
 	hud_text_timer = 0.0; net_sync_timer = 0.0; sub_warn_cd = 0.0
 
-	_rebuild_world()
+	# Reuse the brand-new random boot world on the very first solo flight (instant Play!),
+	# otherwise generate a fresh randomized 180x180 km map layout (synced via seed_val in ENet online!).
+	var can_reuse_boot := (
+		_boot_world_fresh and not is_online and
+		sandbox_mode == _boot_world_sandbox and
+		settings.quality_preset == _boot_world_preset and
+		selected_faction == _boot_world_faction and
+		world_built_detail == settings.terrain_detail
+	)
+	_boot_world_fresh = false
+	if not can_reuse_boot:
+		_rebuild_world(seed_val)
+	if mission_mgr != null and not sandbox_mode and not is_online:
+		mission_mgr.roll_preview(selected_faction, 0, game_role)
 
 	var rng := RandomNumberGenerator.new(); rng.seed = seed_val
 	var squads := {"RU": ru_ids, "US": us_ids}
@@ -830,29 +1003,43 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 			if is_pl or is_rem:
 				var home: Vector3 = AircraftSpecs.BASE_RU if fac == "RU" else AircraftSpecs.BASE_US
 				var rwy_surf_y := WorldBuilder.AIRFIELD_ELEV + 2.6
-				j.pos = Vector3(home.x, rwy_surf_y - j.gear_ground_y, home.z + 1240.0)
-				j.prev_pos = j.pos
-				j.set_basis_from_euler(0.0, 0.0, 0.0)
-				j.speed = 0.0; j.throttle = 0.0; j.vel = Vector3.ZERO
-				j.state = "runway"; j.gear_down = true; j.gear_anim = 1.0; j.apu_active = true
+				var sb_def: Array = SANDBOX_SPAWNS[clampi(sandbox_spawn_idx, 0, SANDBOX_SPAWNS.size() - 1)]
+				if is_pl and sandbox_mode and String(sb_def[1]) != "runway":
+					var sp_xz := _resolve_sandbox_spawn_xz(String(sb_def[1]), rng)
+					var gy_s := maxf(0.0, WorldBuilder.terrain_height(sp_xz.x, sp_xz.y))
+					j.pos = Vector3(sp_xz.x - 2400.0, gy_s + 720.0, sp_xz.y + 2400.0)
+					j.prev_pos = j.pos
+					j.set_basis_from_euler(0.0, atan2(2400.0, -2400.0) + PI, 0.0)
+					j.speed = maxf(230.0, float(sp["min_spd"]) * 1.65)
+					j.throttle = 0.78; j.vel = j.forward() * j.speed
+					j.state = "flying"; j.gear_down = false; j.gear_anim = 0.0; j.apu_active = false
+				else:
+					j.pos = Vector3(home.x, rwy_surf_y - j.gear_ground_y, home.z + 1240.0)
+					j.prev_pos = j.pos
+					j.set_basis_from_euler(0.0, 0.0, 0.0)
+					j.speed = 0.0; j.throttle = 0.0; j.vel = Vector3.ZERO
+					j.state = "runway"; j.gear_down = true; j.gear_anim = 1.0; j.apu_active = true
 				j.net_tgt_pos = j.pos; j.net_tgt_basis = j.rot
 				if is_pl: player_jet = j
 				if is_rem: remote_player_jet = j
 			else:
-				# Huge 84x84 km real-scale desert theatre patrols (~26..38 km initial separation, high altitude!)
-				var xmin := -20500.0 if fac == "RU" else 10500.0
-				var xmax := -10500.0 if fac == "RU" else 20500.0
+				# Vast 180x180 km desert patrols biased around active central theater & mission zone!
+				var xmin := -30500.0 if fac == "RU" else 13500.0
+				var xmax := -13500.0 if fac == "RU" else 30500.0
+				var z_bias := 0.0
+				if mission_mgr != null and not mission_mgr.current.is_empty():
+					z_bias = clampf(float(mission_mgr.current["pos"].z) * 0.45, -18000.0, 18000.0)
 				var sx := rng.randf_range(xmin, xmax)
-				var sz := rng.randf_range(-14500.0, 14500.0)
+				var sz := z_bias + rng.randf_range(-19500.0, 19500.0)
 				for _t in range(20):
 					var cx := rng.randf_range(xmin, xmax)
-					var cz := rng.randf_range(-14500.0, 14500.0)
+					var cz := z_bias + rng.randf_range(-19500.0, 19500.0)
 					var ok := true
 					for other in jets:
-						if other.faction == fac and Vector2(cx - other.pos.x, cz - other.pos.z).length() < 3400.0:
+						if other.faction == fac and Vector2(cx - other.pos.x, cz - other.pos.z).length() < 4200.0:
 							ok = false; break
 					if ok: sx = cx; sz = cz; break
-				var sy := maxf(WorldBuilder.terrain_height(sx, sz) + 1200.0, rng.randf_range(2100.0, 5600.0))
+				var sy := maxf(WorldBuilder.terrain_height(sx, sz) + 1200.0, rng.randf_range(2200.0, 6200.0))
 				j.pos = Vector3(sx, sy, sz); j.prev_pos = j.pos
 				var yw := atan2(-sx, -sz) + PI + rng.randf_range(-0.5, 0.5)
 				j.set_basis_from_euler(0.0, yw, 0.0)
@@ -867,8 +1054,21 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 	_assign_ai_targets()
 	_sync_aircraft_weather_wetness()
 
+	# Setup automatic random combined operation across the newly generated 180x180 km map!
+	if mission_mgr != null:
+		if not sandbox_mode and not is_online:
+			var act_m: Dictionary = mission_mgr.activate_in_world(world_root, tex_cache, ground_targets, selected_faction, game_role)
+			refresh_mission_ui()
+			var mut_s := ("  ·  " + String(act_m["mutator"])) if not String(act_m.get("mutator", "")).is_empty() else ""
+			_show_banner("КАРТА #%d (%s)  ·  %s: %s%s" % [WorldBuilder.current_map_seed, WorldBuilder.current_biome_name, String(act_m["title"]), String(act_m["brief"]), mut_s], act_m["color"], 6.0)
+		else:
+			mission_mgr.current["active"] = false
+			if sandbox_mode:
+				refresh_mission_ui()
+				_show_banner("ПЕСОЧНИЦА · КАРТА #%d (%s) · БЕЗ ВРАГОВ · [F6] ГОРОД" % [WorldBuilder.current_map_seed, WorldBuilder.current_biome_name], Color(0.42, 0.92, 1.0), 5.2)
+
 	# Setup playable 1:1 SAM operator vehicle (exact chosen complex from 16-SAM roster!)
-	sam_active = (game_role == "sam" and not is_online)
+	sam_active = (game_role == "sam" and not is_online and not sandbox_mode)
 	sam_spec = GroundBuilder.find_sam_spec(selected_faction, selected_sam_id)
 	selected_sam_id = String(sam_spec["id"])
 	player_sam = null
@@ -904,7 +1104,26 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 			GroundBuilder.sync_sam_visual_ammo(gt, max_l, 0)
 			break
 
-	if sam_active and player_sam != null:
+	# Spawn UNIFIED Combined-Arms Urban Skirmish (Tanks + Infantry inside a live city on the SAME battlefield as Aviation & SAMs!)
+	if urban_combat != null:
+		if not sandbox_mode:
+			urban_combat.spawn_urban_battle(self, world_root, game_role, selected_faction, selected_tank_id, selected_inf_id)
+		else:
+			urban_combat.clear_battle()
+
+	if game_role in ["tank", "infantry"] and not sandbox_mode:
+		sam_active = false
+		if player_jet != null:
+			player_jet.is_player = false
+			var sx_u := -7600.0 if selected_faction == "RU" else 7600.0
+			var sz_u := -1400.0 if selected_faction == "RU" else 1400.0
+			player_jet.pos = Vector3(sx_u, maxf(WorldBuilder.terrain_height(sx_u, sz_u) + 920.0, 1450.0), sz_u)
+			player_jet.set_basis_from_euler(0.0, atan2(-sx_u, -sz_u) + PI, 0.0)
+			player_jet.speed = (float(player_jet.spec["min_spd"]) + float(player_jet.spec["max_spd"])) * 0.65
+			player_jet.vel = player_jet.forward() * player_jet.speed
+			player_jet.state = "flying"; player_jet.gear_down = false; player_jet.gear_anim = 0.0
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	elif sam_active and player_sam != null:
 		if player_jet != null:
 			player_jet.is_player = false
 			var sx := -7600.0 if selected_faction == "RU" else 7600.0
@@ -938,13 +1157,23 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 	var tk_up := settings.get_primary_key_name("throttle_up")
 	var tk_ab := settings.get_primary_key_name("afterburner")
 	var tk_cb := settings.get_primary_key_name("cobra")
-	if sam_active:
+	if game_role == "tank":
+		var tn_n := String(UrbanCombatScript.find_tank_spec(selected_faction, selected_tank_id)["name"])
+		_show_banner("УЛИЧНЫЙ БОЙ [BETA] · %s  //  [WASD] ход · [ЛКМ] пушка · [ПКМ] пулемёт · [V] оптика · [%s] в небо" % [tn_n, settings.get_primary_key_name("switch_role")], Color(1.0, 0.80, 0.28), 6.0)
+	elif game_role == "infantry":
+		var in_n := String(UrbanCombatScript.find_inf_spec(selected_faction, selected_inf_id)["name"])
+		_show_banner("УЛИЧНЫЙ БОЙ [BETA] · %s  //  [WASD/Shift] бег · [ЛКМ/ПКМ] огонь/прицел · [1/2] винтовка/РПГ · [G] граната · [R] перезарядка" % in_n, Color(0.42, 0.96, 0.62), 6.0)
+	elif sam_active:
 		var w_hint := "[1–2]: ЗУР/ЗСУ" if bool(sam_spec.get("has_gun", false)) else "[1]: ЗУР (1:1)"
 		_show_banner("ДЕЖУРСТВО ПВО  //  [WASD/Мышь]: наведение · [Space/ЛКМ]: огонь · %s · [%s]: авиация" % [w_hint, settings.get_primary_key_name("switch_role")], Color(0.32, 0.94, 0.54), 5.5)
 	elif is_online:
 		_show_banner("ОНЛАЙН 6 НА 6 · [%s] / [%s]: ТЯГА И ФОРСАЖ ДЛЯ ВЗЛЁТА!" % [tk_up, tk_ab], Color(0.38, 0.92, 1.0), 5.0)
 	else:
-		_show_banner("БОЙ 6 НА 6 · ИРАН 84×84 КМ · [%s] / [%s]: ВЗЛЁТ · [%s]: КАТАПУЛЬТА" % [tk_up, tk_ab, settings.get_primary_key_name("eject")], Color(0.34, 0.96, 0.56), 5.0)
+		_show_banner("БОЙ 6 НА 6 · 180×180 КМ · [%s] / [%s]: ВЗЛЁТ · [%s]: КАТАПУЛЬТА" % [tk_up, tk_ab, settings.get_primary_key_name("eject")], Color(0.34, 0.96, 0.56), 5.0)
+	if profile_mgr != null and not sandbox_mode:
+		var sp_cur: Dictionary = AircraftSpecs.find_spec(selected_faction, selected_ac_id)
+		var is_ua_ac: bool = bool(sp_cur.get("ua_locked", false)) or (selected_faction == "US" and bool(settings.ua_liveries.get(selected_ac_id, bool(sp_cur.get("ua_default", false)))))
+		profile_mgr.record_event("sortie", {"ac_id": selected_ac_id, "is_ua": is_ua_ac})
 	_refresh_hud_hints()
 	_update_hud_panels()
 
@@ -958,6 +1187,8 @@ func resume_match() -> void:
 	hud_overlay.visible = true
 	hud_root.visible = true
 	hangar_root.visible = false
+	if game_role in ["tank", "infantry"] and not sandbox_mode:
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	_refresh_hud_hints()
 	_update_hud_panels()
 
@@ -973,6 +1204,7 @@ func open_pause_menu(from_gameover: bool = false) -> void:
 	hangar_root.visible = true
 	btn_resume.visible = running and not match_over
 	btn_quick_restart.visible = running and net_mode == "solo"
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_stop_loop_audio()
 	_refresh_menu_cards()
 	_update_net_ui()
@@ -1089,6 +1321,7 @@ func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
 	if ui_builder != null:
 		ui_builder.step_brand_splash(dt, self)
+		ui_builder.step_ach_toast(dt, self)
 		hangar_fps_timer += dt
 		if hangar_fps_timer >= 0.45 and ui_builder.lbl_top_fps != null:
 			hangar_fps_timer = 0.0
@@ -1166,8 +1399,16 @@ func _process(delta: float) -> void:
 	# Step pooled combat VFX
 	vfx.step_visual_fx(dt, cam.position)
 
+	# Step live combined-arms urban battle (tanks & infantry inside the contested city, visible & targetable by jets!)
+	if urban_combat != null and not sandbox_mode:
+		urban_combat.step(dt, self)
+
 	# Update camera, ILS/CCIP markers & continuous audio (or follow ejected pilot under parachute!)
-	if bool(eject_state.get("active", false)):
+	if game_role in ["tank", "infantry"] and not sandbox_mode:
+		if ils_gates_node: ils_gates_node.visible = false
+		if ccip_marker_node: ccip_marker_node.visible = false
+		_stop_loop_audio()
+	elif bool(eject_state.get("active", false)):
 		if ils_gates_node: ils_gates_node.visible = false
 		if ccip_marker_node: ccip_marker_node.visible = false
 		_stop_loop_audio()
@@ -1179,6 +1420,36 @@ func _process(delta: float) -> void:
 		_update_sam_camera(dt)
 	elif player_jet != null and player_jet.state != "dead":
 		_update_pilot_camera_and_audio(player_jet, dt)
+
+	# Step live sailing naval fleet (patrols, wave bobbing, spinning radars, damage smoke & sinking physics!)
+	if naval_mgr != null:
+		naval_mgr.step_fleet(dt, vfx)
+
+	# Sandbox infinite fuel/flares & dynamic random mission progress + auto-chaining!
+	if sandbox_mode and player_jet != null and player_jet.state != "dead":
+		player_jet.fuel = 1.0
+		if int(player_jet.max_ammo.get("flares", 0)) > 0:
+			player_jet.ammo["flares"] = int(player_jet.max_ammo["flares"])
+	elif not sandbox_mode and net_mode == "solo" and mission_mgr != null and not match_over:
+		mission_mgr.step_timer(dt)
+		_mission_poll_t += dt
+		if _mission_poll_t >= 0.35:
+			_mission_poll_t = 0.0
+			var op_done := mission_mgr.poll_ground_progress()
+			var sub_done := mission_mgr.pop_newly_done_labels()
+			if op_done:
+				var rew := int(mission_mgr.current.get("reward_score", 2))
+				score[selected_faction] = int(score[selected_faction]) + rew
+				_show_banner("✓ %s ВЫПОЛНЕНА! (+%d ОЧК. · #%d) — НОВАЯ ЧЕРЕЗ 6 С..." % [String(mission_mgr.current.get("title", "ОПЕРАЦИЯ")), rew, mission_mgr.completed_count], Color(0.32, 1.0, 0.56), 5.8)
+			elif not sub_done.is_empty():
+				_show_banner("✓ ЗАДАЧА ВЫПОЛНЕНА: %s" % String(sub_done[0]), Color(0.42, 0.98, 0.62), 3.6)
+		if mission_mgr.next_mission_cd > 0.0:
+			mission_mgr.next_mission_cd -= dt
+			if mission_mgr.next_mission_cd <= 0.0:
+				mission_mgr.roll_preview(selected_faction, 0, game_role)
+				var nm: Dictionary = mission_mgr.activate_in_world(world_root, tex_cache, ground_targets, selected_faction, game_role)
+				refresh_mission_ui()
+				_show_banner("НОВАЯ ОПЕРАЦИЯ %s — %s" % [String(nm["codename"]), String(nm["brief"])], nm["color"], 5.6)
 
 	hud_text_timer += dt
 	if hud_text_timer >= 0.055:
@@ -1604,12 +1875,12 @@ func _drop_bomb(j: AircraftSpecs.Jet, kind: String, gt_target = null) -> bool:
 	m.position = p
 	world_root.add_child(m)
 
-	var init_vel := j.vel - j.up_vec() * 14.0
+	var init_vel := j.vel - j.up_vec() * (6.0 if is_kab else 14.0)
 	VfxPool.safe_look_at(m, p + (init_vel.normalized() if init_vel.length_squared() > 1.0 else j.forward()))
 	var lock_pt: Vector3 = gt_target["pos"] if (is_kab and gt_target != null) else ccip_impact_pos
 	bombs.append({
 		"owner": j, "faction": j.faction, "kind": kind, "node": m,
-		"pos": p, "vel": init_vel, "age": 0.0, "life": 65.0,
+		"pos": p, "vel": init_vel, "age": 0.0, "life": 115.0 if is_kab else 65.0,
 		"drag_k": float(bprof["drag_k"]),
 		"glide_lift": float(bprof["glide_lift"]),
 		"blast_r": float(bprof["blast_r"]),
@@ -1618,6 +1889,7 @@ func _drop_bomb(j: AircraftSpecs.Jet, kind: String, gt_target = null) -> bool:
 		"target_gt": gt_target if is_kab else null,
 		"target_pos": lock_pt,
 		"guided": is_kab and (gt_target != null or ccip_valid),
+		"avoid_side": 0.0,
 		"smoke_cd": 0.0
 	})
 	if j.is_player:
@@ -1703,7 +1975,7 @@ func _step_ground_defenses(dt: float) -> void:
 		if not gt["alive"]:
 			continue
 		var kind := String(gt["kind"])
-		if kind != "AAA" and kind != "SAM":
+		if kind != "AAA" and kind != "SAM" and kind != "SHIP":
 			continue
 		if sam_active and gt == player_sam:
 			continue
@@ -1892,7 +2164,8 @@ func _step_bullets(dt: float) -> void:
 		if not hit and not bool(b["is_aa"]):
 			for gt in ground_targets:
 				if gt["alive"] and String(gt["faction"]) != bfac:
-					if VfxPool.seg_point_dist_sq(prev, nxt, gt["pos"]) <= GND_HIT_R_SQ:
+					var g_hr := float(gt.get("hit_radius", 32.0))
+					if VfxPool.seg_point_dist_sq(prev, nxt, gt["pos"]) <= g_hr * g_hr:
 						_damage_ground_target(gt, float(b["dmg"]) * 1.45, bfac)
 						vfx.spawn_debris(gt["pos"], Vector3(0, 35, 0), 3, true)
 						hit = true; break
@@ -2267,17 +2540,85 @@ func _step_bombs(dt: float) -> void:
 			bvel -= (bvel / bspd0) * (dk * b_rho * bspd0 * bspd0 * dt)
 		bvel.y -= AircraftSpecs.BOMB_GRAVITY * dt
 
-		if is_kab and bool(bm["guided"]) and float(bm["age"]) > 0.45:
+		if is_kab and bool(bm["guided"]) and float(bm["age"]) > 0.14:
 			var tpos: Vector3 = bm["target_pos"]
 			if bm["target_gt"] != null and bool(bm["target_gt"]["alive"]):
 				tpos = bm["target_gt"]["pos"]
-			var to_t := (tpos - bpos).normalized()
-			var gl := float(bm.get("glide_lift", 0.52))
-			# Real aerodynamic glide lift counters part of gravity when steering fins extend!
-			bvel.y += AircraftSpecs.BOMB_GRAVITY * gl * 0.62 * dt
-			var bspd := clampf(bvel.length(), 180.0, 560.0)
-			var turn_r := lerpf(1.4, 3.6, clampf(bspd / 320.0, 0.2, 1.0)) * b_rho
-			var new_dir := bvel.normalized().slerp(to_t, 1.0 - exp(-turn_r * dt)).normalized()
+				bm["target_pos"] = tpos
+			# Active UMPK / JDAM / AASM-Hammer wing-kit autopilot:
+			# 1) Cancels gravity in cruise so bombs NEVER fall short before reaching target!
+			# 2) Climbs automatically if dropped too low, holds safe terrain-following cruise altitude!
+			# 3) Detects hills, skyscrapers & bridges ahead and steers cleanly UP + laterally around obstacles!
+			bvel.y += AircraftSpecs.BOMB_GRAVITY * dt
+			var to_vec := tpos - bpos
+			var hvec := Vector3(to_vec.x, 0.0, to_vec.z)
+			var hdist := hvec.length()
+			var hdir := (hvec / hdist) if hdist > 1.0 else Vector3(bvel.x, 0.0, bvel.z).normalized()
+			if hdir.length_squared() < 0.01:
+				hdir = Vector3.FORWARD
+			var right_h := Vector3(-hdir.z, 0.0, hdir.x)
+
+			var gnd_now := maxf(0.0, WorldBuilder.terrain_height(bpos.x, bpos.z))
+			var desired_dir := to_vec.normalized()
+			var turn_r := 5.2
+
+			if hdist > 560.0:
+				# Multi-step forward terrain elevation lookahead (prevents early impact with hills/mesas!)
+				var max_gnd := gnd_now
+				for ld in [180.0, 480.0, 920.0, 1500.0]:
+					if float(ld) < hdist:
+						var lp := bpos + hdir * float(ld)
+						var lh := maxf(0.0, WorldBuilder.terrain_height(lp.x, lp.z))
+						if lh > max_gnd:
+							max_gnd = lh
+				var cruise_y := maxf(max_gnd + 165.0, tpos.y + clampf(hdist * 0.09, 145.0, 520.0))
+				# Preserve higher release altitude on gentle glide slope without diving prematurely!
+				if bpos.y > cruise_y + 120.0:
+					cruise_y = lerpf(cruise_y, bpos.y - 35.0, 0.55)
+
+				# 3D structure / skyscraper / bridge obstacle lookahead + lateral avoidance whiskers!
+				var look_len := minf(hdist - 120.0, 1100.0)
+				var obs_hit := WorldBuilder.check_seg_collision(bpos, bpos + hdir * look_len, 22.0)
+				var avoid_lat: float = float(bm.get("avoid_side", 0.0))
+				if bool(obs_hit["hit"]):
+					cruise_y = maxf(cruise_y, bpos.y + 145.0)
+					var hit_l := bool(WorldBuilder.check_seg_collision(bpos + right_h * -110.0, bpos + right_h * -110.0 + hdir * look_len, 20.0)["hit"])
+					var hit_r := bool(WorldBuilder.check_seg_collision(bpos + right_h * 110.0, bpos + right_h * 110.0 + hdir * look_len, 20.0)["hit"])
+					if hit_l and not hit_r:
+						avoid_lat = 1.0
+					elif hit_r and not hit_l:
+						avoid_lat = -1.0
+					elif absf(avoid_lat) < 0.2:
+						avoid_lat = 1.0 if fmod(absf(bpos.x + bpos.z), 2.0) > 1.0 else -1.0
+					bm["avoid_side"] = avoid_lat
+				else:
+					avoid_lat = lerpf(avoid_lat, 0.0, clampf(dt * 1.8, 0.0, 1.0))
+					bm["avoid_side"] = avoid_lat
+
+				var steer_h := (hdir + right_h * (avoid_lat * 0.42)).normalized()
+				var alt_err := cruise_y - bpos.y
+				var climb_y := clampf(alt_err * 0.65, -240.0, 380.0)
+				if bpos.y < gnd_now + 85.0:
+					climb_y = maxf(climb_y, 290.0) # Emergency pull-up if dropped ultra-low!
+				desired_dir = (steer_h * 620.0 + Vector3(0.0, climb_y, 0.0)).normalized()
+				turn_r = 6.2 if (bpos.y < gnd_now + 110.0 or bool(obs_hit["hit"])) else 4.6
+			else:
+				# Top-attack terminal dive: stay above adjacent rooftops until directly over target!
+				var term_pt := tpos
+				if hdist > 135.0:
+					var los_hit := WorldBuilder.check_seg_collision(bpos, tpos + Vector3(0.0, 12.0, 0.0), 10.0)
+					if bool(los_hit["hit"]):
+						term_pt = tpos + Vector3(0.0, maxf(135.0, hdist * 0.55), 0.0)
+					else:
+						term_pt = tpos + Vector3(0.0, clampf((hdist - 135.0) * 0.22, 0.0, 75.0), 0.0)
+				desired_dir = (term_pt - bpos).normalized()
+				turn_r = 7.8
+
+			# Sustained winged-glide speed floor (never stalls or drops short before target!)
+			var min_cruise_spd := 245.0 if hdist > 560.0 else 275.0
+			var bspd := clampf(maxf(bvel.length(), min_cruise_spd), min_cruise_spd, 540.0)
+			var cur_dir := bvel.normalized() if bvel.length_squared() > 1.0 else desired_dir
+			var new_dir := cur_dir.slerp(desired_dir, 1.0 - exp(-turn_r * dt)).normalized()
 			bvel = new_dir * bspd
 			bm["smoke_cd"] = float(bm["smoke_cd"]) - dt
 			if float(bm["smoke_cd"]) <= 0.0:
@@ -2313,9 +2654,10 @@ func _step_bombs(dt: float) -> void:
 			for gt in ground_targets:
 				if gt["alive"] and String(gt["faction"]) != bfac:
 					var dg := bpos.distance_to(gt["pos"])
-					if dg < blast_r:
-						var fo := clampf(1.0 - (dg / blast_r) * 0.55, 0.45, 1.0)
-						_damage_ground_target(gt, blast_dmg * fo, bfac)
+					var eff_r := blast_r + (float(gt.get("hit_radius", 0.0)) * 0.65 if String(gt["kind"]) == "SHIP" else 0.0)
+					if dg < eff_r:
+						var fo := clampf(1.0 - (dg / eff_r) * 0.55, 0.45, 1.0)
+						_damage_ground_target(gt, blast_dmg * fo, bfac, is_kab)
 			for j in jets:
 				if j.faction != bfac and j.state == "flying" and bpos.distance_to(j.pos) < blast_r * 0.65:
 					_damage_jet(j, blast_dmg * 0.75, bpos)
@@ -2343,7 +2685,7 @@ func _count_incoming_missiles(tgt: AircraftSpecs.Jet) -> int:
 
 
 # ---------- Subsystem & Ground Damage ----------
-func _damage_ground_target(gt: Dictionary, dmg: float, attacker_fac: String) -> void:
+func _damage_ground_target(gt: Dictionary, dmg: float, attacker_fac: String, by_kab: bool = false) -> void:
 	if net_mode == "client":
 		return
 	if not bool(gt["alive"]):
@@ -2354,14 +2696,19 @@ func _damage_ground_target(gt: Dictionary, dmg: float, attacker_fac: String) -> 
 		var gpos: Vector3 = gt["pos"]
 		var gfac := String(gt["faction"])
 		var gkind := String(gt["kind"])
-		var ex_sc := 3.8 if gkind == "DEPOT" else 2.7
+		var ex_sc := 5.6 if (gkind == "SHIP" and String(gt.get("ship_class", "")) == "cruiser") else (4.4 if gkind == "SHIP" else (3.8 if gkind == "DEPOT" else 2.7))
 		_spawn_expl_with_sfx(gpos, ex_sc, true, true, true)
-		vfx.spawn_debris(gpos + Vector3(0, 8, 0), Vector3(0, 75, 0), 8, false)
-		if gt["node"] != null and is_instance_valid(gt["node"]):
+		vfx.spawn_debris(gpos + Vector3(0, 8, 0), Vector3(0, 85 if gkind == "SHIP" else 75, 0), 14 if gkind == "SHIP" else 8, false)
+		# Warships stay visible while listing, burning & sinking beneath the waves in NavalManager.step_fleet!
+		if gkind != "SHIP" and gt["node"] != null and is_instance_valid(gt["node"]):
 			(gt["node"] as Node3D).visible = false
 		ground_kills[attacker_fac] = int(ground_kills[attacker_fac]) + 1
+		if attacker_fac == selected_faction and profile_mgr != null and not sandbox_mode:
+			profile_mgr.record_event("ground_kill", {"kind": gkind, "by_kab": by_kab})
 
-		if gkind == "RADAR":
+		if gkind == "SHIP" and attacker_fac == selected_faction:
+			_show_banner("⚓ ПОТОПЛЕН: %s! (%d/6 ДО СТРАТ. ПОБЕДЫ)" % [String(gt["name"]).to_upper(), int(ground_kills[attacker_fac])], Color(0.24, 0.96, 1.0), 4.6)
+		elif gkind == "RADAR":
 			radar_alive[gfac] = false
 			_show_banner("РЛС БАЗЫ УНИЧТОЖЕНА! РАДАР %s ОСЛЕПЛЁН НА 40%%!" % ("ВРАГА" if attacker_fac == selected_faction else "НАШ"), Color(0.28, 1.0, 0.55) if attacker_fac == selected_faction else Color(1.0, 0.30, 0.22), 4.5)
 		elif gkind == "RWY":
@@ -2901,6 +3248,19 @@ func _damage_jet(v: AircraftSpecs.Jet, dmg: float, hit_pos: Vector3 = Vector3.ZE
 
 		var efac := "US" if v.faction == "RU" else "RU"
 		score[efac] = int(score[efac]) + 1
+		if efac == selected_faction and profile_mgr != null and not sandbox_mode:
+			profile_mgr.record_event("air_kill", {})
+		if not sandbox_mode and net_mode == "solo" and mission_mgr != null:
+			var op_done_a := mission_mgr.on_air_kill(efac, v.pos)
+			var sub_done_a := mission_mgr.pop_newly_done_labels()
+			if op_done_a:
+				var rew_a := int(mission_mgr.current.get("reward_score", 2))
+				score[selected_faction] = int(score[selected_faction]) + rew_a
+				if profile_mgr != null:
+					profile_mgr.record_event("op_done", {})
+				_show_banner("✓ %s ВЫПОЛНЕНА! (+%d ОЧК. · #%d) — НОВАЯ ЧЕРЕЗ 6 С..." % [String(mission_mgr.current.get("title", "ОПЕРАЦИЯ")), rew_a, mission_mgr.completed_count], Color(0.32, 1.0, 0.56), 5.8)
+			elif not sub_done_a.is_empty():
+				_show_banner("✓ ЗАДАЧА ВЫПОЛНЕНА: %s" % String(sub_done_a[0]), Color(0.42, 0.98, 0.62), 3.6)
 		if v.is_player:
 			for ally in jets:
 				if ally.faction == selected_faction and ally.state != "dead" and ally.state != "dying":
@@ -2915,7 +3275,10 @@ func _damage_jet(v: AircraftSpecs.Jet, dmg: float, hit_pos: Vector3 = Vector3.ZE
 				if j.faction == "RU": ru_a += 1
 				else: us_a += 1
 		var hit_limit := (net_mode == "host" and (int(score["RU"]) >= settings.net_score_limit or int(score["US"]) >= settings.net_score_limit))
-		if not match_over and (ru_a == 0 or us_a == 0 or hit_limit):
+		if sandbox_mode:
+			if v.is_player:
+				_show_banner("БОРТ РАЗБИТ · [F5] БЫСТРЫЙ РЕСПАВН В ПЕСОЧНИЦЕ", Color(0.98, 0.72, 0.24), 6.0)
+		elif not match_over and (ru_a == 0 or us_a == 0 or hit_limit):
 			match_over = true
 			var win_fac := "RU" if (us_a == 0 or (hit_limit and int(score["RU"]) >= int(score["US"]))) else "US"
 			var won := (win_fac == selected_faction)
@@ -3743,6 +4106,10 @@ func _input(event: InputEvent) -> void:
 			var mm := event as InputEventMouseMotion
 			hangar_cam_angle += mm.relative.x * 0.0065
 			hangar_cam_pitch = clampf(hangar_cam_pitch + mm.relative.y * 0.0048, 0.05, 0.58)
+	if event is InputEventMouseMotion and running and not paused and game_role in ["tank", "infantry"] and not sandbox_mode:
+		var mm_u := event as InputEventMouseMotion
+		if urban_combat != null:
+			urban_combat.handle_mouse_motion(mm_u.relative, settings.mouse_sens)
 	if event is InputEventKey and ui_builder != null and ui_builder.listening_action != "":
 		if ui_builder.handle_rebind_event(self, event):
 			get_viewport().set_input_as_handled()
@@ -3761,10 +4128,37 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if settings.matches_key_event(ek, "quick_restart") and running and net_mode == "solo":
-		start_match()
+		if sandbox_mode:
+			start_sandbox()
+		else:
+			start_match()
+		return
+
+	if ek.keycode == KEY_F6 and running and not paused and sandbox_mode:
+		teleport_sandbox_next_city()
 		return
 
 	if not running or paused:
+		return
+
+	if game_role in ["tank", "infantry"] and not sandbox_mode:
+		if game_role == "tank":
+			if settings.matches_key_event(ek, "camera_switch") or ek.keycode == KEY_V:
+				urban_combat.cycle_tank_optics(); _update_hud_panels()
+		else:
+			if ek.keycode == KEY_1:
+				urban_combat.switch_infantry_weapon(0); _update_hud_panels()
+			elif ek.keycode == KEY_2:
+				urban_combat.switch_infantry_weapon(1); _update_hud_panels()
+		if settings.matches_key_event(ek, "switch_role") and net_mode == "solo":
+			urban_combat.detach_infantry_viewmodel()
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			game_role = "pilot"
+			for j in jets:
+				if j.faction == selected_faction and j.state == "flying":
+					j.is_player = true; player_jet = j
+					_show_banner("ПЕРЕХОД В КАБИНУ: %s (УЛИЧНЫЙ БОЙ ПРОДОЛЖАЕТСЯ ВНИЗУ!)" % String(j.spec["name"]), Color(0.38, 0.88, 1.0), 3.0)
+					_update_hud_panels(); break
 		return
 
 	if sam_active:
@@ -3933,12 +4327,57 @@ func _update_hud_panels() -> void:
 		if j.state != "dead" and j.state != "dying":
 			if j.faction == "RU": ru_a += 1
 			else: us_a += 1
-	var ping_s := ("  |  PING %d мс" % net_ping_ms) if (net_mode != "solo" and net_ping_ms >= 0) else ""
-	var tag := " [ОНЛАЙН]" if net_mode != "solo" else (" [ПВО]" if sam_active else "")
-	lbl_score.text = "ВКС РФ %d (%d/%d · ПВО:%d)  :  (ПВО:%d · %d/%d) %d USAF%s%s  |  %d FPS" % [
-		int(score["RU"]), ru_a, AircraftSpecs.SQUAD_SIZE, int(ground_kills["RU"]),
-		int(ground_kills["US"]), us_a, AircraftSpecs.SQUAD_SIZE, int(score["US"]), tag, ping_s, Engine.get_frames_per_second()
-	]
+	if sandbox_mode:
+		lbl_score.text = "☀ ПЕСОЧНИЦА  ·  180×180 КМ  ·  14 ГОРОДОВ  ·  БЕЗ ВРАГОВ  ·  [F6] СЛЕД. ГОРОД  |  %d FPS" % Engine.get_frames_per_second()
+	else:
+		var ping_s := ("  |  PING %d мс" % net_ping_ms) if (net_mode != "solo" and net_ping_ms >= 0) else ""
+		var tag := " [ОНЛАЙН]" if net_mode != "solo" else (" [ПВО]" if sam_active else "")
+		lbl_score.text = "ВКС РФ %d (%d/%d · ПВО:%d)  :  (ПВО:%d · %d/%d) %d USAF%s%s  |  %d FPS" % [
+			int(score["RU"]), ru_a, AircraftSpecs.SQUAD_SIZE, int(ground_kills["RU"]),
+			int(ground_kills["US"]), us_a, AircraftSpecs.SQUAD_SIZE, int(score["US"]), tag, ping_s, Engine.get_frames_per_second()
+		]
+
+	if game_role in ["tank", "infantry"] and not sandbox_mode and urban_combat != null:
+		var usum: Dictionary = urban_combat.get_hud_summary()
+		var pu: Dictionary = usum.get("player", {})
+		if not pu.is_empty():
+			var usp: Dictionary = pu["spec"]
+			var hp_u := clampf(float(pu["hp"]) / maxf(1.0, float(pu["max_hp"])) * 100.0, 0.0, 100.0)
+			lbl_jet_hp.text = "%s  |  %d%%" % [String(usp["name"]), int(hp_u)]
+			bar_hp.value = hp_u
+			if game_role == "tank":
+				var opt_lbl: String = String(["3-е лицо", "1× Прицел", "4× Оптика", "8× Тепловизор"][clampi(int(usum["optic_mode"]), 0, 3)])
+				var rld_t := float(pu["fire_cd"])
+				var rld_pct := clampf((1.0 - rld_t / maxf(0.1, float(usp["reload_s"]))) * 100.0, 0.0, 100.0)
+				lbl_speed_alt.text = "ХОД: %d КМ/Ч  |  ОПТИКА: %s  |  %s" % [int(absf(float(pu["speed"])) * 3.6), opt_lbl, String(usum["city"])]
+				lbl_throttle.text = "ОРУДИЕ: %s" % ("ГОТОВО К ВЫСТРЕЛУ!" if rld_t <= 0.05 else ("ЗАРЯЖАНИЕ %.1f с" % rld_t))
+				bar_throttle.value = rld_pct
+				bar_throttle_fill.bg_color = Color(0.28, 0.96, 0.56) if rld_t <= 0.05 else Color(0.98, 0.62, 0.18)
+				lbl_fuel_g.text = "ГОРОДСКОЙ БОЙ · ЗСУ: %dТ/%dП  vs  ВС РФ: %dТ/%dП" % [int(usum["ua_tanks"]), int(usum["ua_inf"]), int(usum["ru_tanks"]), int(usum["ru_inf"])]
+				lbl_payload.text = "[ЛКМ] %s · [ПКМ] %s" % [String(usp["gun_name"]), String(usp["mg_name"])]
+				lbl_gear_apu.text = "[WASD] движение · [V] оптика 1×/4×/8× · [%s] в самолёт" % settings.get_primary_key_name("switch_role")
+				lbl_stealth.text = "АВИАЦИЯ В НЕБЕ НАД ГОРОДОМ! ПОДДЕРЖКА С ВОЗДУХА АКТИВНА"
+				var tt := ["[ЛКМ] Пушка", "[ПКМ] Пулемёт", "[V] Оптика", "[WASD] Ход", "ЗСУ / РФ", "[%s] В небо" % settings.get_primary_key_name("switch_role")]
+				var ts := ["ГОТОВО" if rld_t <= 0.05 else ("%.1fс" % rld_t), "∞", opt_lbl, "%d км/ч" % int(absf(float(pu["speed"])) * 3.6), "%d:%d" % [int(usum["ua_tanks"]), int(usum["ru_tanks"])], "Авиация"]
+				for i in range(6): wpn_slot_titles[i].text = tt[i]; wpn_slot_subs[i].text = ts[i]
+			else:
+				var slot_i := int(usum["wpn_slot"])
+				var rld_i := float(pu["reload_t"])
+				lbl_speed_alt.text = "СЕКТОР: %s  |  ОРУЖИЕ: %s" % [String(usum["city"]), String(usp["weapon_name"]) if slot_i == 0 else String(usp["at_name"])]
+				lbl_throttle.text = "ПАТРОНЫ: %d / %d%s" % [int(pu["mag"]), int(pu["max_mag"]), " (ПЕРЕЗАРЯДКА...)" if rld_i > 0.0 else ""]
+				bar_throttle.value = clampf(float(pu["mag"]) / maxf(1.0, float(pu["max_mag"])) * 100.0, 0.0, 100.0)
+				bar_throttle_fill.bg_color = Color(0.32, 0.92, 1.0) if rld_i <= 0.0 else Color(0.98, 0.62, 0.18)
+				lbl_fuel_g.text = "ГОРОДСКОЙ БОЙ · ЗСУ: %dТ/%dП  vs  ВС РФ: %dТ/%dП" % [int(usum["ua_tanks"]), int(usum["ua_inf"]), int(usum["ru_tanks"]), int(usum["ru_inf"])]
+				lbl_payload.text = "[1] %s · [2] %s ×%d · [G] Гранаты ×%d" % [String(usp["weapon_name"]), String(usp["at_name"]), int(pu["at_ammo"]), int(pu["grenades"])]
+				lbl_gear_apu.text = "[ЛКМ] огонь · [ПКМ] прицел · [R] перезарядка · [%s] в самолёт" % settings.get_primary_key_name("switch_role")
+				lbl_stealth.text = "ЕДИНОЕ ПОЛЕ БОЯ: ПВО + ТАНКИ + ПЕХОТА + АВИАЦИЯ"
+				var it := ["[1] %s" % String(usp["weapon_name"]), "[2] %s" % String(usp["at_name"]), "[G] Граната", "[ПКМ] Прицел", "[R] Перезарядка", "[%s] В небо" % settings.get_primary_key_name("switch_role")]
+				var isub := ["%d/%d" % [int(pu["mag"]), int(pu["max_mag"])], "×%d" % int(pu["at_ammo"]), "×%d" % int(pu["grenades"]), "ADS", "МАГ", "Авиация"]
+				for i in range(6): wpn_slot_titles[i].text = it[i]; wpn_slot_subs[i].text = isub[i]
+		hud_banner_panel.visible = (banner_timer > 0.0 and banner_text != "")
+		if hud_banner_panel.visible:
+			lbl_banner.text = banner_text; lbl_banner.add_theme_color_override("font_color", banner_color)
+		return
 
 	if sam_active and player_sam != null:
 		var sam: Dictionary = player_sam
@@ -4105,6 +4544,8 @@ func _update_hud_panels() -> void:
 		hud_alert_sb.bg_color = Color(0.40, 0.12, 0.03, 0.94)
 		hud_alert_sb.border_color = Color(1.0, 0.38, 0.12, 0.98)
 		lbl_alert.text = "КОБРА ПУГАЧЁВА  //  AoA %.0f°  ·  СКР %d КМ/Ч" % [rad_to_deg(p.aoa_rad), kmh]
+		if profile_mgr != null and not bool((profile_mgr.get_active().get("ach", {}) as Dictionary).get("cobra_master", false)):
+			profile_mgr.record_event("cobra", {})
 	elif p.stall_factor > 0.45:
 		hud_alert_sb.bg_color = Color(0.48, 0.08, 0.05, 0.94)
 		hud_alert_sb.border_color = Color(1.0, 0.28, 0.18, 0.98)
@@ -4141,12 +4582,46 @@ func _update_hud_panels() -> void:
 
 func _refresh_menu_cards() -> void:
 	if btn_fac_ru != null and btn_fac_us != null:
-		btn_fac_ru.text = "ПВО РФ  ·  8 ЗРК" if game_role == "sam" else "ВКС РФ  ·  6 БОРТОВ"
-		btn_fac_us.text = "ПВО НАТО  ·  8 ЗРК" if game_role == "sam" else "ВВС США  ·  6 БОРТОВ"
+		if game_role == "sam":
+			btn_fac_ru.text = "ПВО РФ  ·  8 ЗРК"; btn_fac_us.text = "ПВО НАТО  ·  8 ЗРК"
+		elif game_role == "tank":
+			btn_fac_ru.text = "ВС РФ  ·  3 ОБТ"; btn_fac_us.text = "ЗСУ  ·  3 ОБТ"
+		elif game_role == "infantry":
+			btn_fac_ru.text = "ВС РФ  ·  АКМ"; btn_fac_us.text = "ЗСУ  ·  M4"
+		else:
+			btn_fac_ru.text = "ВКС РФ  ·  11 БОРТОВ"; btn_fac_us.text = "НАТО / ПС ЗСУ  ·  11"
 		ui_builder._set_card_selected(btn_fac_ru, selected_faction == "RU")
 		ui_builder._set_card_selected(btn_fac_us, selected_faction == "US")
 
-	if game_role == "sam":
+	if game_role == "tank":
+		var tlist: Array = UrbanCombatScript.TANK_ROSTER.get(selected_faction, UrbanCombatScript.TANK_ROSTER["US"])
+		var cur_t := UrbanCombatScript.find_tank_spec(selected_faction, selected_tank_id)
+		selected_tank_id = String(cur_t["id"])
+		for i in range(menu_card_buttons.size()):
+			var b: Button = menu_card_buttons[i]
+			if i < tlist.size():
+				var sp: Dictionary = tlist[i]
+				var sel := (String(sp["id"]) == selected_tank_id)
+				b.visible = true
+				b.text = "%s%s\n%s\n%d КМ/Ч · %d ХП" % ["▸ " if sel else "", String(sp["name"]), String(sp["short"]), int(sp["kmh"]), int(sp["hp"])]
+				ui_builder._set_carousel_selected(b, sel)
+			else:
+				b.visible = false
+	elif game_role == "infantry":
+		var ilist: Array = UrbanCombatScript.INFANTRY_ROSTER.get(selected_faction, UrbanCombatScript.INFANTRY_ROSTER["US"])
+		var cur_i := UrbanCombatScript.find_inf_spec(selected_faction, selected_inf_id)
+		selected_inf_id = String(cur_i["id"])
+		for i in range(menu_card_buttons.size()):
+			var b: Button = menu_card_buttons[i]
+			if i < ilist.size():
+				var sp: Dictionary = ilist[i]
+				var sel := (String(sp["id"]) == selected_inf_id)
+				b.visible = true
+				b.text = "%s%s\n%s\nРПГ ×%d · %d ХП" % ["▸ " if sel else "", String(sp["name"]), String(sp["short"]), int(sp["at_ammo"]), int(sp["hp"])]
+				ui_builder._set_carousel_selected(b, sel)
+			else:
+				b.visible = false
+	elif game_role == "sam":
 		var slist: Array = GroundBuilder.SAM_ROSTER.get(selected_faction, GroundBuilder.SAM_ROSTER["RU"])
 		sam_spec = GroundBuilder.find_sam_spec(selected_faction, selected_sam_id)
 		selected_sam_id = String(sam_spec["id"])
@@ -4177,8 +4652,45 @@ func _refresh_menu_cards() -> void:
 
 	ui_builder._set_card_selected(btn_role_pilot, game_role == "pilot")
 	ui_builder._set_card_selected(btn_role_sam, game_role == "sam")
+	if btn_role_tank != null: ui_builder._set_card_selected(btn_role_tank, game_role == "tank")
+	if btn_role_inf != null: ui_builder._set_card_selected(btn_role_inf, game_role == "infantry")
 
-	if game_role == "sam":
+	if game_role == "tank":
+		var tsp := UrbanCombatScript.find_tank_spec(selected_faction, selected_tank_id)
+		lbl_spec_name.text = String(tsp["name"])
+		lbl_spec_role.text = String(tsp["role"])
+		bar_spec_spd.value = clampf(float(tsp["kmh"]) / 78.0 * 100.0, 20.0, 100.0)
+		bar_spec_trn.value = clampf(float(tsp["turret_spd"]) / 2.5 * 100.0, 20.0, 100.0)
+		bar_spec_stl.value = clampf(float(tsp["shell_dmg"]) / 230.0 * 100.0, 25.0, 100.0)
+		bar_spec_hp.value = clampf(float(tsp["hp"]) / 620.0 * 100.0, 25.0, 100.0)
+		lbl_spec_wpns.text = (
+			"ГОРОДСКИЕ БОИ [BETA НОВОЕ] · КАК В WAR THUNDER!\n"
+			+ "Скорость: %d км/ч · Перезарядка: %.1f с · Броня: %d ХП\n\n" % [int(tsp["kmh"]), float(tsp["reload_s"]), int(tsp["hp"])]
+			+ "ВООРУЖЕНИЕ:\n• [ЛКМ] %s (урон %d)\n• [ПКМ] %s (против пехоты)\n• [V] Оптика 1× / 4× / 8× · [Y] Пересесть в самолёт\n\n" % [String(tsp["gun_name"]), int(tsp["shell_dmg"]), String(tsp["mg_name"])]
+			+ String(tsp["desc"])
+		)
+		if lbl_hero_kicker != null:
+			lbl_hero_kicker.text = "//  %s  ·  БРОНЕТЕХНИКА · УЛИЧНЫЕ БОИ [BETA]" % ("ЗСУ (УКРАИНА)" if selected_faction == "US" else "ВС РФ")
+			lbl_hero_name.text = String(tsp["name"]).to_upper()
+			lbl_hero_role.text = String(tsp["role"])
+			lbl_hero_chips.text = "%s  ·  %d КМ/Ч  ·  %d ХП  ·  ЕДИНЫЙ БОЙ С АВИАЦИЕЙ" % [String(tsp["gun_name"]), int(tsp["kmh"]), int(tsp["hp"])]
+	elif game_role == "infantry":
+		var isp := UrbanCombatScript.find_inf_spec(selected_faction, selected_inf_id)
+		lbl_spec_name.text = String(isp["name"])
+		lbl_spec_role.text = String(isp["role"])
+		bar_spec_spd.value = 72.0; bar_spec_trn.value = 88.0; bar_spec_stl.value = 92.0; bar_spec_hp.value = 48.0
+		lbl_spec_wpns.text = (
+			"ГОРОДСКИЕ БОИ [BETA НОВОЕ] · ПЕХОТА 1-Е ЛИЦО!\n"
+			+ "Экипировка: %s\n\n" % String(isp["role"])
+			+ "ВООРУЖЕНИЕ:\n• [1] %s (%d патр., [ПКМ] прицел, [R] перезарядка)\n• [2] %s (×%d против танков!)\n• [G] Осколочная граната (×%d)\n• [Y] Переключиться на авиацию над городом\n\n" % [String(isp["weapon_name"]), int(isp["mag"]), String(isp["at_name"]), int(isp["at_ammo"]), int(isp["grenades"])]
+			+ String(isp["desc"])
+		)
+		if lbl_hero_kicker != null:
+			lbl_hero_kicker.text = "//  %s  ·  ПЕХОТА · УЛИЧНЫЕ БОИ [BETA]" % ("ЗСУ (УКРАИНА)" if selected_faction == "US" else "ВС РФ")
+			lbl_hero_name.text = String(isp["name"]).to_upper()
+			lbl_hero_role.text = String(isp["role"])
+			lbl_hero_chips.text = "%s  ·  %s ×%d  ·  АВИАЦИЯ В НЕБЕ НАД ГОРОДОМ" % [String(isp["weapon_name"]), String(isp["at_name"]), int(isp["at_ammo"])]
+	elif game_role == "sam":
 		var sp: Dictionary = sam_spec
 		var l_lbl := "Вертик. холодный (катапульта!)" if String(sp.get("launch_style", "")) == "vls_cold" else ("Наклонный вышибной ТПК" if String(sp.get("launch_style", "")) == "slant_cold" else "Открытые рельсы (сход с балки)")
 		lbl_spec_name.text = String(sp["name"])
@@ -4240,7 +4752,9 @@ func _refresh_menu_cards() -> void:
 			]
 		)
 		if lbl_hero_kicker != null:
-			lbl_hero_kicker.text = "//  %s  ·  АВИАЦИЯ 1:1  ·  3D КОКПИТ" % ("ВКС РФ" if selected_faction == "RU" else "ВВС США")
+			var is_ua_cur: bool = bool(cur.get("ua_locked", false)) or (selected_faction == "US" and bool(settings.ua_liveries.get(selected_ac_id, bool(cur.get("ua_default", false)))))
+			var fac_hdr := "ВКС РФ" if selected_faction == "RU" else ("ПС ЗСУ (УКРАИНА)" if is_ua_cur else "ВВС США / НАТО")
+			lbl_hero_kicker.text = "//  %s  ·  АВИАЦИЯ 1:1  ·  3D КОКПИТ" % fac_hdr
 			lbl_hero_name.text = String(cur["name"]).to_upper()
 			lbl_hero_role.text = String(cur["role"])
 			var c_chip := ("КОБРА %.0f°" % float(cur["cobra_aoa"])) if ctier >= 1 else "КЛАССИК"
@@ -4248,16 +4762,60 @@ func _refresh_menu_cards() -> void:
 				int(cur["kmh"]), float(cur["kmh"]) / 1225.0, float(cur.get("max_g", 9.0)), c_chip, float(cur["stealth"]), int(cur["hp"])
 			]
 
-	var g_map := {"ulq": "ULQ", "low": "Низкие", "medium": "Средние", "high": "Высокие", "movie": "Кино + RT"}
+	if ui_builder != null and ui_builder.btn_livery_ua != null:
+		var can_ua: bool = (game_role == "pilot") and (selected_ac_id in SettingsManager.UA_LIVERY_JETS)
+		ui_builder.btn_livery_ua.visible = can_ua
+		if can_ua:
+			var ua_on: bool = bool(settings.ua_liveries.get(selected_ac_id, true))
+			ui_builder.btn_livery_ua.text = "★ КАМУФЛЯЖ: ПС ЗСУ (УКРАИНА)" if ua_on else "КАМУФЛЯЖ: НАТО / США  (→ ПС ЗСУ)"
+			ui_builder._set_card_selected(ui_builder.btn_livery_ua, ua_on)
+
+	var g_map := {"ulq": "POTATO", "potato": "POTATO", "low": "Низкие", "medium": "Средние", "high": "Высокие", "movie": "Кино + RT"}
 	var cm_map := {"kb_assisted": "Клавиатура (СДУ)", "kb_full": "Клавиатура (Full-Real)", "mouse_kb": "Мышь + Клав."}
-	lbl_menu_status.text = "СЛОЖНОСТЬ: %s  ·  %s\nГРАФИКА: %s  ·  ТВД: ИРАН 84×84" % [
+	lbl_menu_status.text = "СЛОЖНОСТЬ: %s  ·  %s\nГРАФИКА: %s  ·  ТВД: ИРАН 180×180" % [
 		settings.get_diff_label().to_upper(),
 		String(cm_map.get(settings.control_mode, "Клавиатура")),
 		String(g_map.get(settings.quality_preset, "Высокие"))
 	]
 
 
+func toggle_selected_ua_livery() -> void:
+	if not (selected_ac_id in SettingsManager.UA_LIVERY_JETS):
+		return
+	var cur_ua: bool = bool(settings.ua_liveries.get(selected_ac_id, true))
+	settings.ua_liveries[selected_ac_id] = not cur_ua
+	settings.save_settings()
+	if builder != null:
+		builder.ua_livery_overrides = settings.ua_liveries
+	_refresh_menu_cards()
+	_rebuild_hangar_preview()
+
+
+func _sync_profile_to_settings() -> void:
+	if profile_mgr == null:
+		return
+	if not profile_mgr.is_guest():
+		settings.callsign = profile_mgr.get_online_callsign()
+		settings.save_settings()
+	if ui_builder != null:
+		ui_builder.refresh_profile_ui(self)
+	if net_mode != "solo":
+		_update_net_ui()
+
+
 func _on_menu_card_pressed(slot_idx: int) -> void:
+	if game_role == "tank":
+		var tlist: Array = UrbanCombatScript.TANK_ROSTER.get(selected_faction, UrbanCombatScript.TANK_ROSTER["US"])
+		if slot_idx >= 0 and slot_idx < tlist.size():
+			selected_tank_id = String(tlist[slot_idx]["id"])
+			_refresh_menu_cards(); _rebuild_hangar_preview(); _update_net_ui()
+		return
+	if game_role == "infantry":
+		var ilist: Array = UrbanCombatScript.INFANTRY_ROSTER.get(selected_faction, UrbanCombatScript.INFANTRY_ROSTER["US"])
+		if slot_idx >= 0 and slot_idx < ilist.size():
+			selected_inf_id = String(ilist[slot_idx]["id"])
+			_refresh_menu_cards(); _rebuild_hangar_preview(); _update_net_ui()
+		return
 	if game_role == "sam":
 		var slist: Array = GroundBuilder.SAM_ROSTER.get(selected_faction, GroundBuilder.SAM_ROSTER["RU"])
 		if slot_idx >= 0 and slot_idx < slist.size():

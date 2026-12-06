@@ -1,6 +1,6 @@
 """
 Builds the single-file autonomous SkyStrike3D_Setup.exe (SFX GUI installer),
-native SkyStrike3D.exe launcher, and SHA256SUMS.txt for GitHub Releases (v2.2.5).
+native SkyStrike3D.exe launcher, and SHA256SUMS.txt for GitHub Releases (v2.3).
 Usage:
     python tools/build_release.py [--src "C:\\GAMES\\SkyStrike3D-AAA 2.0"] [--out "C:\\path\\to\\out"]
 """
@@ -46,12 +46,12 @@ def main():
 
     ico = os.path.join(src_root, "project", "assets", "branding", "icon.ico")
     stub_exe = os.path.join(out_dir, "_SkyStrike3D_Setup_stub.exe")
-    portable_zip = os.path.join(out_dir, "SkyStrike3D_2.0_Portable.zip")
+    portable_zip = os.path.join(out_dir, "SkyStrike3D_2.3_Portable.zip")
     sfx_setup_exe = os.path.join(out_dir, "SkyStrike3D_Setup.exe")
     launcher_exe = os.path.join(src_root, "SkyStrike3D.exe")
     launcher2_exe = os.path.join(src_root, "SkyStrike3D_2.0.exe")
 
-    print("1/4 Compiling SkyStrike3D.exe launcher & Setup SFX stub (v2.2.5)...")
+    print("1/4 Compiling SkyStrike3D.exe launcher & Setup SFX stub (v2.3)...")
     compile_cs(
         os.path.join(tools_dir, "SkyStrikeLauncher.cs"),
         launcher_exe,
@@ -68,7 +68,7 @@ def main():
         ["System.Windows.Forms.dll", "System.Drawing.dll", "System.IO.Compression.dll", "System.IO.Compression.FileSystem.dll"],
     )
 
-    print("2/4 Packing clean Sky Strike 3D — 2.0 payload into ZIP...")
+    print("2/4 Packing clean Sky Strike 3D — 2.3 payload into ZIP...")
     if os.path.exists(portable_zip):
         os.remove(portable_zip)
 
@@ -135,7 +135,7 @@ def main():
     sums_path = os.path.join(out_dir, "SHA256SUMS.txt")
     lines = [f"{sha256_file(sfx_setup_exe)}  SkyStrike3D_Setup.exe"]
     if args.keep_zip:
-        lines.append(f"{sha256_file(portable_zip)}  SkyStrike3D_2.0_Portable.zip")
+        lines.append(f"{sha256_file(portable_zip)}  SkyStrike3D_2.3_Portable.zip")
     else:
         os.remove(portable_zip)
     with open(sums_path, "w", encoding="utf-8", newline="\n") as sf:

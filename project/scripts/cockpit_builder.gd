@@ -549,21 +549,37 @@ static func build_cockpit_interior(spec: Dictionary, rig: Dictionary, nose_col: 
 	m_hud_glass.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	# 1. REAL 1:1 FlightGear GPL 3D Cockpit Shell (calibrated per aircraft so ZERO shell clips lap or glowing displays!)
-	var cp_res_name := "cp_" + id
+	var cp_alias := id
+	if id in ["su30sm", "su34"]: cp_alias = "su35"
+	elif id == "su27_ua": cp_alias = "su27sm"
+	elif id == "mig29_ua": cp_alias = "mig29smt"
+	elif id in ["su24m", "su24m_ua", "mig31bm", "yak130"]: cp_alias = "su25"
+	elif id == "gripen": cp_alias = "mirage2000"
+	var cp_res_name := "cp_" + cp_alias
 	var cp_mesh := _load_res(cp_res_name)
 	var shell_xforms := {
 		"su57":     [Vector3(0.0, -0.94, -0.44), Vector3(0.92, 0.68, 0.86)],
 		"su35":     [Vector3(0.0, -0.72, -0.26), Vector3(0.94, 0.74, 0.88)],
+		"su30sm":   [Vector3(0.0, -0.72, -0.26), Vector3(0.94, 0.74, 0.88)],
+		"su34":     [Vector3(0.0, -0.76, -0.30), Vector3(0.98, 0.72, 0.88)],
 		"su27sm":   [Vector3(0.0, -0.72, -0.26), Vector3(0.94, 0.74, 0.88)],
+		"su27_ua":  [Vector3(0.0, -0.72, -0.26), Vector3(0.94, 0.74, 0.88)],
+		"su24m":    [Vector3(0.0, -1.08, -0.52), Vector3(0.96, 0.64, 0.84)],
+		"su24m_ua": [Vector3(0.0, -1.08, -0.52), Vector3(0.96, 0.64, 0.84)],
+		"mig31bm":  [Vector3(0.0, -1.04, -0.50), Vector3(0.96, 0.66, 0.84)],
 		"mig29smt": [Vector3(0.0, -1.04, -0.52), Vector3(0.96, 0.66, 0.84)],
+		"mig29_ua": [Vector3(0.0, -1.04, -0.52), Vector3(0.96, 0.66, 0.84)],
 		"mig21":    [Vector3(0.0, -0.88, -0.38), Vector3(0.94, 0.68, 0.86)],
 		"su25":     [Vector3(0.0, -1.12, -0.56), Vector3(0.94, 0.64, 0.84)],
+		"yak130":   [Vector3(0.0, -1.06, -0.52), Vector3(0.92, 0.64, 0.84)],
 		"f22":      [Vector3(0.0, -1.18, -0.60), Vector3(0.94, 0.64, 0.84)],
 		"f35":      [Vector3(0.0, -0.72, -0.26), Vector3(0.94, 0.74, 0.88)],
 		"f15ex":    [Vector3(0.0, -0.94, -0.44), Vector3(0.94, 0.70, 0.86)],
 		"f16c":     [Vector3(0.0, -1.24, -0.64), Vector3(0.84, 0.62, 0.82)],
 		"f14d":     [Vector3(0.0, -0.88, -0.38), Vector3(0.94, 0.70, 0.86)],
 		"a10c":     [Vector3(0.0, -0.84, -0.38), Vector3(0.94, 0.70, 0.86)],
+		"mirage2000": [Vector3(0.0, -1.10, -0.52), Vector3(0.88, 0.64, 0.84)],
+		"gripen":   [Vector3(0.0, -1.08, -0.50), Vector3(0.88, 0.64, 0.84)],
 	}
 	if cp_mesh != null and shell_xforms.has(id):
 		var sx_arr: Array = shell_xforms[id]
@@ -576,29 +592,38 @@ static func build_cockpit_interior(spec: Dictionary, rig: Dictionary, nose_col: 
 		cp.add_child(shell)
 
 	# 2. Solid Watertight Tub Floor + Forward Footwell Firewall + Rear Seat Bulkhead + Main Instrument Backing Board!
-	_add_box(cp, Vector3(1.78, 0.08, 2.75), Vector3(0.0, -1.04, -0.40), Vector3.ZERO, m_glare)
-	_add_box(cp, Vector3(1.74, 0.82, 0.08), Vector3(0.0, -0.68, -1.68), Vector3(10.0, 0.0, 0.0), m_glare)
-	_add_box(cp, Vector3(1.74, 0.86, 0.08), Vector3(0.0, -0.64,  0.86), Vector3(-6.0, 0.0, 0.0), m_panel)
-	_add_box(cp, Vector3(1.56, 0.66, 0.06), Vector3(0.0, -0.64, -1.26), Vector3(-16.0, 0.0, 0.0), m_panel)
+	# Extended past all corners so ZERO daylight/desert ground slits ever appear looking left, right, down, or behind!
+	_add_box(cp, Vector3(1.94, 0.10, 3.05), Vector3(0.0, -1.04, -0.38), Vector3.ZERO, m_glare)
+	_add_box(cp, Vector3(1.92, 0.94, 0.10), Vector3(0.0, -0.64, -1.72), Vector3(10.0, 0.0, 0.0), m_glare)
+	_add_box(cp, Vector3(1.92, 0.96, 0.10), Vector3(0.0, -0.60,  0.94), Vector3(-6.0, 0.0, 0.0), m_panel)
+	# Rear horizontal avionics deck behind pilot seat bridging flush to rear bulkhead & canopy sill!
+	_add_box(cp, Vector3(1.88, 0.08, 0.72), Vector3(0.0, -0.26,  0.66), Vector3.ZERO, m_glare)
+	# Full-width instrument backing firewall + forward upper deck sealing nose-to-glare corners!
+	_add_box(cp, Vector3(1.82, 0.74, 0.08), Vector3(0.0, -0.64, -1.28), Vector3(-16.0, 0.0, 0.0), m_panel)
+	_add_box(cp, Vector3(1.80, 0.08, 0.62), Vector3(0.0, -0.365, -1.46), Vector3(6.0, 0.0, 0.0), m_glare)
 	# Lower center pedestal / knee skirt
 	_add_box(cp, Vector3(0.36, 0.28, 0.14), Vector3(0.0, -0.86, -1.16), Vector3(-20.0, 0.0, 0.0), m_bezel)
 	# Sleek thin curved leather/carbon anti-glare shield sitting STRICTLY ABOVE the instruments (never occludes MFDs!)
-	var gs_mi := _add_cyl(cp, 0.78, 0.84, 0.42, Vector3(0.0, -0.335, -1.40), Vector3(90.0, 0.0, 0.0), m_glare, 24)
-	gs_mi.scale = Vector3(1.04, 1.0, 0.068)
-	# Side curved glare cheeks tapering smoothly into canopy sills
+	var gs_mi := _add_cyl(cp, 0.78, 0.84, 0.44, Vector3(0.0, -0.335, -1.40), Vector3(90.0, 0.0, 0.0), m_glare, 24)
+	gs_mi.scale = Vector3(1.06, 1.0, 0.068)
+	# Side curved glare cheeks tapering smoothly into canopy sills (widened to seal left/right dashboard corners!)
 	for sx in [-1.0, 1.0]:
-		_add_box(cp, Vector3(0.26, 0.045, 0.44), Vector3(sx * 0.66, -0.33, -1.26), Vector3(4.0, sx * -18.0, sx * -20.0), m_glare)
+		_add_box(cp, Vector3(0.36, 0.06, 0.58), Vector3(sx * 0.69, -0.33, -1.30), Vector3(4.0, sx * -16.0, sx * -16.0), m_glare)
 
-	# 3. Left & Right Recessed Side Avionics Switch Consoles + Canopy Sills + Safety Levers
+	# 3. Left & Right Recessed Side Avionics Switch Consoles + Watertight Full-Length Hull Side Walls + Canopy Sills
 	for sx in [-1.0, 1.0]:
-		# Solid hull side wall below sill
-		_add_box(cp, Vector3(0.09, 0.76, 2.25), Vector3(sx * 0.82, -0.66, -0.32), Vector3(0.0, 0.0, sx * -7.0), m_panel)
+		# Solid full-length hull side wall spanning ALL the way from front firewall (-1.75) to rear bulkhead (+0.98)!
+		_add_box(cp, Vector3(0.12, 0.86, 2.78), Vector3(sx * 0.85, -0.64, -0.38), Vector3(0.0, 0.0, sx * -4.0), m_panel)
+		# Upper horizontal sill seal shelf bridging side wall cleanly into the canopy rail (closes 9 cm sill gap!)
+		_add_box(cp, Vector3(0.22, 0.06, 2.74), Vector3(sx * 0.82, -0.285, -0.38), Vector3.ZERO, m_frame)
+		# Solid lower console pedestal skirt closing space under side consoles to floor pan!
+		_add_box(cp, Vector3(0.36, 0.42, 2.50), Vector3(sx * 0.68, -0.84, -0.38), Vector3.ZERO, m_glare)
 		# Sloped backlit avionics switch panel
-		_add_box(cp, Vector3(0.32, 0.05, 1.62), Vector3(sx * 0.62, -0.64, -0.46), Vector3(0.0, 0.0, sx * 16.0), m_bezel)
+		_add_box(cp, Vector3(0.32, 0.05, 1.72), Vector3(sx * 0.62, -0.64, -0.44), Vector3(0.0, 0.0, sx * 16.0), m_bezel)
 		var sc_pl := MeshInstance3D.new()
-		var spm := PlaneMesh.new(); spm.size = Vector2(0.28, 1.54)
+		var spm := PlaneMesh.new(); spm.size = Vector2(0.28, 1.62)
 		sc_pl.mesh = spm; sc_pl.material_override = m_console
-		sc_pl.position = Vector3(sx * 0.61, -0.612, -0.46)
+		sc_pl.position = Vector3(sx * 0.61, -0.612, -0.44)
 		sc_pl.rotation_degrees = Vector3(0.0, 0.0, sx * 16.0)
 		sc_pl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cp.add_child(sc_pl)
@@ -635,7 +660,7 @@ static func build_cockpit_interior(spec: Dictionary, rig: Dictionary, nose_col: 
 			_add_mfd(cp, 0.44, 0.31, Vector3(-0.27, -0.58, p_z + 0.02), Vector3(-16.0, 6.0, 0.0), "mfd_radar", m_bezel, 1.44)
 			_add_mfd(cp, 0.44, 0.31, Vector3( 0.27, -0.58, p_z + 0.02), Vector3(-16.0, -6.0, 0.0), "mfd_adi", m_bezel, 1.44)
 			_add_mfd(cp, 0.20, 0.16, Vector3(0.0, -0.78, p_z + 0.09), Vector3(-22.0, 0.0, 0.0), "mfd_ew", m_bezel, 1.30)
-		"su35":
+		"su35", "su30sm", "su34", "yak130":
 			# Twin huge 15" MFI-35 screens + lower center EW/backup strip
 			_add_mfd(cp, 0.42, 0.30, Vector3(-0.25, -0.57, p_z + 0.02), Vector3(-15.0, 4.0, 0.0), "mfd_adi", m_bezel, 1.42)
 			_add_mfd(cp, 0.42, 0.30, Vector3( 0.25, -0.57, p_z + 0.02), Vector3(-15.0, -4.0, 0.0), "mfd_radar", m_bezel, 1.42)
@@ -652,6 +677,11 @@ static func build_cockpit_interior(spec: Dictionary, rig: Dictionary, nose_col: 
 			_add_mfd(cp, 0.27, 0.27, Vector3(-0.42, -0.58, p_z + 0.04), Vector3(-14.0, 10.0, 0.0), "mfd_radar", m_bezel, 1.38)
 			_add_mfd(cp, 0.44, 0.27, Vector3(0.0, -0.58, p_z + 0.02), p_rot, "analog_us", m_bezel, 0.55)
 			_add_mfd(cp, 0.27, 0.27, Vector3( 0.42, -0.58, p_z + 0.04), Vector3(-14.0, -10.0, 0.0), "mfd_ew", m_bezel, 1.38)
+		"mirage2000", "gripen":
+			# Authentic Mirage 2000-5F / JAS 39C Gripen triple wide glass MFDs!
+			_add_mfd(cp, 0.28, 0.25, Vector3(-0.34, -0.58, p_z + 0.04), Vector3(-14.0, 8.0, 0.0), "mfd_adi", m_bezel, 1.46)
+			_add_mfd(cp, 0.30, 0.27, Vector3( 0.00, -0.56, p_z + 0.02), p_rot, "mfd_radar", m_bezel, 1.50)
+			_add_mfd(cp, 0.28, 0.25, Vector3( 0.34, -0.58, p_z + 0.04), Vector3(-14.0, -8.0, 0.0), "mfd_ew", m_bezel, 1.46)
 		"f14d":
 			# Tomcat center VDI CRT + lower HSD scope + flanking analog steam dials + wing-sweep lever!
 			_add_mfd(cp, 0.28, 0.22, Vector3(0.0, -0.49, p_z + 0.02), Vector3(-12.0, 0.0, 0.0), "mfd_adi", m_bezel, 1.32)
@@ -661,7 +691,7 @@ static func build_cockpit_interior(spec: Dictionary, rig: Dictionary, nose_col: 
 			# Twin yellow-black GRU-7A overhead ejection pull handles!
 			for lx in [-0.075, 0.075]:
 				_add_cyl(cp, 0.014, 0.014, 0.14, Vector3(lx, 0.56, -0.94), Vector3(0.0, 0.0, 90.0), m_hazard, 10)
-		"su27sm":
+		"su27sm", "su27_ua", "mig31bm", "su24m", "su24m_ua":
 			# Iconic Soviet emerald-turquoise steam gauges + right CRT IPV radar!
 			_add_mfd(cp, 0.56, 0.30, Vector3(-0.14, -0.58, p_z + 0.02), p_rot, "analog_ru", m_panel, 0.58)
 			_add_mfd(cp, 0.27, 0.27, Vector3( 0.34, -0.57, p_z + 0.04), Vector3(-14.0, -10.0, 0.0), "mfd_radar", m_bezel, 1.34)
@@ -916,14 +946,18 @@ static func _ensure_unit_meshes() -> void:
 
 
 static func get_interior_palette_color(ac_id: String, faction: String) -> Color:
-	if ac_id in ["mig21", "mig29smt", "su27sm"]:
+	if ac_id in ["mig21", "mig29smt", "mig29_ua", "su27sm", "su27_ua", "su24m", "su24m_ua", "mig31bm"]:
 		return Color(0.14, 0.39, 0.42) # Iconic Soviet emerald-turquoise!
 	if ac_id == "su25":
 		return Color(0.11, 0.27, 0.30) # Armored Frogfoot dark turquoise
 	if ac_id in ["f22", "f35"]:
 		return Color(0.085, 0.095, 0.112) # 5th-gen stealth dark carbon-anthracite
+	if ac_id in ["mirage2000", "gripen"]:
+		return Color(0.15, 0.17, 0.20) # European dark slate glass cockpit interior
+	if ac_id == "su34":
+		return Color(0.13, 0.30, 0.34) # Su-34 armored titanium bath turquoise-slate
 	if faction == "RU":
-		return Color(0.12, 0.16, 0.21) # Modern VKS dark slate-blue (Su-35S / Su-57)
+		return Color(0.12, 0.16, 0.21) # Modern VKS dark slate-blue (Su-35S / Su-30SM / Su-57 / Yak-130)
 	return Color(0.21, 0.23, 0.25) # Authentic USAF/USN FS 36231 Dark Gull Gray
 
 
@@ -1069,7 +1103,7 @@ static func _build_ext_dash_station(
 			"su57", "su35":
 				_ext_mfd(det, pw * 0.36, sh * 0.88, Vector3(-pw * 0.21, mid_y, pz + 0.010), Vector3(-18.0, 5.0, 0.0), "mfd_adi" if ac_id == "su35" else "mfd_radar", m_bezel, m_btn, 1.75)
 				_ext_mfd(det, pw * 0.36, sh * 0.88, Vector3( pw * 0.21, mid_y, pz + 0.010), Vector3(-18.0, -5.0, 0.0), "mfd_radar" if ac_id == "su35" else "mfd_adi", m_bezel, m_btn, 1.75)
-			"f16c":
+			"f16c", "mirage2000":
 				_ext_mfd(det, pw * 0.24, sh * 0.78, Vector3(-pw * 0.29, mid_y, pz + 0.014), Vector3(-18.0, 9.0, 0.0), "mfd_radar", m_bezel, m_btn, 1.70)
 				_ext_mfd(det, pw * 0.22, sh * 0.72, Vector3(0.0, mid_y - sh * 0.06, pz + 0.010), pr, "mfd_adi", m_bezel, m_btn, 1.62)
 				_ext_mfd(det, pw * 0.24, sh * 0.78, Vector3( pw * 0.29, mid_y, pz + 0.014), Vector3(-18.0, -9.0, 0.0), "mfd_ew", m_bezel, m_btn, 1.70)

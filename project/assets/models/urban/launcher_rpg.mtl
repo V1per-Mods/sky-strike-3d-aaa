@@ -1,0 +1,10 @@
+newmtl mat_weapon
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 32.0
+map_Kd ../../textures/urban/rpg_weapon.jpg
+newmtl mat_weapon2
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 32.0
+map_Kd ../../textures/urban/rpg_weapon.jpg

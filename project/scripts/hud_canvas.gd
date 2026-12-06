@@ -20,6 +20,93 @@ const AMBER_ACC := Color(0.92, 0.68, 0.20, 0.94)
 const COBRA_RED := Color(1.0, 0.36, 0.10, 0.98)
 
 
+func _draw_urban_hud(sz: Vector2, cx: float, cy: float, font: Font) -> void:
+	var uc = game_ref.urban_combat
+	var usum: Dictionary = uc.get_hud_summary()
+	var pu: Dictionary = usum.get("player", {})
+	var is_tank: bool = (String(game_ref.game_role) == "tank")
+	var opt_m: int = int(usum.get("optic_mode", 0))
+	var cam: Camera3D = game_ref.cam
+	var pfac: String = String(game_ref.selected_faction)
+
+	# Thermal green optical vignette in Tank 8x gunner sight
+	if is_tank and opt_m == 3:
+		draw_rect(Rect2(0, 0, sz.x, sz.y), Color(0.06, 0.34, 0.14, 0.24), true)
+	if is_tank and opt_m >= 1:
+		# Circular optical scope mask edge & War Thunder ballistic mil-dot ticks!
+		draw_arc(Vector2(cx, cy), minf(cx, cy) * 0.88, 0.0, TAU, 48, Color(0.02, 0.04, 0.03, 0.86), 28.0)
+		var rc := Color(0.28, 0.98, 0.48, 0.92) if opt_m == 3 else Color(0.10, 0.12, 0.10, 0.92)
+		draw_line(Vector2(cx - 140, cy), Vector2(cx - 12, cy), rc, 1.5)
+		draw_line(Vector2(cx + 12, cy), Vector2(cx + 140, cy), rc, 1.5)
+		draw_line(Vector2(cx, cy - 90), Vector2(cx, cy - 10), rc, 1.5)
+		draw_line(Vector2(cx, cy + 10), Vector2(cx, cy + 120), rc, 1.5)
+		for ti in range(1, 5):
+			var ty := cy + float(ti) * 22.0
+			draw_line(Vector2(cx - 14 + float(ti) * 2.0, ty), Vector2(cx + 14 - float(ti) * 2.0, ty), rc, 1.4)
+			_draw_txt_sh(font, Vector2(cx + 18, ty + 4), "%d00м" % (ti * 2), 10, rc)
+		draw_circle(Vector2(cx, cy), 2.5, Color(1.0, 0.25, 0.18, 0.95))
+	elif is_tank:
+		# 3rd-person War Thunder tank chase reticle
+		draw_arc(Vector2(cx, cy), 14.0, 0.0, TAU, 24, Color(0.0, 0.0, 0.0, 0.60), 2.8)
+		draw_arc(Vector2(cx, cy), 14.0, 0.0, TAU, 24, Color(0.95, 0.92, 0.72, 0.90), 1.5)
+		draw_circle(Vector2(cx, cy), 2.0, Color(1.0, 0.82, 0.22))
+	else:
+		# Tactical FPS crosshair (tightens cleanly during ADS!)
+		var gap := lerpf(10.0, 3.0, uc.ads_t)
+		var ln := lerpf(10.0, 6.0, uc.ads_t)
+		var cc := Color(0.32, 0.98, 0.62, 0.92)
+		draw_line(Vector2(cx - gap - ln, cy), Vector2(cx - gap, cy), cc, 1.6)
+		draw_line(Vector2(cx + gap, cy), Vector2(cx + gap + ln, cy), cc, 1.6)
+		draw_line(Vector2(cx, cy - gap - ln), Vector2(cx, cy - gap), cc, 1.6)
+		draw_line(Vector2(cx, cy + gap), Vector2(cx, cy + gap + ln), cc, 1.6)
+		draw_circle(Vector2(cx, cy), 1.8, Color(1.0, 0.30, 0.22, 0.95) if uc.ads_t > 0.4 else cc)
+
+	# 3D IFF markers over live city tanks, infantry & overhead jets!
+	if cam != null and not pu.is_empty():
+		var ppos := Vector3(pu["pos"])
+		for u in uc.units:
+			if not bool(u["alive"]) or bool(u["is_player"]): continue
+			var up := Vector3(u["pos"]) + Vector3(0.0, 3.4 if String(u["kind"]) == "tank" else 2.2, 0.0)
+			var d := ppos.distance_to(up)
+			if d > 850.0 or cam.is_position_behind(up): continue
+			var sp2 := cam.unproject_position(up)
+			var ally := (String(u["faction"]) == pfac)
+			var mc := Color(0.28, 0.82, 1.0, 0.88) if ally else Color(1.0, 0.30, 0.24, 0.92)
+			var r := 7.0 if String(u["kind"]) == "tank" else 4.5
+			draw_rect(Rect2(sp2.x - r, sp2.y - r, r * 2.0, r * 2.0), mc, false, 1.6)
+			if d < 420.0:
+				_draw_txt_sh(font, sp2 + Vector2(-28, -r - 4), "%s %.0fм" % [String(u["spec"]["name"]).left(10), d], 9, mc)
+		# Overhead friendly/enemy aircraft markers!
+		for j in game_ref.jets:
+			if j.state != "flying" or cam.is_position_behind(j.pos): continue
+			var dj := ppos.distance_to(j.pos)
+			if dj > 18000.0: continue
+			var jp2 := cam.unproject_position(j.pos)
+			var jcol := Color(0.32, 0.90, 1.0, 0.78) if j.faction == pfac else Color(1.0, 0.45, 0.20, 0.82)
+			draw_arc(jp2, 6.0, 0.0, TAU, 12, jcol, 1.3)
+			_draw_txt_sh(font, jp2 + Vector2(8, 3), "%s %.1fкм" % [String(j.spec["name"]).left(9), dj / 1000.0], 9, jcol)
+
+		# Compact tactical city mini-radar (bottom-right)
+		var rad_r := 76.0
+		var rctr := Vector2(sz.x - rad_r - 22.0, sz.y - rad_r - 22.0)
+		draw_circle(rctr, rad_r, BG_SCOPE)
+		draw_arc(rctr, rad_r, 0.0, TAU, 36, AMBER_ACC, 1.8)
+		draw_arc(rctr, rad_r * 0.5, 0.0, TAU, 24, STEEL_LINE, 1.0)
+		var pyaw := float(uc.cam_yaw)
+		var cyw := cos(-pyaw); var syw := sin(-pyaw)
+		for u in uc.units:
+			if not bool(u["alive"]) or bool(u["is_player"]): continue
+			var rel := Vector3(u["pos"]) - ppos
+			var rx := (rel.x * cyw - rel.z * syw) / 480.0
+			var rz := (rel.x * syw + rel.z * cyw) / 480.0
+			var v2 := Vector2(rx, rz)
+			if v2.length() > 0.94: v2 = v2.normalized() * 0.94
+			var dot_c := Color(0.28, 0.86, 1.0) if String(u["faction"]) == pfac else Color(1.0, 0.28, 0.22)
+			draw_circle(rctr + v2 * rad_r, 3.6 if String(u["kind"]) == "tank" else 2.2, dot_c)
+		draw_circle(rctr, 3.5, Color(0.36, 1.0, 0.54))
+		_draw_txt_sh(font, rctr + Vector2(-36, -rad_r - 6), "ГОРОД · 480м", 10, AMBER_ACC)
+
+
 func _draw_txt_sh(font: Font, pos: Vector2, txt: String, fsize: int, col: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
 	draw_string(font, pos + Vector2(1.0, 1.0), txt, align, width, fsize, SH_COL)
 	draw_string(font, pos, txt, align, width, fsize, col)
@@ -51,6 +138,10 @@ func _draw() -> void:
 	var cx := sz.x * 0.5
 	var cy := sz.y * 0.5
 	var font := ThemeDB.fallback_font
+
+	if game_ref.game_role in ["tank", "infantry"] and not game_ref.sandbox_mode and game_ref.urban_combat != null:
+		_draw_urban_hud(sz, cx, cy, font)
+		return
 
 	if game_ref.sam_active and game_ref.player_sam != null:
 		_draw_sam_hud(sz, cx, cy, font)
@@ -277,15 +368,18 @@ func _draw() -> void:
 		var gp := cam.unproject_position(gpos + Vector3(0, 14, 0))
 		if gp.x < -25.0 or gp.x > sz.x + 25.0 or gp.y < -25.0 or gp.y > sz.y + 25.0: continue
 		var is_ally_g: bool = String(gt["faction"]) == p.faction
-		var d_g := p.pos.distance_to(gpos)
-		if is_ally_g and d_g > 2500.0: continue
-		if not is_ally_g and d_g > 9000.0 and p.selected_wpn < 3: continue
-		var is_glk: bool = (gt == game_ref.locked_ground_target and game_ref.ground_lock_prog >= 0.65 and p.selected_wpn == 3)
 		var kind := String(gt["kind"])
-		var gcol := Color(0.32, 0.78, 0.96, 0.50) if is_ally_g else (Color(0.24, 1.0, 0.48) if is_glk else (Color(1.0, 0.36, 0.22, 0.88) if kind == "AAA" else Color(0.96, 0.68, 0.20, 0.86)))
-		var sz_b := 13.0 if is_glk else (7.5 if is_ally_g else 8.5)
+		var d_g := p.pos.distance_to(gpos)
+		if is_ally_g and d_g > (6500.0 if kind == "SHIP" else 2500.0): continue
+		if not is_ally_g and d_g > (26000.0 if kind == "SHIP" else 9000.0) and p.selected_wpn < 3: continue
+		var is_glk: bool = (gt == game_ref.locked_ground_target and game_ref.ground_lock_prog >= 0.65 and p.selected_wpn == 3)
+		var gcol := Color(0.32, 0.78, 0.96, 0.58) if is_ally_g else (Color(0.24, 1.0, 0.48) if is_glk else (Color(0.20, 0.92, 1.0, 0.92) if kind == "SHIP" else (Color(1.0, 0.36, 0.22, 0.88) if kind == "AAA" else Color(0.96, 0.68, 0.20, 0.86))))
+		var sz_b := 13.0 if is_glk else (10.5 if kind == "SHIP" else (7.5 if is_ally_g else 8.5))
 		var gr := Rect2(gp.x - sz_b, gp.y - sz_b, sz_b * 2.0, sz_b * 2.0)
-		draw_rect(gr, gcol, false, 2.0 if is_glk else 1.2)
+		draw_rect(gr, gcol, false, 2.0 if is_glk else (1.5 if kind == "SHIP" else 1.2))
+		if kind == "SHIP":
+			var d_s := sz_b * 0.65
+			draw_polyline(PackedVector2Array([gp + Vector2(0, -d_s), gp + Vector2(d_s, 0), gp + Vector2(0, d_s), gp + Vector2(-d_s, 0), gp + Vector2(0, -d_s)]), gcol, 1.1, true)
 		if is_glk:
 			_draw_brackets(Rect2(gp.x - 17, gp.y - 17, 34, 34), gcol, 6.0, 2.0)
 			_draw_txt_sh(font, gp + Vector2(-48, -21), "[ ЗАХВАТ ЦЕЛИ ]", 11, gcol)
@@ -293,8 +387,8 @@ func _draw() -> void:
 		if hp_r < 0.99 and not is_ally_g:
 			draw_rect(Rect2(gp.x - 14, gp.y - sz_b - 6, 28, 3), Color(0, 0, 0, 0.72), true)
 			draw_rect(Rect2(gp.x - 14, gp.y - sz_b - 6, 28 * hp_r, 3), Color(1.0, 0.32, 0.18), true)
-		if (not is_ally_g and d_g < 7200.0) or is_glk or p.selected_wpn >= 3:
-			_draw_txt_sh(font, gp + Vector2(-30, 19), "%s %.1f" % [String(gt["tag"]), d_g / 1000.0], 10, gcol)
+		if (not is_ally_g and d_g < (18500.0 if kind == "SHIP" else 7200.0)) or is_glk or p.selected_wpn >= 3:
+			_draw_txt_sh(font, gp + Vector2(-38, 19), "%s %.1f" % [String(gt["tag"]), d_g / 1000.0], 10, gcol, HORIZONTAL_ALIGNMENT_CENTER, 76.0)
 
 	# 11. Aircraft 3D->2D Markers + True-Velocity Gun Lead Pipper
 	var rdr_mul := 1.0 if bool(game_ref.radar_alive.get(p.faction, true)) else 0.60
@@ -373,6 +467,79 @@ func _draw() -> void:
 
 	# 14. Bottom-Right Rotating 360° Tactical RWR / СПО Scope
 	_draw_rwr_scope(Vector2(sz.x - 78.0, sz.y - 78.0), 64.0, p, rdr_mul, font)
+
+	# 15. Compact Top-Right Procedural Combined Operation Checklist + Multi-Objective 3D Waypoints (or Sandbox!)
+	if game_ref.sandbox_mode:
+		var best_c := ""; var best_d := 1e9
+		for cs in WorldBuilder.CITY_SPECS:
+			var dc := Vector2(p.pos.x - float(cs[1]), p.pos.z - float(cs[2])).length()
+			if dc < best_d:
+				best_d = dc; best_c = String(cs[0])
+		var sbr := Rect2(sz.x - 270.0, 12.0, 258.0, 44.0)
+		draw_rect(sbr, Color(0.03, 0.08, 0.11, 0.78), true)
+		draw_rect(sbr, Color(0.36, 0.84, 0.98, 0.65), false, 1.0)
+		draw_line(sbr.position, Vector2(sbr.position.x, sbr.end.y), Color(0.36, 0.84, 0.98), 3.0)
+		_draw_txt_sh(font, sbr.position + Vector2(9, 15), "☀ ПЕСОЧНИЦА · #%d (%s)" % [WorldBuilder.current_map_seed, WorldBuilder.current_biome_name], 9, Color(0.50, 0.92, 1.0))
+		_draw_txt_sh(font, sbr.position + Vector2(9, 32), "%s (%.1f км) · [F6] след." % [best_c, best_d / 1000.0], 10, Color(0.94, 0.97, 0.99))
+	elif game_ref.mission_mgr != null and bool(game_ref.mission_mgr.current.get("active", false)):
+		var mm: Dictionary = game_ref.mission_mgr.current
+		var objs: Array = mm.get("objectives", [])
+		var mcol: Color = mm.get("color", AMBER_ACC)
+		var prog := int(mm.get("progress", 0))
+		var goal := maxi(1, int(mm.get("goal", 1)))
+		var done := bool(mm.get("done", false))
+		var n_rows := maxi(1, mini(3, objs.size()))
+		var card_h := 40.0 + float(n_rows) * 14.0
+		var card_w := 288.0
+		var mr := Rect2(sz.x - card_w - 12.0, 12.0, card_w, card_h)
+		draw_rect(mr, Color(0.035, 0.038, 0.044, 0.82), true)
+		draw_rect(mr, Color(0.32, 0.98, 0.56, 0.75) if done else Color(mcol.r, mcol.g, mcol.b, 0.64), false, 1.0)
+		draw_line(mr.position, Vector2(mr.position.x, mr.end.y), Color(0.32, 0.98, 0.56) if done else mcol, 3.0)
+
+		var stars_s := "★".repeat(clampi(int(mm.get("stars", 1)), 1, 3))
+		var bt := float(mm.get("bonus_timer", -1.0))
+		var timer_s := ""
+		if not done and bt > 0.0:
+			timer_s = "  ⚡%d:%02d" % [int(bt) / 60, int(bt) % 60]
+		var hdr := "✓ ВЫПОЛНЕНО · НОВАЯ ЧЕРЕЗ %.0fс" % maxf(0.0, game_ref.mission_mgr.next_mission_cd) if done else ("%s %s%s" % [stars_s, String(mm.get("codename", "ОПЕРАЦИЯ")), timer_s])
+		_draw_txt_sh(font, mr.position + Vector2(9, 14), hdr, 9, Color(0.36, 1.0, 0.58) if done else mcol)
+
+		# Nearest active sub-objective for compass distance/bearing
+		var focus_pos: Vector3 = mm["pos"]
+		var best_od := 1e12
+		var drawn_wp := []
+		for oi in range(mini(3, objs.size())):
+			var obj: Dictionary = objs[oi]
+			var odone := bool(obj.get("done", false))
+			var ocol: Color = Color(0.36, 0.98, 0.56) if odone else obj.get("color", mcol)
+			var opos: Vector3 = obj["pos"]
+			var od_km := Vector2(opos.x - p.pos.x, opos.z - p.pos.z).length() / 1000.0
+			if not odone and od_km < best_od:
+				best_od = od_km; focus_pos = opos
+			var mark := "✓" if odone else "▸"
+			var ry := mr.position.y + 28.0 + float(oi) * 14.0
+			_draw_txt_sh(font, Vector2(mr.position.x + 9.0, ry), "%s [%s] %s" % [mark, String(obj.get("tag", "")), String(obj.get("label", ""))], 9, ocol if odone else Color(0.94, 0.95, 0.97))
+			_draw_txt_sh(font, Vector2(mr.end.x - 74.0, ry), "%d/%d · %.0fкм" % [int(obj.get("progress", 0)), int(obj.get("goal", 1)), od_km], 9, ocol, HORIZONTAL_ALIGNMENT_RIGHT, 66.0)
+			# 3D Objective Diamond Waypoint per unfinished sub-objective!
+			if not done and not odone and not cam.is_position_behind(opos):
+				var wp2 := cam.unproject_position(opos)
+				if wp2.x > 26.0 and wp2.x < sz.x - 26.0 and wp2.y > 26.0 and wp2.y < sz.y - 26.0:
+					for prev_w in drawn_wp:
+						if wp2.distance_to(prev_w) < 28.0:
+							wp2.y -= 20.0
+					drawn_wp.append(wp2)
+					var dr := 8.5
+					var pts := PackedVector2Array([wp2 + Vector2(0, -dr), wp2 + Vector2(dr, 0), wp2 + Vector2(0, dr), wp2 + Vector2(-dr, 0), wp2 + Vector2(0, -dr)])
+					draw_polyline(pts, SH_COL, 3.0, true)
+					draw_polyline(pts, ocol, 1.7, true)
+					_draw_txt_sh(font, wp2 + Vector2(-56, -12), "★ %s %.1fКМ" % [String(obj.get("tag", "")), od_km], 9, ocol, HORIZONTAL_ALIGNMENT_CENTER, 112.0)
+
+		var dist_km := Vector2(focus_pos.x - p.pos.x, focus_pos.z - p.pos.z).length() / 1000.0
+		var brg := int(posmod(rad_to_deg(atan2(focus_pos.x - p.pos.x, -(focus_pos.z - p.pos.z))), 360.0))
+		var pb := Rect2(mr.position.x + 9.0, mr.end.y - 12.0, 152.0, 6.0)
+		draw_rect(pb, Color(0.08, 0.09, 0.11, 0.92), true)
+		draw_rect(Rect2(pb.position.x, pb.position.y, pb.size.x * clampf(float(prog) / float(goal), 0.0, 1.0), pb.size.y), Color(0.32, 0.98, 0.56) if done else mcol, true)
+		_draw_txt_sh(font, Vector2(pb.end.x + 8.0, pb.end.y), "%d/%d · %.0fкм %03d° · #%d" % [prog, goal, dist_km, brg, WorldBuilder.current_map_seed % 10000], 8, Color(0.88, 0.90, 0.93))
 
 
 func _draw_pitch_ladder(cx: float, cy: float, p: AircraftSpecs.Jet, col: Color, font: Font) -> void:
@@ -569,7 +736,8 @@ func _draw_rwr_scope(r_ctr: Vector2, r_rad: float, p: AircraftSpecs.Jet, rdr_mul
 		var v := Vector2(((gpos.x - p.pos.x) * ch - (gpos.z - p.pos.z) * sh) / r_range, ((gpos.x - p.pos.x) * sh + (gpos.z - p.pos.z) * ch) / r_range)
 		if v.length() > 1.0: v = v.normalized()
 		var pt := r_ctr + v * (r_rad - 7.0)
-		var c := Color(1.0, 0.30, 0.20) if String(gt["kind"]) == "AAA" else Color(0.96, 0.68, 0.18)
+		var gk_r := String(gt["kind"])
+		var c := Color(0.20, 0.92, 1.0) if gk_r == "SHIP" else (Color(1.0, 0.30, 0.20) if gk_r == "AAA" else Color(0.96, 0.68, 0.18))
 		draw_rect(Rect2(pt.x - 2.2, pt.y - 2.2, 4.4, 4.4), c, true)
 
 	for j in game_ref.jets:

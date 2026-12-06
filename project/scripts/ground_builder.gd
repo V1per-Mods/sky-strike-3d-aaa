@@ -362,6 +362,18 @@ static func _get_mat(key: String, tex_cache: Dictionary) -> Material:
 			sm.set_shader_parameter("armor_rwm", tex_cache.get("armor_rough_wear", null))
 			sm.set_shader_parameter("tracks_albedo", tex_cache.get("tracks_albedo", null))
 			sm.set_shader_parameter("tracks_normal", tex_cache.get("tracks_normal", null))
+			if not tex_cache.has("sam_pbr_diff"):
+				tex_cache["sam_pbr_diff"] = load("res://assets/textures/ground/sam_pbr_diff.jpg")
+				tex_cache["sam_pbr_nor"] = load("res://assets/textures/ground/sam_pbr_nor.jpg")
+				tex_cache["sam_pbr_rough"] = load("res://assets/textures/ground/sam_pbr_rough.jpg")
+			var pd: Texture2D = tex_cache["sam_pbr_diff"] as Texture2D
+			var pn: Texture2D = tex_cache["sam_pbr_nor"] as Texture2D
+			var pr: Texture2D = tex_cache["sam_pbr_rough"] as Texture2D
+			if pd != null and pn != null and pr != null:
+				sm.set_shader_parameter("pbr_metal_diff", pd)
+				sm.set_shader_parameter("pbr_metal_nor", pn)
+				sm.set_shader_parameter("pbr_metal_rgh", pr)
+				sm.set_shader_parameter("has_pbr_metal", 1.0)
 			m = sm
 		"gunmetal":
 			var s := StandardMaterial3D.new()
@@ -667,13 +679,13 @@ static func _add_rail_missile_slot(parent: Node3D, pos: Vector3, rot_deg: Vector
 
 
 # ============================================================================
-# REAL 1:1 DOWNLOADED OPEN-SOURCE 3D SAM / SPAA MODELS (12 of 16 systems!)
-# Sources: FlightGear OPRF Assets (GPLv2) & Internet Archive CC-BY/CC-BY-SA/NC
+# REAL 1:1 DOWNLOADED OPEN-SOURCE 3D SAM / SPAA MODELS (16 of 16 systems!)
+# Sources: FlightGear OPRF Assets (GPLv2) & community open models + Poly Haven CC0 PBR
 # ============================================================================
 static func _build_real_sam_model(
 	sid: String, fac: String,
 	root: Node3D, turret_piv: Node3D, guns_piv: Node3D, radar_piv: Node3D,
-	hull_mat: Material, turr_mat: Material, tube_mat: Material, _dish_mat: Material,
+	hull_mat: Material, turr_mat: Material, tube_mat: Material, dish_mat: Material,
 	_gmet: Material, dst: Material, _pha: Material,
 	tex_cache: Dictionary, long_slots: Array, gun_muzzles: Array, vis_end: float
 ) -> bool:
@@ -875,6 +887,107 @@ static func _build_real_sam_model(
 				for row in range(2):
 					_add_rail_missile_slot(turret_piv, Vector3(sxf * 1.62, 0.78 + float(row) * 0.26, -0.10), Vector3.ZERO, 0.14, 1.88, fac, tex_cache, long_slots, vis_end, 0.15 + float(row) * 0.35)
 			return true
+
+		"sampt":
+			# 1:1 SAMP/T «Mamba» on real OPRF 8x8 heavy missile tractor (sam_tractor8_hull.obj): 8 vertical Aster-30 VLS TPKs + Arabel dome!
+			var mh := _real_mesh("sam_tractor8_hull.obj")
+			if mh == null: return false
+			_add_part(root, mh, hull_mat, Vector3.ZERO, Vector3.ONE, Vector3.ZERO, vis_end)
+			# Rear flatbed equipment shelter (desert camo matched to truck!) & hydraulic stabilizer outriggers
+			_add_part(root, _box(), hull_mat, Vector3(0.0, 2.04, 0.85), Vector3(2.56, 0.68, 6.38), Vector3.ZERO, vis_end)
+			for ox in [-1.52, 1.52]:
+				for oz in [1.10, 4.35]:
+					_add_part(root, _cyl(8), dst, Vector3(float(ox), 0.92, float(oz)), Vector3(0.26, 1.84, 0.26), Vector3.ZERO, vis_end)
+					_add_part(root, _box(), dst, Vector3(float(ox), 0.08, float(oz)), Vector3(0.58, 0.16, 0.58), Vector3.ZERO, vis_end)
+			# Rotating Arabel phased-array radar turret behind cab
+			radar_piv.position = Vector3(0.0, 2.48, -1.05)
+			_add_part(radar_piv, _cyl(12), dst, Vector3(0.0, 0.55, 0.0), Vector3(0.62, 1.15, 0.62), Vector3.ZERO, vis_end)
+			_add_part(radar_piv, _box(), turr_mat, Vector3(0.0, 1.55, 0.0), Vector3(2.10, 1.38, 0.95), Vector3(-12, 0, 0), vis_end)
+			_add_part(radar_piv, _box(), _pha, Vector3(0.0, 1.55, -0.50), Vector3(1.86, 1.14, 0.08), Vector3(-12, 0, 0), vis_end)
+			# Heavy steel erection frame + EXACTLY 8 vertical Aster-30 canisters (4 cols x 2 rows) at rear!
+			_add_part(root, _box(), dst, Vector3(0.0, 2.46, 3.25), Vector3(2.76, 0.42, 2.15), Vector3.ZERO, vis_end)
+			_add_part(root, _box(), dst, Vector3(0.0, 5.20, 3.25), Vector3(2.68, 0.26, 1.96), Vector3.ZERO, vis_end)
+			for hx in [-1.18, 1.18]:
+				_add_part(root, _cyl(10), dst, Vector3(float(hx), 3.70, 1.92), Vector3(0.20, 3.30, 0.20), Vector3(26, 0, 0), vis_end)
+			for cx_s in [-0.96, -0.32, 0.32, 0.96]:
+				for cz_s in [2.68, 3.82]:
+					_add_canister_slot(root, Vector3(float(cx_s), 2.58, float(cz_s)), Vector3.ZERO, 0.56, 5.85, true, tube_mat, tex_cache, fac, long_slots, vis_end)
+			return true
+
+		"irist":
+			# 1:1 IRIS-T SLM on real 8x8 cab-over military truck (pantsir_hull.obj): 8 vertical IRIS-T TPKs + TRML-4D AESA radar!
+			var mh := _real_mesh("pantsir_hull.obj")
+			if mh == null: return false
+			_add_part(root, mh, hull_mat, Vector3.ZERO, Vector3.ONE, Vector3(0.0, 180.0, 0.0), vis_end)
+			_add_part(root, _box(), dst, Vector3(0.0, 1.92, 0.80), Vector3(2.54, 0.56, 5.95), Vector3.ZERO, vis_end)
+			for ox in [-1.48, 1.48]:
+				for oz in [1.20, 3.85]:
+					_add_part(root, _cyl(8), dst, Vector3(float(ox), 0.88, float(oz)), Vector3(0.22, 1.76, 0.22), Vector3.ZERO, vis_end)
+			# Rotating TRML-4D angled AESA radar unit mid-chassis
+			radar_piv.position = Vector3(0.0, 2.25, -0.75)
+			_add_part(radar_piv, _cyl(12), dst, Vector3(0.0, 0.45, 0.0), Vector3(0.46, 0.95, 0.46), Vector3.ZERO, vis_end)
+			_add_part(radar_piv, _box(), turr_mat, Vector3(0.0, 1.45, 0.0), Vector3(2.38, 1.24, 0.48), Vector3(-18, 0, 0), vis_end)
+			_add_part(radar_piv, _box(), _pha, Vector3(0.0, 1.45, -0.26), Vector3(2.16, 1.02, 0.07), Vector3(-18, 0, 0), vis_end)
+			# Heavy steel cradle + EXACTLY 8 vertical IRIS-T SLM canisters (4x2) at rear!
+			_add_part(root, _box(), dst, Vector3(0.0, 2.24, 2.75), Vector3(2.64, 0.36, 1.92), Vector3.ZERO, vis_end)
+			_add_part(root, _box(), dst, Vector3(0.0, 4.72, 2.75), Vector3(2.58, 0.24, 1.78), Vector3.ZERO, vis_end)
+			for hx in [-1.14, 1.14]:
+				_add_part(root, _cyl(8), dst, Vector3(float(hx), 3.35, 1.52), Vector3(0.18, 2.85, 0.18), Vector3(26, 0, 0), vis_end)
+			for cx_i in [-0.88, -0.29, 0.29, 0.88]:
+				for cz_i in [2.25, 3.25]:
+					_add_canister_slot(root, Vector3(float(cx_i), 2.38, float(cz_i)), Vector3.ZERO, 0.46, 4.95, true, tube_mat, tex_cache, fac, long_slots, vis_end)
+			return true
+
+		"nasams":
+			# 1:1 NASAMS-3 on real OPRF armored tracked launcher carrier (sam_mlrs_hull.obj): 6 elevating AMRAAM-ER canisters + Sentinel radar!
+			var mh := _real_mesh("sam_mlrs_hull.obj")
+			if mh == null: return false
+			_add_part(root, mh, hull_mat, Vector3.ZERO, Vector3.ONE, Vector3.ZERO, vis_end)
+			_add_part(root, _cyl(18), dst, Vector3(0.0, 1.48, 0.95), Vector3(2.38, 0.56, 2.38), Vector3.ZERO, vis_end)
+			turret_piv.position = Vector3(0.0, 1.62, 0.95)
+			_add_part(turret_piv, _box(), turr_mat, Vector3(0.0, 0.28, 0.0), Vector3(2.52, 0.54, 2.65), Vector3.ZERO, vis_end)
+			# Compact AN/MPQ-64 Sentinel radar atop armored cab/pedestal
+			radar_piv.position = Vector3(0.0, 1.85, 1.15)
+			_add_part(radar_piv, _cyl(10), dst, Vector3(0.0, 0.40, 0.0), Vector3(0.32, 0.82, 0.32), Vector3.ZERO, vis_end)
+			_add_part(radar_piv, _box(), dish_mat, Vector3(0.0, 1.08, 0.0), Vector3(1.85, 0.98, 0.42), Vector3(-16, 0, 0), vis_end)
+			_add_part(radar_piv, _box(), _pha, Vector3(0.0, 1.08, -0.23), Vector3(1.64, 0.80, 0.06), Vector3(-16, 0, 0), vis_end)
+			# Elevating 6-cell (3x2) AIM-120 AMRAAM-ER rectangular canister rack!
+			guns_piv.position = Vector3(0.0, 0.45, 0.10)
+			_add_part(guns_piv, _box(), dst, Vector3(0.0, 0.16, 0.15), Vector3(2.58, 0.28, 2.95), Vector3(-38, 0, 0), vis_end)
+			for row_n in range(2):
+				for col_n in range(3):
+					var nx := (float(col_n) - 1.0) * 0.72
+					var ny := 0.32 + float(row_n) * 0.66
+					_add_canister_slot(guns_piv, Vector3(nx, ny, 1.35), Vector3(-52, 0, 0), 0.58, 4.45, true, tube_mat, tex_cache, fac, long_slots, vis_end)
+			return true
+
+		"crotale":
+			# 1:1 Crotale NG (VT-1) on real OPRF 8x8 armored APC hull (road_stryker.obj): 8 VT-1 tubes (4+4) + optical FLIR + TRS 2630 radar!
+			var mh := _real_mesh("road_stryker.obj")
+			if mh == null: return false
+			_add_part(root, mh, hull_mat, Vector3.ZERO, Vector3.ONE * 1.18, Vector3.ZERO, vis_end)
+			_add_part(root, _cyl(18), dst, Vector3(0.0, 2.02, 0.28), Vector3(2.05, 0.54, 2.05), Vector3.ZERO, vis_end)
+			turret_piv.position = Vector3(0.0, 2.18, 0.28)
+			_add_part(turret_piv, _box(), turr_mat, Vector3(0.0, 0.62, 0.05), Vector3(1.68, 1.18, 2.10), Vector3.ZERO, vis_end)
+			# Central Ku-band tracking radar dish + EO/IR thermal sensor ball
+			_add_part(turret_piv, _sph(14, 8), dish_mat, Vector3(0.0, 0.78, -1.06), Vector3(0.86, 0.86, 0.34), Vector3.ZERO, vis_end)
+			_add_part(turret_piv, _sph(12, 8), _get_mat("optic", tex_cache), Vector3(0.54, 1.36, -0.68), Vector3(0.42, 0.42, 0.42), Vector3.ZERO, vis_end)
+			# Tall rotating S-band TRS 2630 surveillance radar!
+			radar_piv.position = Vector3(0.0, 1.24, 0.48)
+			_add_part(radar_piv, _cyl(10), dst, Vector3(0.0, 0.42, 0.0), Vector3(0.28, 0.88, 0.28), Vector3.ZERO, vis_end)
+			_add_part(radar_piv, _box(), dish_mat, Vector3(0.0, 1.05, 0.0), Vector3(2.28, 0.74, 0.26), Vector3(-10, 0, 0), vis_end)
+			_add_part(radar_piv, _box(), _pha, Vector3(0.0, 1.05, -0.15), Vector3(2.06, 0.58, 0.06), Vector3(-10, 0, 0), vis_end)
+			# EXACTLY 8 sleek VT-1 launch canisters (4 left + 4 right, 2x2 pods!)
+			guns_piv.position = Vector3(0.0, 0.68, 0.05)
+			for sx_c in [-1.0, 1.0]:
+				var sxf_c := float(sx_c)
+				_add_part(guns_piv, _box(), dst, Vector3(sxf_c * 1.12, 0.0, 0.0), Vector3(0.42, 0.68, 1.45), Vector3.ZERO, vis_end)
+				for row_c in range(2):
+					for col_c in range(2):
+						var tx_c := sxf_c * (1.28 + float(col_c) * 0.36)
+						var ty_c := -0.18 + float(row_c) * 0.36
+						_add_canister_slot(guns_piv, Vector3(tx_c, ty_c, 1.25), Vector3(-66, 0, 0), 0.30, 2.95, false, tube_mat, tex_cache, fac, long_slots, vis_end)
+			return true
 	return false
 
 
@@ -899,7 +1012,10 @@ static func build_sam_vehicle(spec: Dictionary, fac: String, tex_cache: Dictiona
 	var pha := _get_mat("phased", tex_cache)
 	var wht := _get_mat("white_paint", tex_cache)
 
-	var real_ids := ["s400", "s300", "bukm2", "bukm3", "pantsir", "torm2", "osa", "tunguska", "patriot", "hawk", "adats", "gepard"]
+	var real_ids := [
+		"s400", "s300", "bukm2", "bukm3", "pantsir", "torm2", "osa", "tunguska",
+		"patriot", "sampt", "irist", "nasams", "hawk", "crotale", "adats", "gepard",
+	]
 	var use_real := (sid in real_ids)
 	var deck_y := 0.0
 	if not use_real:

@@ -22,6 +22,10 @@ uniform sampler2D armor_normal : hint_normal, filter_linear_mipmap_anisotropic, 
 uniform sampler2D armor_rwm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tracks_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tracks_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D pbr_metal_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D pbr_metal_nor  : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D pbr_metal_rgh  : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float has_pbr_metal = 0.0;
 
 varying vec3 v_lpos;
 varying vec3 v_lnorm;
@@ -93,6 +97,22 @@ void fragment() {
 	vec3 nmap = a_nor;
 	float ndepth = 0.88;
 	float cc = 0.0;
+
+	// Blend real photographic Poly Haven CC0 weathered painted armor steel PBR maps across ALL SAMs, AAA & tanks!
+	if (has_pbr_metal > 0.5 && (part_kind == 0 || part_kind == 1 || part_kind == 5 || part_kind == 6)) {
+		vec2 puv = auv * 1.45;
+		vec3 pm_d = texture(pbr_metal_diff, puv).rgb;
+		vec3 pm_n = texture(pbr_metal_nor, puv).rgb;
+		float pm_r = texture(pbr_metal_rgh, puv).r;
+		float pm_lum = dot(pm_d, vec3(0.299, 0.587, 0.114));
+		col *= clamp(0.84 + (pm_lum - 0.36) * 0.52, 0.66, 1.24);
+		// Subtle authentic micro-rust/paint-chip flecks in pitted crevices
+		float chip = smoothstep(0.62, 0.88, pm_r) * rust_amount * 0.28;
+		col = mix(col, pm_d * vec3(0.82, 0.56, 0.38), chip);
+		nmap = normalize(mix(nmap, pm_n, 0.48));
+		rgh = clamp(mix(rgh, 0.34 + pm_r * 0.56, 0.46), 0.24, 0.96);
+		ndepth = 1.02;
+	}
 
 	if (part_kind == 0) {
 		// HULL: Tracks & roadwheels on outer lower suspension + heavy mud/dust splatter near ground!

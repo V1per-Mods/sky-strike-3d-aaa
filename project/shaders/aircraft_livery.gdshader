@@ -242,13 +242,31 @@ void fragment() {
 		float stripe_edge = smoothstep(0.19, 0.06, abs(lp.z - 4.7)) * smoothstep(1.2, 2.0, abs(lp.x));
 		col = mix(col, accent_col, clamp(stripe_body + stripe_wing * 0.85, 0.0, 1.0));
 		col = mix(col, camo_col2, stripe_edge * 0.52);
-	} else {
+	} else if (camo_type == 6) {
 		// VKS RF "Баклажан" (Eggplant Dark Slate-Blue upper + pale sky-blue underside, Su-35S / Su-34)
 		float subt = fbm(xz * 0.30 + vec2(2.3, -4.1));
 		col = mix(base_col, camo_col, smoothstep(0.32, 0.72, subt) * 0.58);
 		// Subtle lighter dielectric leading-edge & wingtip fairing accents (authentic Su-35S!)
 		float tip_panel = smoothstep(roundel_x * 1.25, roundel_x * 1.48, abs(lp.x));
 		col = mix(col, camo_col2, tip_panel * 0.25);
+	} else {
+		// Ukrainian Air Force (ПС ЗСУ) crisp multi-scale digital pixel camouflage (Su-27 / MiG-29 / Su-25 / Mirage 2000-5F!)
+		vec2 c_big = floor(vec2(xz.x * 0.52, xz.y * 0.38));
+		vec2 c_med = floor(vec2(xz.x * 1.15, xz.y * 0.85));
+		vec2 c_sml = floor(vec2(xz.x * 2.30, xz.y * 1.75));
+		float hb = hash21(c_big + vec2(11.3, 5.7));
+		float hm = hash21(c_med + vec2(23.1, 17.9));
+		float hs = hash21(c_sml + vec2(41.7, 9.3));
+		float px_v = hb * 0.58 + hm * 0.30 + hs * 0.12;
+		if (px_v > 0.62) {
+			col = camo_col;
+		} else if (px_v < 0.33) {
+			col = camo_col2;
+		}
+		// Subtle dark spine accent along centerline pixel blocks
+		if (abs(lp.x) < 1.35 && lp.z > -4.5 && lp.z < 5.5 && hm > 0.68) {
+			col = camo_col;
+		}
 	}
 
 	// Counter-shaded sky-blue / light-gray underside with crisp waterline wrap on flanks!
@@ -271,18 +289,37 @@ void fragment() {
 	// =========================================================================
 	// 2. NATIONAL INSIGNIA (WINGS + VERTICAL TAILS), BORT NUMBERS & STENCILS
 	// =========================================================================
-	// Squadron tail fin accent stripe + tail red star / USAF marking
-	if (is_wing < 0.5 && is_ctrl < 0.5 && abs(ln.x) > 0.60 && lp.y > 0.65 && lp.z > 3.2 && lp.z < 9.5) {
-		float fin_stripe = smoothstep(0.12, 0.03, abs(lp.y - 1.52));
-		col = mix(col, accent_col, fin_stripe * 0.90);
-		// Red star on vertical tail fin (VKS RF — analytical fwidth anti-aliasing for crisp 1080p!)
-		if (faction_id == 0) {
-			vec2 fp = vec2((lp.z - 6.3) * 0.95, (lp.y - 2.35) * 0.95);
-			if (length(fp) < 0.85) {
-				float faa = max(length(vec2(fwidth(fp.x), fwidth(fp.y))) * 0.85, 0.006);
-				col = mix(col, vec3(0.84, 0.10, 0.10), smoothstep(faa, -faa, sd_star5(fp, 0.46, 0.40)));
-				col = mix(col, vec3(0.96, 0.97, 0.99), smoothstep(faa, -faa, sd_star5(fp, 0.38, 0.40)));
-				col = mix(col, vec3(0.88, 0.11, 0.11), smoothstep(faa, -faa, sd_star5(fp, 0.30, 0.40)));
+	// Squadron tail fin accent stripe + tail red star / UA fin flash
+	if (is_wing < 0.5 && is_ctrl < 0.5 && abs(ln.x) > 0.60 && lp.y > 0.45 && lp.z > 3.2 && lp.z < 9.6) {
+		if (faction_id == 2) {
+			// Ukrainian Air Force (ПС ЗСУ) crisp blue-over-yellow tail fin flash + golden tryzub crest!
+			float fy_c = clamp(1.62, 1.0, 2.2);
+			vec2 fp = vec2(lp.z - 6.85, lp.y - fy_c);
+			float d_flag = max(abs(fp.x) - 0.78, abs(fp.y) - 0.38);
+			float faa = max(length(vec2(fwidth(fp.x), fwidth(fp.y))) * 0.85, 0.006);
+			if (d_flag < 0.08) {
+				vec3 fcol = (fp.y >= 0.0) ? vec3(0.03, 0.34, 0.78) : vec3(0.98, 0.82, 0.08);
+				col = mix(col, vec3(0.95, 0.96, 0.98), smoothstep(faa, -faa, d_flag - 0.028));
+				col = mix(col, fcol, smoothstep(faa, -faa, d_flag));
+				// Crisp mini tryzub trident silhouette centered on blue-yellow crest
+				float tr_c = max(abs(fp.x) - 0.045, abs(fp.y) - 0.20);
+				float tr_l = max(abs(abs(fp.x) - 0.145) - 0.038, abs(fp.y - 0.02) - 0.17);
+				float tr_b = max(abs(fp.x) - 0.175, abs(fp.y + 0.14) - 0.038);
+				float d_tr = min(tr_c, min(tr_l, tr_b));
+				col = mix(col, vec3(0.98, 0.84, 0.12), smoothstep(faa, -faa, d_tr) * step(0.0, fp.y + 0.20));
+			}
+		} else {
+			float fin_stripe = smoothstep(0.12, 0.03, abs(lp.y - 1.52));
+			col = mix(col, accent_col, fin_stripe * 0.90);
+			// Red star on vertical tail fin (VKS RF — analytical fwidth anti-aliasing for crisp 1080p!)
+			if (faction_id == 0) {
+				vec2 fp = vec2((lp.z - 6.3) * 0.95, (lp.y - 2.35) * 0.95);
+				if (length(fp) < 0.85) {
+					float faa = max(length(vec2(fwidth(fp.x), fwidth(fp.y))) * 0.85, 0.006);
+					col = mix(col, vec3(0.84, 0.10, 0.10), smoothstep(faa, -faa, sd_star5(fp, 0.46, 0.40)));
+					col = mix(col, vec3(0.96, 0.97, 0.99), smoothstep(faa, -faa, sd_star5(fp, 0.38, 0.40)));
+					col = mix(col, vec3(0.88, 0.11, 0.11), smoothstep(faa, -faa, sd_star5(fp, 0.30, 0.40)));
+				}
 			}
 		}
 	}
@@ -297,7 +334,7 @@ void fragment() {
 			float bv = (lp.y + 0.38) / 0.68;
 			float dig = draw_bort_number(vec2(bu, bv), bort_num);
 			if (dig > 0.5) {
-				vec3 num_col = (faction_id == 0) ? vec3(0.88, 0.14, 0.12) : vec3(0.16, 0.18, 0.22);
+				vec3 num_col = (faction_id == 0) ? vec3(0.88, 0.14, 0.12) : ((faction_id == 2) ? vec3(0.06, 0.36, 0.84) : vec3(0.16, 0.18, 0.22));
 				if (camo_type == 3 || camo_type == 5) num_col = vec3(0.68, 0.72, 0.78);
 				col = mix(col, num_col, 0.92);
 			}
@@ -339,6 +376,12 @@ void fragment() {
 				col = mix(col, vec3(0.84, 0.10, 0.10), smoothstep(raa, -raa, sd_star5(rp, 0.62, 0.40)));
 				col = mix(col, vec3(0.95, 0.96, 0.98), smoothstep(raa, -raa, sd_star5(rp, 0.52, 0.40)));
 				col = mix(col, vec3(0.88, 0.11, 0.11), smoothstep(raa, -raa, sd_star5(rp, 0.42, 0.40)));
+			} else if (faction_id == 2) {
+				// Ukrainian Air Force (ПС ЗСУ) crisp blue-ring & golden-yellow-core wing roundel!
+				float r_circ = length(rp);
+				col = mix(col, vec3(0.95, 0.96, 0.98), smoothstep(raa, -raa, r_circ - 0.58));
+				col = mix(col, vec3(0.03, 0.34, 0.78), smoothstep(raa, -raa, r_circ - 0.54));
+				col = mix(col, vec3(0.98, 0.82, 0.08), smoothstep(raa, -raa, r_circ - 0.31));
 			} else {
 				float r_circ = length(rp);
 				float d_bar   = max(abs(rp.x) - 0.88, abs(rp.y) - 0.20);

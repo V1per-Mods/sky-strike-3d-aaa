@@ -11,7 +11,7 @@
 <p>
   <img src="https://img.shields.io/badge/Engine-Godot%204.7.2%20Vulkan-478CBF?style=for-the-badge&logo=godotengine&logoColor=white" alt="Godot 4.7.2 Vulkan" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64" />
-  <img src="https://img.shields.io/badge/Release-v2.2.5-22C55E?style=for-the-badge" alt="Release v2.2.5" />
+  <img src="https://img.shields.io/badge/Release-v2.3-22C55E?style=for-the-badge" alt="Release v2.3" />
   <img src="https://img.shields.io/badge/Multiplayer-ENet%20UDP%20%2B%20UPnP-8B5CF6?style=for-the-badge" alt="Multiplayer" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-F59E0B?style=for-the-badge" alt="GPL-3.0" />
 </p>
