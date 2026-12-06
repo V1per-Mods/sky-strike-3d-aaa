@@ -43,7 +43,7 @@ var sfx_idx: int = 0
 var eng_player: AudioStreamPlayer
 var ab_player: AudioStreamPlayer
 var wheel_player: AudioStreamPlayer
-var msl_flame_mesh: SphereMesh
+var msl_flame_mesh: Mesh
 var msl_flame_mat: StandardMaterial3D
 
 # Scene nodes
@@ -51,7 +51,15 @@ var world_root: Node3D
 var hangar_root: Node3D
 var hangar_preview_holder: Node3D
 var hangar_ring_mat: StandardMaterial3D
-var hangar_cam_angle: float = 0.55
+var hangar_pad_mat: Material
+var hangar_refl_probe: ReflectionProbe
+var hangar_cam_angle: float = 2.02
+var hangar_cam_pitch: float = 0.19
+var hangar_cam_dist: float = 34.5
+var hangar_dragging: bool = false
+var hangar_fps_timer: float = 0.0
+var intro_active: bool = false
+var intro_elapsed: float = 0.0
 var world_env: WorldEnvironment
 var sun_light: DirectionalLight3D
 var lightning_light: OmniLight3D
@@ -60,32 +68,61 @@ var cam: Camera3D
 var terrain_mat: ShaderMaterial
 var ocean_mat: ShaderMaterial
 var cloud_mat: ShaderMaterial
+var sky_mat: ShaderMaterial
+var runway_mat: Material
+var concrete_mat: Material
+var struct_mats: Array = []
+var foliage_mats: Array = []
+var rain_node: MultiMeshInstance3D
+var rain_overlay_rect: ColorRect
+var rain_overlay_mat: ShaderMaterial
+var rain_fall_y: float = 0.0
+var hangar_lightning_cd: float = 4.5
+var eject_state: Dictionary = {}
 var radar_dishes: Array = []
 var cloud_centers: Array = []
 var cloud_nodes: Array = []
 var ils_gates_node: Node3D
 var ccip_marker_node: Node3D
+var traffic_mm: MultiMesh = null
+var traffic_mms: Array = []
+var traffic_list: Array = []
+var flare_positions: Array = []
+var flare_smoke_cd: float = 0.0
+var dust_wash_cd: float = 0.0
+var ambient_dust_cd: float = 0.0
+var ai_chutes: Array = []
+var severed_parts: Array = []
+var dmg_fire_outer_mat: Material = null
+var dmg_fire_core_mat: Material = null
+var dmg_spar_mat: StandardMaterial3D = null
+var dmg_ember_mat: StandardMaterial3D = null
 
 # Selection & Mode State
 var selected_faction: String = "RU"
 var selected_ac_id: String = "su35"
+var selected_sam_id: String = "s400"
 var game_role: String = "pilot"   # pilot | sam
 var cam_mode: int = 0             # 0=Chase, 1=Cockpit, 2=Nose, 3=Orbit, 4=Target
 var orbit_angle_x: float = 0.35
 var orbit_angle_y: float = 0.22
 
-# Playable SAM/AAA Operator Mode
+# Playable SAM/AAA Operator Mode (16 real-world 1:1 systems, unlimited 84x84 km movement!)
 var sam_active: bool = false
 var player_sam = null
+var sam_spec: Dictionary = {}
 var sam_yaw: float = 0.0
+var sam_hull_yaw: float = 0.0
 var sam_pitch: float = 0.26
 var sam_zoom: bool = false
+var sam_zoom_tier: int = 0        # 0=1x(66deg), 1=3x(26deg), 2=6x(12deg), 3=12x(5deg)
 var sam_radar_on: bool = true
-var sam_wpn: int = 0              # 0=Long SAM, 1=Short SAM, 2=30mm AAA/CIWS
-var sam_ammo: Dictionary = {"long": 8, "short": 12}
+var sam_wpn: int = 0              # 0=1:1 Real SAM Missile, 2=Real Autocannon (ONLY if has_gun!)
+var sam_ammo: Dictionary = {"long": 4, "short": 8}
 var sam_reload_t: float = 0.0
 var sam_fire_cd: float = 0.0
 var sam_gun_cd: float = 0.0
+var sam_dust_cd: float = 0.0
 var sam_radar_sweep: float = 0.0
 
 # Online 1v1 Duel or 7v7 (ENet UDP + Auto UPnP + Full FX Sync)
@@ -176,6 +213,8 @@ var wpn_slot_subs: Array = []
 var menu_card_buttons: Array = []
 var btn_role_pilot: Button
 var btn_role_sam: Button
+var btn_fac_ru: Button
+var btn_fac_us: Button
 var lbl_menu_status: Label
 var btn_resume: Button
 var btn_quick_restart: Button
@@ -210,6 +249,8 @@ func _ready() -> void:
 	settings.load_settings()
 	selected_faction = settings.last_faction
 	selected_ac_id = String(AircraftSpecs.find_spec(selected_faction, settings.last_aircraft)["id"])
+	selected_sam_id = "s400" if selected_faction == "RU" else "patriot"
+	sam_spec = GroundBuilder.find_sam_spec(selected_faction, selected_sam_id)
 	game_role = settings.last_role
 
 	_preload_assets()
@@ -231,7 +272,7 @@ func _ready() -> void:
 	_build_hangar_stage()
 	_rebuild_hangar_preview()
 	apply_all_graphics(false)
-	_update_net_ui("ОФФЛАЙН (СОЛО 7 НА 7 · 6-DOF · ПВО)")
+	_update_net_ui("ОФФЛАЙН (СОЛО 6 НА 6 · 6-DOF · ПВО)")
 	_refresh_menu_cards()
 	_refresh_hud_hints()
 	ui_builder.show_brand_splash(self)
@@ -241,8 +282,9 @@ func _preload_assets() -> void:
 	livery_shader = load("res://shaders/aircraft_livery.gdshader")
 	ab_shader = load("res://shaders/afterburner.gdshader")
 	hdris["clear"] = load("res://assets/hdri/clear_4k.hdr")
-	hdris["sunset"] = load("res://assets/hdri/sunset_4k.hdr")
-	hdris["storm"] = load("res://assets/hdri/storm_4k.hdr")
+	# Locked sunny desert weather — reuse clear_4k.hdr to save ~260 MB GPU VRAM!
+	hdris["sunset"] = hdris["clear"]
+	hdris["storm"] = hdris["clear"]
 
 	for k in [
 		"terrain_diff_4k", "terrain_nor_4k", "terrain_rough_4k",
@@ -255,6 +297,10 @@ func _preload_assets() -> void:
 		"titanium_heat_albedo", "titanium_heat_normal", "radome_composite_normal"
 	]:
 		tex_cache[ak] = load("res://assets/textures/aircraft/%s.png" % ak)
+	for vk in [
+		"tree_pine_bough_4k", "tree_broadleaf_4k", "tree_bark_diff", "tree_bark_nor", "road_wear_4k"
+	]:
+		tex_cache[vk] = load("res://assets/textures/v2/%s.png" % vk)
 	for gk in [
 		"armor_detail_albedo", "armor_detail_normal", "armor_rough_wear",
 		"tracks_albedo", "tracks_normal"
@@ -264,11 +310,26 @@ func _preload_assets() -> void:
 	tex_cache["brand_splash"] = load("res://assets/branding/splash_sky_strike.jpg")
 
 	for s_name in [
-		"cannon", "missile", "flare", "explosion", "thunder",
+		"cannon", "gsh30", "vulcan", "gau8", "flak_35mm",
+		"missile", "missile_eject", "missile_ignite", "sam_cold_launch", "sam_radar_lock",
+		"flare", "explosion", "impact_boom", "eject", "chute", "thunder",
 		"gear", "apu", "rwr", "lock_tone", "engine_loop", "afterburner_loop",
 		"wheel_roll", "belly_scrape", "sonic_boom"
 	]:
-		sfx_streams[s_name] = load("res://assets/audio/%s.wav" % s_name)
+		var spath := "res://assets/audio/%s.wav" % s_name
+		if ResourceLoader.exists(spath):
+			sfx_streams[s_name] = load(spath)
+	if not sfx_streams.has("gsh30"): sfx_streams["gsh30"] = sfx_streams.get("cannon")
+	if not sfx_streams.has("vulcan"): sfx_streams["vulcan"] = sfx_streams.get("cannon")
+	if not sfx_streams.has("gau8"): sfx_streams["gau8"] = sfx_streams.get("cannon")
+	if not sfx_streams.has("flak_35mm"): sfx_streams["flak_35mm"] = sfx_streams.get("cannon")
+	if not sfx_streams.has("missile_eject"): sfx_streams["missile_eject"] = sfx_streams.get("gear")
+	if not sfx_streams.has("missile_ignite"): sfx_streams["missile_ignite"] = sfx_streams.get("missile")
+	if not sfx_streams.has("sam_cold_launch"): sfx_streams["sam_cold_launch"] = sfx_streams.get("eject")
+	if not sfx_streams.has("sam_radar_lock"): sfx_streams["sam_radar_lock"] = sfx_streams.get("lock_tone")
+	if not sfx_streams.has("impact_boom"): sfx_streams["impact_boom"] = sfx_streams.get("explosion")
+	if not sfx_streams.has("eject"): sfx_streams["eject"] = sfx_streams.get("explosion")
+	if not sfx_streams.has("chute"): sfx_streams["chute"] = sfx_streams.get("gear")
 
 	# Accurate WAV loop_end considering bit-depth & stereo channels!
 	for loop_key in ["engine_loop", "afterburner_loop", "wheel_roll"]:
@@ -287,7 +348,7 @@ func _preload_assets() -> void:
 		"res://assets/models/bomb_kab.obj", "res://assets/models/bomb_fab.obj",
 		"res://assets/models/pylon.obj",
 		"res://assets/models/f14_wing_l.obj", "res://assets/models/f14_wing_r.obj",
-		"res://assets/models/b1b_wing_l.obj", "res://assets/models/b1b_wing_r.obj",
+		"res://assets/models/ground_tank.obj",
 		"res://assets/models/aa_hull.obj", "res://assets/models/aa_turret.obj",
 		"res://assets/models/aa_guns.obj", "res://assets/models/aa_radar.obj",
 		"res://assets/models/sam_hull.obj", "res://assets/models/sam_turret.obj",
@@ -305,12 +366,13 @@ func _preload_assets() -> void:
 	mesh_rigs = _load_json_dict("res://assets/models/mesh_rig.json")
 	ground_rig = _load_json_dict("res://assets/models/ground_rig.json")
 
-	msl_flame_mesh = SphereMesh.new()
-	msl_flame_mesh.radius = 0.48; msl_flame_mesh.height = 1.9; msl_flame_mesh.radial_segments = 8; msl_flame_mesh.rings = 4
+	var f_cyl := CylinderMesh.new()
+	f_cyl.top_radius = 0.04; f_cyl.bottom_radius = 0.44; f_cyl.height = 3.8; f_cyl.radial_segments = 10
+	msl_flame_mesh = f_cyl
 	msl_flame_mat = StandardMaterial3D.new()
 	msl_flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	msl_flame_mat.albedo_color = Color(1.0, 0.85, 0.34)
-	msl_flame_mat.emission_enabled = true; msl_flame_mat.emission = Color(1.0, 0.62, 0.14); msl_flame_mat.emission_energy_multiplier = 7.0
+	msl_flame_mat.albedo_color = Color(1.0, 0.90, 0.48)
+	msl_flame_mat.emission_enabled = true; msl_flame_mat.emission = Color(1.0, 0.60, 0.14); msl_flame_mat.emission_energy_multiplier = 9.5
 
 
 func _load_json_dict(path: String) -> Dictionary:
@@ -412,15 +474,34 @@ func _rebuild_world() -> void:
 	terrain_mat = res["terrain_mat"]
 	ocean_mat = res["ocean_mat"]
 	cloud_mat = res["cloud_mat"]
+	runway_mat = res["runway_mat"]
+	concrete_mat = res["concrete_mat"]
+	struct_mats = res.get("struct_mats", [])
+	foliage_mats = res.get("foliage_mats", [])
+	rain_node = res.get("rain_node", null)
 	radar_dishes = res["radar_dishes"]
 	cloud_centers = res["cloud_centers"]
 	cloud_nodes = res["cloud_nodes"]
 	ground_targets = res["ground_targets"]
 	ils_gates_node = res["ils_gates"]
 	ccip_marker_node = res["ccip_marker"]
+	traffic_mm = res.get("traffic_mm", null)
+	traffic_mms = res.get("traffic_mms", [])
+	traffic_list = res.get("traffic_list", [])
+	flare_positions = res.get("flare_positions", [])
+	for ac_ch in ai_chutes:
+		var rn = ac_ch.get("root", null)
+		if rn != null and is_instance_valid(rn): (rn as Node).queue_free()
+	ai_chutes.clear()
+	for sp_d in severed_parts:
+		var sn = sp_d.get("node", null)
+		if sn != null and is_instance_valid(sn): (sn as Node).queue_free()
+	severed_parts.clear()
 	vfx.build_pools(world_root, settings.terrain_detail)
 	world_built_detail = settings.terrain_detail
-	WorldBuilder.apply_environment(world_env, sun_light, cam, hdris, terrain_mat, ocean_mat, cloud_mat, settings)
+	sky_mat = WorldBuilder.apply_environment(world_env, sun_light, cam, hdris, terrain_mat, ocean_mat, cloud_mat, settings, runway_mat, concrete_mat, hangar_pad_mat, struct_mats, foliage_mats)
+	_sync_aircraft_weather_wetness()
+	_refresh_hangar_reflection_probe()
 
 
 func apply_all_graphics(rebuild_terrain: bool = false) -> void:
@@ -429,91 +510,159 @@ func apply_all_graphics(rebuild_terrain: bool = false) -> void:
 	if rebuild_terrain and not running:
 		_rebuild_world()
 	else:
-		WorldBuilder.apply_environment(world_env, sun_light, cam, hdris, terrain_mat, ocean_mat, cloud_mat, settings)
+		sky_mat = WorldBuilder.apply_environment(world_env, sun_light, cam, hdris, terrain_mat, ocean_mat, cloud_mat, settings, runway_mat, concrete_mat, hangar_pad_mat, struct_mats, foliage_mats)
+		_sync_aircraft_weather_wetness()
+		_refresh_hangar_reflection_probe()
+
+
+func _sync_aircraft_weather_wetness() -> void:
+	if builder == null:
+		return
+	var is_low := settings.quality_preset == "low"
+	var wet := 0.0 if is_low else (0.72 if (settings.weather == "storm" and settings.ray_tracing_enabled) else (0.55 if settings.weather == "storm" else 0.0))
+	for m in builder.livery_mat_cache.values():
+		if m is ShaderMaterial:
+			(m as ShaderMaterial).set_shader_parameter("weather_wetness", wet)
+
+
+func _refresh_hangar_reflection_probe() -> void:
+	if hangar_refl_probe != null and is_instance_valid(hangar_refl_probe):
+		hangar_refl_probe.visible = (settings.quality_preset != "low") and (not running or paused)
+		if hangar_refl_probe.visible:
+			hangar_refl_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+
+
+func _sync_hangar_airbase_pos() -> void:
+	if hangar_root == null:
+		return
+	var bp: Vector3 = WorldBuilder.BASE_RU if selected_faction == "RU" else WorldBuilder.BASE_US
+	# Park showcase jet on the REAL grounded military airbase apron (between runway, ATC tower & HAS shelters!)
+	hangar_root.position = Vector3(bp.x + 135.0, WorldBuilder.AIRFIELD_ELEV + 2.32, bp.z + 92.0)
 
 
 func _build_hangar_stage() -> void:
 	for ch in hangar_root.get_children():
 		hangar_root.remove_child(ch)
 		ch.queue_free()
-	hangar_root.position = Vector3(0.0, 920.0, 0.0)
+	_sync_hangar_airbase_pos()
 
+	# Serious War Thunder 4K PBR poured-concrete aircraft parking apron (uniform shader, puddles & rain ripples!)
 	var pad := MeshInstance3D.new()
-	var pcyl := CylinderMesh.new(); pcyl.top_radius = 29.0; pcyl.bottom_radius = 31.5; pcyl.height = 1.8; pcyl.radial_segments = 64
-	var pmat := StandardMaterial3D.new()
-	pmat.albedo_texture = tex_cache["asphalt_diff_4k"]
-	pmat.normal_enabled = true; pmat.normal_texture = tex_cache["asphalt_nor_4k"]
-	pmat.roughness_texture = tex_cache["asphalt_rough_4k"]
-	pmat.roughness = 0.54; pmat.metallic = 0.18; pmat.uv1_scale = Vector3(4.5, 4.5, 1.0)
-	pad.mesh = pcyl; pad.material_override = pmat; pad.position = Vector3(0, -0.9, 0)
+	var pbox := BoxMesh.new(); pbox.size = Vector3(58.0, 0.36, 58.0)
+	var pmat := ShaderMaterial.new()
+	pmat.shader = load("res://shaders/runway_asphalt.gdshader")
+	pmat.set_shader_parameter("albedo_tex", tex_cache["asphalt_diff_4k"])
+	pmat.set_shader_parameter("normal_tex", tex_cache["asphalt_nor_4k"])
+	pmat.set_shader_parameter("rough_tex", tex_cache["asphalt_rough_4k"])
+	pmat.set_shader_parameter("wear_tex", tex_cache["road_wear_4k"])
+	pmat.set_shader_parameter("base_tint", Color(0.44, 0.46, 0.48))
+	pmat.set_shader_parameter("is_runway", 0.0)
+	pmat.set_shader_parameter("is_concrete", 1.0)
+	pmat.set_shader_parameter("uv_scale_m", 0.055)
+	hangar_pad_mat = pmat
+	pad.mesh = pbox; pad.material_override = pmat; pad.position = Vector3(0.0, -0.18, 0.0)
 	hangar_root.add_child(pad)
 
-	var ring := MeshInstance3D.new()
-	var rtor := TorusMesh.new(); rtor.inner_radius = 25.2; rtor.outer_radius = 25.8; rtor.rings = 64; rtor.ring_segments = 10
-	hangar_ring_mat = StandardMaterial3D.new()
-	hangar_ring_mat.albedo_color = Color(0.24, 0.82, 1.0)
-	hangar_ring_mat.emission_enabled = true; hangar_ring_mat.emission = Color(0.20, 0.78, 1.0); hangar_ring_mat.emission_energy_multiplier = 2.8
-	ring.mesh = rtor; ring.material_override = hangar_ring_mat; ring.position = Vector3(0, 0.08, 0)
-	hangar_root.add_child(ring)
-
-	# 3-point War Thunder/Ace Combat studio lighting showing smooth aircraft curves & camo
+	# Authentic painted yellow military parking box lines & centerline taxi lead-in
+	var line_mat := StandardMaterial3D.new()
+	line_mat.albedo_color = Color(0.84, 0.66, 0.18)
+	line_mat.roughness = 0.62; line_mat.metallic = 0.0
+	hangar_ring_mat = line_mat
 	for ldef in [
-		[Vector3(20.0, 16.0, -18.0), Color(1.0, 0.96, 0.90), 8.2],
-		[Vector3(-18.0, 14.0, -14.0), Color(0.84, 0.92, 1.0), 5.6],
-		[Vector3(0.0, 11.0, 22.0), Color(0.46, 0.82, 1.0), 6.8],
+		[Vector3(0.0, 0.015, -24.5), Vector3(46.0, 0.03, 0.65)],
+		[Vector3(0.0, 0.015,  24.5), Vector3(46.0, 0.03, 0.65)],
+		[Vector3(-23.0, 0.015, 0.0), Vector3(0.65, 0.03, 49.0)],
+		[Vector3( 23.0, 0.015, 0.0), Vector3(0.65, 0.03, 49.0)],
+		[Vector3(0.0, 0.015, -6.0),  Vector3(0.42, 0.03, 36.0)],
+		[Vector3(0.0, 0.015, -13.5), Vector3(7.5,  0.03, 0.55)],
+	]:
+		var lm := MeshInstance3D.new()
+		var bm := BoxMesh.new(); bm.size = ldef[1]
+		lm.mesh = bm; lm.material_override = line_mat; lm.position = ldef[0]
+		lm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		hangar_root.add_child(lm)
+
+	# Subtle red/amber recessed apron taxiway corner marker lights + 2 military floodlight masts
+	var mast_mat := StandardMaterial3D.new()
+	mast_mat.albedo_color = Color(0.24, 0.26, 0.28); mast_mat.metallic = 0.65; mast_mat.roughness = 0.48
+	var lamp_mat := StandardMaterial3D.new()
+	lamp_mat.albedo_color = Color(1.0, 0.92, 0.76); lamp_mat.emission_enabled = true
+	lamp_mat.emission = Color(1.0, 0.88, 0.66); lamp_mat.emission_energy_multiplier = 4.2
+	var bollard_mat := StandardMaterial3D.new()
+	bollard_mat.albedo_color = Color(0.95, 0.68, 0.16); bollard_mat.emission_enabled = true
+	bollard_mat.emission = Color(0.95, 0.62, 0.12); bollard_mat.emission_energy_multiplier = 2.6
+	for cx in [-24.5, 24.5]:
+		for cz in [-24.5, 24.5]:
+			var bl := MeshInstance3D.new()
+			var bcy := CylinderMesh.new(); bcy.top_radius = 0.22; bcy.bottom_radius = 0.28; bcy.height = 0.65; bcy.radial_segments = 8
+			bl.mesh = bcy; bl.material_override = bollard_mat; bl.position = Vector3(cx, 0.32, cz)
+			bl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			hangar_root.add_child(bl)
+	for mpos in [Vector3(24.0, 0.0, -21.0), Vector3(-24.0, 0.0, 21.0)]:
+		var pole := MeshInstance3D.new()
+		var pm := CylinderMesh.new(); pm.top_radius = 0.18; pm.bottom_radius = 0.30; pm.height = 14.5; pm.radial_segments = 8
+		pole.mesh = pm; pole.material_override = mast_mat; pole.position = mpos + Vector3(0.0, 7.25, 0.0)
+		hangar_root.add_child(pole)
+		var head := MeshInstance3D.new()
+		var hm := BoxMesh.new(); hm.size = Vector3(2.4, 0.6, 0.8)
+		head.mesh = hm; head.material_override = lamp_mat; head.position = mpos + Vector3(0.0, 14.5, 0.0)
+		head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		hangar_root.add_child(head)
+
+	# Local HDR ReflectionProbe capturing the REAL military airbase, tarmac & sky onto the parked jet!
+	hangar_refl_probe = ReflectionProbe.new()
+	hangar_refl_probe.name = "HangarReflectionProbe"
+	hangar_refl_probe.position = Vector3(0.0, 6.0, 0.0)
+	hangar_refl_probe.size = Vector3(96.0, 56.0, 96.0)
+	hangar_refl_probe.box_projection = true
+	hangar_refl_probe.enable_shadows = true
+	hangar_refl_probe.intensity = 1.0
+	hangar_refl_probe.max_distance = 160.0
+	hangar_refl_probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
+	hangar_refl_probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	hangar_root.add_child(hangar_refl_probe)
+
+	# Realistic military apron floodlight 3-point accents (warm tungsten key + cool sky fill + crisp rim)
+	for ldef in [
+		[Vector3(22.0, 14.5, -19.0), Color(1.0, 0.90, 0.74), 7.4],
+		[Vector3(-21.0, 13.5, -12.0), Color(0.76, 0.86, 1.0), 4.6],
+		[Vector3(-18.0, 12.0, 21.0), Color(0.95, 0.88, 0.76), 5.2],
 	]:
 		var ol := OmniLight3D.new()
-		ol.position = ldef[0]; ol.light_color = ldef[1]; ol.light_energy = ldef[2]; ol.omni_range = 82.0
+		ol.position = ldef[0]; ol.light_color = ldef[1]; ol.light_energy = ldef[2]; ol.omni_range = 88.0
 		hangar_root.add_child(ol)
 
 	hangar_preview_holder = Node3D.new()
+	hangar_preview_holder.rotation_degrees.y = 22.0
 	hangar_root.add_child(hangar_preview_holder)
 
 
 func _rebuild_hangar_preview() -> void:
 	if hangar_preview_holder == null:
 		return
+	_sync_hangar_airbase_pos()
 	for ch in hangar_preview_holder.get_children():
 		hangar_preview_holder.remove_child(ch)
 		ch.queue_free()
 	if hangar_ring_mat != null:
-		var rc := Color(0.22, 0.88, 0.56) if selected_faction == "RU" else Color(0.24, 0.78, 1.0)
-		hangar_ring_mat.albedo_color = rc; hangar_ring_mat.emission = rc
+		var rc := Color(0.84, 0.66, 0.18)
+		hangar_ring_mat.albedo_color = rc
+	_refresh_hangar_reflection_probe()
 
 	if game_role == "sam":
-		var fid := 0 if selected_faction == "RU" else 1
-		var m_hull := WorldBuilder.make_ground_armor_mat(tex_cache, fid, 0)
-		var m_turr := WorldBuilder.make_ground_armor_mat(tex_cache, fid, 1)
-		var m_guns := WorldBuilder.make_ground_armor_mat(tex_cache, fid, 2)
-		var m_radr := WorldBuilder.make_ground_armor_mat(tex_cache, fid, 3)
-		var m_lnch := WorldBuilder.make_ground_armor_mat(tex_cache, fid, 4)
-		# Showcase BOTH BUK-M2 SAM and ZSU-23-4 Shilka side-by-side with full multi-zone PBR armor!
-		var sam_r := Node3D.new(); sam_r.position = Vector3(-6.2, 0.05, 0.0); sam_r.scale = Vector3(1.5, 1.5, 1.5)
-		hangar_preview_holder.add_child(sam_r)
-		var sh := MeshInstance3D.new(); sh.mesh = mesh_cache["res://assets/models/sam_hull.obj"]; sh.material_override = m_hull; sam_r.add_child(sh)
-		var stp: Array = ground_rig.get("sam", {}).get("turret_pivot", [0.0, 2.53, -0.83])
-		var slp: Array = ground_rig.get("sam", {}).get("launcher_local_pivot", [0.0, 1.35, 4.83])
-		var st := MeshInstance3D.new(); st.mesh = mesh_cache["res://assets/models/sam_turret.obj"]; st.material_override = m_turr
-		st.position = Vector3(stp[0], stp[1], stp[2]); sam_r.add_child(st)
-		var sl := MeshInstance3D.new(); sl.mesh = mesh_cache["res://assets/models/sam_launcher.obj"]; sl.material_override = m_lnch
-		sl.position = Vector3(slp[0], slp[1], slp[2]); st.add_child(sl)
-
-		var aa_r := Node3D.new(); aa_r.position = Vector3(6.8, 0.05, 1.2); aa_r.scale = Vector3(1.5, 1.5, 1.5)
-		hangar_preview_holder.add_child(aa_r)
-		var ah := MeshInstance3D.new(); ah.mesh = mesh_cache["res://assets/models/aa_hull.obj"]; ah.material_override = m_hull; aa_r.add_child(ah)
-		var atp: Array = ground_rig.get("aa", {}).get("turret_pivot", [0.0, 2.75, -0.25])
-		var agp: Array = ground_rig.get("aa", {}).get("guns_local_pivot", [0.0, 0.79, -1.84])
-		var arp: Array = ground_rig.get("aa", {}).get("radar_local_pivot", [0.0, 1.35, 2.81])
-		var at := MeshInstance3D.new(); at.mesh = mesh_cache["res://assets/models/aa_turret.obj"]; at.material_override = m_turr
-		at.position = Vector3(atp[0], atp[1], atp[2]); aa_r.add_child(at)
-		var ag := MeshInstance3D.new(); ag.mesh = mesh_cache["res://assets/models/aa_guns.obj"]; ag.material_override = m_guns
-		ag.position = Vector3(agp[0], agp[1], agp[2]); ag.rotation_degrees.x = 20.0; at.add_child(ag)
-		var ar := MeshInstance3D.new(); ar.mesh = mesh_cache["res://assets/models/aa_radar.obj"]; ar.material_override = m_radr
-		ar.position = Vector3(arp[0], arp[1], arp[2]); at.add_child(ar)
+		# Showcase the EXACT selected high-detail 1:1 SAM/SPAA vehicle cleanly framed in full height!
+		sam_spec = GroundBuilder.find_sam_spec(selected_faction, selected_sam_id)
+		selected_sam_id = String(sam_spec["id"])
+		var is_tall := String(sam_spec.get("id", "")) in ["s400", "s300", "patriot", "sampt", "irist"]
+		var built_sam := GroundBuilder.build_sam_vehicle(sam_spec, selected_faction, tex_cache, hangar_preview_holder, 1.08 if is_tall else 1.38, 0.0)
+		var sr: Node3D = built_sam["root"]
+		sr.position = Vector3(0.0, 0.05, 0.0)
+		sr.rotation_degrees.y = 148.0
 		return
 
 	var sp: Dictionary = AircraftSpecs.find_spec(selected_faction, selected_ac_id)
 	var built := builder.build_jet_assembly(sp, hangar_preview_holder, false, false)
+	_sync_aircraft_weather_wetness()
 	var root_n: Node3D = built["root"]
 	root_n.position = Vector3(0.0, -float(built["gear_ground_y"]), 0.0)
 	(built["gear"] as Node3D).visible = true
@@ -531,6 +680,7 @@ func _rebuild_hangar_preview() -> void:
 
 
 func _clear_dynamic_projectiles() -> void:
+	_clear_ejection()
 	for m in missiles:
 		if m.has("node") and is_instance_valid(m["node"]):
 			m["node"].queue_free()
@@ -620,6 +770,8 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 			j.elevator_l = built["elevator_l"]; j.elevator_r = built["elevator_r"]
 			j.rudders = built["rudders"]; j.stations = built["stations"]
 			j.cockpit_node = built["cockpit"]; j.wingtip_local = built["wingtip_local"]
+			j.model_scale = 1.5
+			j.update_damage_shader()
 
 			var hp_mul := 1.10 if (not is_online and fac != selected_faction) else 1.0
 			j.hp = float(sp["hp"]) * hp_mul; j.max_hp = j.hp
@@ -637,7 +789,7 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 			if is_pl or is_rem:
 				var home: Vector3 = AircraftSpecs.BASE_RU if fac == "RU" else AircraftSpecs.BASE_US
 				var rwy_surf_y := WorldBuilder.AIRFIELD_ELEV + 2.6
-				j.pos = Vector3(home.x, rwy_surf_y - j.gear_ground_y, home.z + 940.0)
+				j.pos = Vector3(home.x, rwy_surf_y - j.gear_ground_y, home.z + 1240.0)
 				j.prev_pos = j.pos
 				j.set_basis_from_euler(0.0, 0.0, 0.0)
 				j.speed = 0.0; j.throttle = 0.0; j.vel = Vector3.ZERO
@@ -646,19 +798,20 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 				if is_pl: player_jet = j
 				if is_rem: remote_player_jet = j
 			else:
-				var xmin := -11400.0 if fac == "RU" else 6000.0
-				var xmax := -6000.0 if fac == "RU" else 11400.0
+				# Huge 84x84 km real-scale desert theatre patrols (~26..38 km initial separation, high altitude!)
+				var xmin := -20500.0 if fac == "RU" else 10500.0
+				var xmax := -10500.0 if fac == "RU" else 20500.0
 				var sx := rng.randf_range(xmin, xmax)
-				var sz := rng.randf_range(-8200.0, 5600.0)
+				var sz := rng.randf_range(-14500.0, 14500.0)
 				for _t in range(20):
 					var cx := rng.randf_range(xmin, xmax)
-					var cz := rng.randf_range(-8200.0, 5600.0)
+					var cz := rng.randf_range(-14500.0, 14500.0)
 					var ok := true
 					for other in jets:
-						if other.faction == fac and Vector2(cx - other.pos.x, cz - other.pos.z).length() < 2200.0:
+						if other.faction == fac and Vector2(cx - other.pos.x, cz - other.pos.z).length() < 3400.0:
 							ok = false; break
 					if ok: sx = cx; sz = cz; break
-				var sy := maxf(WorldBuilder.terrain_height(sx, sz) + 780.0, rng.randf_range(1250.0, 2450.0))
+				var sy := maxf(WorldBuilder.terrain_height(sx, sz) + 1200.0, rng.randf_range(2100.0, 5600.0))
 				j.pos = Vector3(sx, sy, sz); j.prev_pos = j.pos
 				var yw := atan2(-sx, -sz) + PI + rng.randf_range(-0.5, 0.5)
 				j.set_basis_from_euler(0.0, yw, 0.0)
@@ -671,20 +824,43 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 			jets.append(j)
 
 	_assign_ai_targets()
+	_sync_aircraft_weather_wetness()
 
-	# Setup SAM operator station (always assignable via switch_role key too!)
+	# Setup playable 1:1 SAM operator vehicle (exact chosen complex from 16-SAM roster!)
 	sam_active = (game_role == "sam" and not is_online)
+	sam_spec = GroundBuilder.find_sam_spec(selected_faction, selected_sam_id)
+	selected_sam_id = String(sam_spec["id"])
 	player_sam = null
-	sam_ammo = {"long": 8, "short": 12}
-	sam_reload_t = 0.0; sam_fire_cd = 0.0; sam_gun_cd = 0.0
-	sam_wpn = 0; sam_zoom = false; sam_radar_on = true; sam_pitch = 0.24
+	var max_l := int(sam_spec.get("long_ammo", 4))
+	sam_ammo = {"long": max_l, "short": 0}
+	sam_reload_t = 0.0; sam_fire_cd = 0.0; sam_gun_cd = 0.0; sam_dust_cd = 0.0
+	sam_wpn = 0; sam_zoom = false; sam_zoom_tier = 0; sam_radar_on = true; sam_pitch = 0.22
 	sam_yaw = -PI * 0.5 if selected_faction == "RU" else PI * 0.5
+	sam_hull_yaw = sam_yaw
 	for gt in ground_targets:
 		if gt["alive"] and String(gt["kind"]) == "SAM" and String(gt["faction"]) == selected_faction:
 			player_sam = gt
 			gt["is_player_sam"] = true
-			gt["hp"] = 340.0; gt["max_hp"] = 340.0
-			gt["name"] = "Ваш ЗРК С-400 / Бук-М2" if selected_faction == "RU" else "Ваш ЗРК Patriot PAC-3"
+			gt["sam_spec"] = sam_spec
+			gt["hp"] = float(sam_spec.get("hp", 360.0)); gt["max_hp"] = float(sam_spec.get("hp", 360.0))
+			gt["name"] = "Ваш %s" % String(sam_spec["name"])
+			# Rebuild node geometry to match player's EXACT selected SAM system w/ removable missiles & VLS caps!
+			var holder: Node3D = gt["node"]
+			for ch in holder.get_children():
+				holder.remove_child(ch); ch.queue_free()
+			holder.scale = Vector3.ONE
+			var rebuilt := GroundBuilder.build_sam_vehicle(sam_spec, selected_faction, tex_cache, holder, 1.85, 0.0)
+			var vr: Node3D = rebuilt["root"]
+			vr.rotation.y = sam_hull_yaw
+			gt["vroot"] = vr
+			gt["turret_node"] = rebuilt["turret_node"]
+			gt["guns_node"] = rebuilt["guns_node"]
+			gt["radar_node"] = rebuilt["radar_node"]
+			gt["flash_node"] = rebuilt["flash_node"]
+			gt["long_slots"] = rebuilt["long_slots"]
+			gt["short_slots"] = rebuilt["short_slots"]
+			gt["muzzles"] = rebuilt["gun_muzzles"]
+			GroundBuilder.sync_sam_visual_ammo(gt, max_l, 0)
 			break
 
 	if sam_active and player_sam != null:
@@ -722,11 +898,12 @@ func _start_match_internal(ru_ids: Array, us_ids: Array, seed_val: int, is_onlin
 	var tk_ab := settings.get_primary_key_name("afterburner")
 	var tk_cb := settings.get_primary_key_name("cobra")
 	if sam_active:
-		_show_banner("🛡 ДЕЖУРСТВО ПВО · [WASD/Мышь]: наведение | [Space/ЛКМ]: огонь | [1–3]: оружие | [%s]: в самолёт!" % settings.get_primary_key_name("switch_role"), Color(0.32, 0.96, 0.58), 5.5)
+		var w_hint := "[1–2]: ЗУР/ЗСУ" if bool(sam_spec.get("has_gun", false)) else "[1]: ЗУР (1:1)"
+		_show_banner("🛡 ДЕЖУРСТВО ПВО · [WASD/Мышь]: наведение | [Space/ЛКМ]: огонь | %s | [%s]: в самолёт!" % [w_hint, settings.get_primary_key_name("switch_role")], Color(0.32, 0.96, 0.58), 5.5)
 	elif is_online:
-		_show_banner("ОНЛАЙН 7 НА 7 · [%s] / [%s]: ТЯГА И ФОРСАЖ ДЛЯ ВЗЛЁТА!" % [tk_up, tk_ab], Color(0.38, 0.92, 1.0), 5.0)
+		_show_banner("ОНЛАЙН 6 НА 6 · [%s] / [%s]: ТЯГА И ФОРСАЖ ДЛЯ ВЗЛЁТА!" % [tk_up, tk_ab], Color(0.38, 0.92, 1.0), 5.0)
 	else:
-		_show_banner("БОЙ 7 НА 7 · НА ВПП — УДЕРЖИВАЙТЕ [%s] ИЛИ НАЖМИТЕ [%s] ДЛЯ ВЗЛЁТА! · [%s]: КОБРА" % [tk_up, tk_ab, tk_cb], Color(0.34, 0.96, 0.56), 6.0)
+		_show_banner("БОЙ 6 НА 6 · ИРАН 84×84 КМ · [%s] / [%s]: ВЗЛЁТ · [%s]: КАТАПУЛЬТА" % [tk_up, tk_ab, settings.get_primary_key_name("eject")], Color(0.34, 0.96, 0.56), 5.0)
 	_refresh_hud_hints()
 	_update_hud_panels()
 
@@ -781,6 +958,7 @@ func _physics_process(delta: float) -> void:
 	if ai_tick >= 0.72:
 		ai_tick = 0.0
 		_assign_ai_targets()
+	_sync_aircraft_weather_wetness()
 
 	# Active Anti-Aircraft Guns («Зенитки» ZSU-23-4) & BUK-M2 SAM Batteries (with true Terrain LOS!)
 	_step_ground_defenses(dt)
@@ -815,30 +993,34 @@ func _physics_process(delta: float) -> void:
 
 		_check_sonic_boom(j, dt)
 
-		# Engine/airframe damage dark smoke & fuel-leak vapor trail
+		# Localized War Thunder fuel-leak vapor & engine exhaust smoke (fires handled per exact hit spot below!)
 		if j.state == "flying":
-			var dmg_smoke: bool = j.sub_engine < 0.72 or j.hp < j.max_hp * 0.58
-			if dmg_smoke or j.fuel_leak > 0.01:
+			if j.fire_spots.is_empty() and (j.sub_engine < 0.72 or j.fuel_leak > 0.01):
 				j.smoke_cd -= dt
 				if j.smoke_cd <= 0.0:
-					j.smoke_cd = 0.062 if j.sub_engine < 0.45 else 0.088
-					var emit_p: Vector3 = j.pos - j.forward() * 14.5
-					if dmg_smoke:
-						vfx.spawn_smoke(emit_p, 1, lerpf(1.2, 2.1, 1.0 - j.sub_engine), 2.1, Vector3(0, 6.0, 0), 2.2)
+					j.smoke_cd = 0.068 if j.sub_engine < 0.45 else 0.095
+					if j.sub_engine < 0.72:
+						var side_eng := -1.6 if j.sub_engine_l < j.sub_engine_r else (1.6 if j.sub_engine_r < j.sub_engine_l else 0.0)
+						var emit_p: Vector3 = j.pos + j.rot * Vector3(side_eng, -0.35, 11.5)
+						vfx.spawn_smoke(emit_p, 1, lerpf(0.95, 1.85, 1.0 - j.sub_engine), 2.1, Vector3(0, 5.0, 0), 2.15)
 					elif j.fuel_leak > 0.01:
-						vfx.spawn_smoke(emit_p, 0, 0.72, 1.15, Vector3.ZERO, 1.5)
+						var leak_w: Vector3 = j.pos + j.rot * j.fuel_leak_pos
+						vfx.spawn_smoke(leak_w, 2, 0.58, 1.25, Vector3.ZERO, 1.65)
 
-			# Crisp wingtip vortices during high-G turns / high AoA (exact calibrated wingtip position!)
+			# Crisp wingtip vortices during high-G turns / high AoA (suppressed automatically on a severed wing!)
 			if (absf(j.g_load) > 2.6 or absf(j.aoa_rad) > 0.22) and (j.is_player or j.pos.distance_squared_to(cam.position) < 2800.0 * 2800.0):
 				j.vortex_cd -= dt
 				if j.vortex_cd <= 0.0:
 					j.vortex_cd = 0.036
 					var wt: Vector3 = j.wingtip_local
-					var lp: Vector3 = j.pos + j.rot * Vector3(-wt.x, wt.y, wt.z)
-					var rp: Vector3 = j.pos + j.rot * Vector3( wt.x, wt.y, wt.z)
 					var vsc := clampf(0.32 + (absf(j.g_load) - 2.2) * 0.06, 0.30, 0.68)
-					vfx.spawn_smoke(lp, 2, vsc, 0.72, Vector3.ZERO, 1.15)
-					vfx.spawn_smoke(rp, 2, vsc, 0.72, Vector3.ZERO, 1.15)
+					if not j.wing_l_torn:
+						vfx.spawn_smoke(j.pos + j.rot * Vector3(-wt.x, wt.y, wt.z), 2, vsc, 0.72, Vector3.ZERO, 1.15)
+					if not j.wing_r_torn:
+						vfx.spawn_smoke(j.pos + j.rot * Vector3( wt.x, wt.y, wt.z), 2, vsc, 0.72, Vector3.ZERO, 1.15)
+
+	# Step localized per-hit-spot aircraft fires & tumbling severed wings/tails!
+	_step_jet_fires_and_debris(dt)
 
 	# Swept segment collision for ALL cannon & AA tracer bullets (zero tunneling, zero phantom hits!)
 	_step_bullets(dt)
@@ -846,6 +1028,8 @@ func _physics_process(delta: float) -> void:
 	_step_missiles(dt)
 	# Guided KAB & ballistic FAB bombs
 	_step_bombs(dt)
+	# Live desert highway traffic, patrolling tank columns, refinery flares & AI ejected parachutes
+	_step_living_desert(dt)
 
 	if sam_active:
 		_step_player_sam(dt)
@@ -862,7 +1046,11 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
 	if ui_builder != null:
-		ui_builder.step_brand_splash(dt)
+		ui_builder.step_brand_splash(dt, self)
+		hangar_fps_timer += dt
+		if hangar_fps_timer >= 0.45 and ui_builder.lbl_top_fps != null:
+			hangar_fps_timer = 0.0
+			ui_builder.lbl_top_fps.text = "VULKAN  |  %d FPS" % Engine.get_frames_per_second()
 	for d in radar_dishes:
 		if is_instance_valid(d):
 			(d as Node3D).rotate_y(dt * 1.35)
@@ -881,13 +1069,34 @@ func _process(delta: float) -> void:
 		_stop_loop_audio()
 		if hangar_root != null:
 			hangar_root.visible = true
-			hangar_cam_angle += dt * 0.22
-			var h_ctr := hangar_root.position + Vector3(0.0, 4.0, 0.0)
-			var orbit_r := 32.5
-			cam.fov = lerpf(cam.fov, 45.0, 1.0 - exp(-4.5 * dt))
-			cam.position = h_ctr + Vector3(cos(hangar_cam_angle) * orbit_r, 8.2, sin(hangar_cam_angle) * orbit_r)
-			var look_shift := (cam.position - h_ctr).cross(Vector3.UP).normalized() * 5.8
-			VfxPool.safe_look_at(cam, h_ctr + look_shift)
+			var h_ctr := hangar_root.position + Vector3(0.0, 2.7, 0.0)
+			if intro_active and ui_builder != null:
+				# Cinematic low-angle 3D dolly sweep across tarmac past fighter nose & canopy!
+				var t := clampf(intro_elapsed / maxf(1.0, ui_builder.splash_duration), 0.0, 1.0)
+				var ease_t := 1.0 - pow(1.0 - t, 3.0)
+				var a0 := 3.65
+				var a1 := hangar_cam_angle
+				var ang := lerpf(a0, a1, ease_t)
+				var dist := lerpf(17.5, hangar_cam_dist, ease_t)
+				var elev := lerpf(2.3, sin(hangar_cam_pitch) * hangar_cam_dist + 1.2, ease_t)
+				cam.fov = lerpf(32.0, 40.0, ease_t)
+				cam.position = h_ctr + Vector3(cos(ang) * dist, elev, sin(ang) * dist)
+				var tgt := h_ctr + Vector3(0.0, lerpf(-0.4, 0.4, ease_t), lerpf(-2.4, 0.0, ease_t))
+				VfxPool.safe_look_at(cam, tgt)
+			else:
+				if not hangar_dragging:
+					hangar_cam_angle += dt * 0.055
+				var cp := clampf(hangar_cam_pitch, 0.07, 0.62)
+				var horiz_r := cos(cp) * hangar_cam_dist
+				var vert_h := sin(cp) * hangar_cam_dist + 0.6
+				cam.fov = lerpf(cam.fov, 40.0, 1.0 - exp(-5.0 * dt))
+				cam.position = h_ctr + Vector3(cos(hangar_cam_angle) * horiz_r, vert_h, sin(hangar_cam_angle) * horiz_r)
+				# Slight right/center shift so fighter sits cleanly between the two slim War Thunder panels
+				var look_shift := (cam.position - h_ctr).cross(Vector3.UP).normalized() * 1.4
+				VfxPool.safe_look_at(cam, h_ctr + look_shift)
+		_update_storm_rain_and_lightning(dt, true)
+		if vfx != null:
+			vfx.step_visual_fx(dt, cam.position)
 		return
 
 	hangar_root.visible = false
@@ -900,6 +1109,7 @@ func _process(delta: float) -> void:
 		banner_timer = maxf(0.0, banner_timer - dt)
 	if lightning_light.light_energy > 0.0:
 		lightning_light.light_energy = maxf(0.0, lightning_light.light_energy - dt * 44.0)
+	_update_storm_rain_and_lightning(dt, false)
 
 	# Sync animated jet meshes (control surfaces, TVC nozzles, iris petals, gear, airbrake, pylons)
 	var is_cp := (not sam_active and cam_mode == 1)
@@ -910,8 +1120,13 @@ func _process(delta: float) -> void:
 	# Step pooled combat VFX
 	vfx.step_visual_fx(dt, cam.position)
 
-	# Update camera, ILS/CCIP markers & continuous audio
-	if sam_active:
+	# Update camera, ILS/CCIP markers & continuous audio (or follow ejected pilot under parachute!)
+	if bool(eject_state.get("active", false)):
+		if ils_gates_node: ils_gates_node.visible = false
+		if ccip_marker_node: ccip_marker_node.visible = false
+		_stop_loop_audio()
+		_step_ejection(dt)
+	elif sam_active:
 		if ils_gates_node: ils_gates_node.visible = false
 		if ccip_marker_node: ccip_marker_node.visible = false
 		_stop_loop_audio()
@@ -965,14 +1180,17 @@ func _step_player_sensors_and_fire(j: AircraftSpecs.Jet, dt: float) -> void:
 	var best_e: AircraftSpecs.Jet = null
 	var best_sc := 1e9
 
+	var mp_sel := AircraftSpecs.get_missile_profile(j.spec, "ir" if seeker_ir else "arh")
+	var base_lock_r := float(mp_sel["lock_range"])
+	var base_fov := float(mp_sel["seeker_fov"])
 	for e in jets:
 		if e.faction == j.faction or e.state != "flying": continue
 		var d := j.pos.distance_to(e.pos)
-		var max_r := 9500.0 if seeker_ir else 19000.0 * float(j.spec["rmul"]) * rdr_mul * maxf(0.55, AircraftSpecs.effective_rcs(e))
-		if d > max_r or d < 160.0: continue
+		var max_r := base_lock_r * (1.22 if (seeker_ir and e.afterburner) else 1.0) if seeker_ir else base_lock_r * float(j.spec["rmul"]) * rdr_mul * maxf(0.50, AircraftSpecs.effective_rcs(e))
+		if d > max_r or d < 140.0: continue
 		if not WorldBuilder.has_terrain_los(j.pos, e.pos, 12, 5.0): continue
 		var ang := acos(clampf(fwd.dot((e.pos - j.pos).normalized()), -1.0, 1.0))
-		var fov := 0.72 if (seeker_ir or j.cobra_phase != 0) else 0.58
+		var fov := base_fov + (0.14 if j.cobra_phase != 0 else 0.0)
 		if ang < fov:
 			var bonus := -4500.0 if (manual_target_uid != "" and e.uid == manual_target_uid) else 0.0
 			var sc := ang * 14000.0 + d * 0.38 + bonus
@@ -996,7 +1214,7 @@ func _step_player_sensors_and_fire(j: AircraftSpecs.Jet, dt: float) -> void:
 			if not gt["alive"] or String(gt["faction"]) == j.faction: continue
 			var gpos: Vector3 = gt["pos"]
 			var d := j.pos.distance_to(gpos)
-			if d > 13000.0 or d < 160.0: continue
+			if d > 22000.0 or d < 160.0: continue
 			var ang := acos(clampf(fwd.dot((gpos - j.pos).normalized()), -1.0, 1.0))
 			if ang < 0.70:
 				var sc := ang * 12000.0 + d * 0.35
@@ -1123,33 +1341,34 @@ func _consume_station(j: AircraftSpecs.Jet, slot_key: String) -> Dictionary:
 func _fire_cannon(j: AircraftSpecs.Jet) -> void:
 	if float(j.cd[0]) > 0.0:
 		return
-	j.cd[0] = 0.072
+	var gp := AircraftSpecs.get_gun_profile(j.spec)
+	j.cd[0] = float(gp["rpm_cd"])
 	var fwd := j.forward()
-	var b_spd := j.speed + 1550.0
-	# Mild subtle precision gun-tracking aid ONLY in narrow 4.5-deg cone for player keyboard playability
+	var b_spd := j.speed + float(gp["spd"])
 	if j.is_player:
 		var best_dir := Vector3.ZERO
-		var best_ang := 0.095
+		var best_ang := 0.088
 		for e in jets:
 			if e.faction == j.faction or e.state != "flying": continue
 			var d := j.pos.distance_to(e.pos)
-			if d > 80.0 and d < 2600.0:
+			if d > 80.0 and d < 3200.0:
 				var lead: Vector3 = e.pos + e.vel * (d / b_spd)
 				var dr := (lead - j.pos).normalized()
 				var ang := acos(clampf(fwd.dot(dr), -1.0, 1.0))
 				if ang < best_ang:
 					best_ang = ang; best_dir = dr
 		if best_dir.length_squared() > 0.5:
-			fwd = fwd.lerp(best_dir, 0.72).normalized()
+			fwd = fwd.lerp(best_dir, 0.68).normalized()
 
-	var spread := Vector3(randf_range(-0.004, 0.004), randf_range(-0.004, 0.004), randf_range(-0.004, 0.004))
+	var sp_v := float(gp["spread"])
+	var spread := Vector3(randf_range(-sp_v, sp_v), randf_range(-sp_v, sp_v), randf_range(-sp_v, sp_v))
 	var dir := (fwd + spread).normalized()
-	var p := j.pos + fwd * 22.0 + j.right_vec() * randf_range(-0.8, 0.8)
-	vfx.spawn_bullet(p, dir * b_spd, j.faction, float(j.spec["dmg"]), 2.1, j, false)
+	var p := j.pos + fwd * 22.0 + j.right_vec() * randf_range(-0.7, 0.7)
+	vfx.spawn_bullet(p, dir * b_spd, j.faction, float(gp["dmg"]), 2.6, j, false)
 	if net_mode == "host" and net_friend_id != 0 and not j.is_remote_human:
 		_rpc_host_fx.rpc_id(net_friend_id, "CANNON", j.uid, "", p, dir, b_spd)
-	if j.is_player or j.pos.distance_squared_to(cam.position) < 2600.0 * 2600.0:
-		_play_sfx_bus("cannon", -11.0 if j.is_player else -17.0, SettingsManager.BUS_WEAPONS, 0.06)
+	if j.is_player or j.pos.distance_squared_to(cam.position) < 3800.0 * 3800.0:
+		_play_sfx_bus(String(gp["sfx"]), -9.5 if j.is_player else -17.0, SettingsManager.BUS_WEAPONS, 0.05)
 
 
 func _fire_missile(j: AircraftSpecs.Jet, tgt, seeker: String) -> bool:
@@ -1159,8 +1378,8 @@ func _fire_missile(j: AircraftSpecs.Jet, tgt, seeker: String) -> bool:
 	if float(j.cd[slot]) > 0.0 or int(j.ammo[key]) <= 0:
 		return false
 
-	var ospec: Dictionary = AircraftSpecs.ORDNANCE_SPECS[key]
-	j.cd[slot] = float(ospec["cooldown"])
+	var mp: Dictionary = AircraftSpecs.get_missile_profile(j.spec, key)
+	j.cd[slot] = float(mp["cooldown"])
 	var rel := _consume_station(j, key)
 	var p: Vector3 = rel["pos"] + j.forward() * 2.5
 	var used_side: int = int(rel["side"])
@@ -1169,99 +1388,154 @@ func _fire_missile(j: AircraftSpecs.Jet, tgt, seeker: String) -> bool:
 	var m := MeshInstance3D.new()
 	m.mesh = mesh_cache["res://assets/models/msl_ir.obj" if is_ir else "res://assets/models/msl_arh.obj"]
 	m.material_override = builder.msl_ir_mat if is_ir else builder.msl_arh_mat
-	m.scale = Vector3(1.85, 1.85, 1.85)
+	m.set_instance_shader_parameter("wear_seed", randf())
+	var msc: Vector3 = mp.get("mesh_scale", Vector3.ONE)
+	m.scale = msc * 1.85
 	m.position = p
 	world_root.add_child(m)
 	VfxPool.safe_look_at(m, p + fwd)
 
 	var flame := MeshInstance3D.new()
 	flame.mesh = msl_flame_mesh; flame.material_override = msl_flame_mat
-	flame.position = Vector3(0.0, 0.0, 2.2)
+	flame.rotation_degrees.x = 90.0
+	flame.position = Vector3(0.0, 0.0, 3.35)
+	flame.visible = false # Starts UNLIT during pneumatic mechanical ejection!
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.add_child(flame)
 
-	# Long-range interceptor missile boost (MiG-31 R-37M, F-14D AIM-54C, SR-72 AIM-260)
-	var lr_mul := 1.24 if (not is_ir and bool(j.spec.get("long_range_msl", false))) else 1.0
 	var spd_diff_mul := float(settings.get_diff_params().get("msl_spd_mul", 0.90)) if (tgt != null and tgt.is_player and not j.is_player) else 1.0
-	var init_spd := maxf(j.speed + float(ospec["launch_bonus"]) * spd_diff_mul, float(ospec["min_launch_spd"]) * spd_diff_mul)
+	var init_spd := maxf(j.speed + float(mp["launch_bonus"]) * spd_diff_mul, float(mp["min_launch_spd"]) * spd_diff_mul)
+	var is_drop := (not is_ir) or bool(j.spec.get("internal_bay", false))
+	var ej_dur := 0.30 if is_drop else 0.14
+	var ej_vel: Vector3 = j.vel + fwd * (6.0 if is_drop else 24.0) - j.up_vec() * (10.5 if is_drop else 1.2)
 
 	missiles.append({
-		"owner": j, "faction": j.faction, "seeker": seeker, "node": m, "flame": flame, "is_sam": false,
+		"owner": j, "faction": j.faction, "seeker": seeker,
+		"guidance": String(mp.get("guidance", "ir" if is_ir else "arh")),
+		"eccm": float(mp.get("eccm", 0.55)),
+		"loft": float(mp.get("loft", 0.0)),
+		"pn_gain": float(mp.get("pn_gain", 4.0)),
+		"smoke_alpha": float(mp.get("smoke_alpha", 0.65)),
+		"smoke_scale": float(mp.get("smoke_scale", 1.0)),
+		"node": m, "flame": flame, "is_sam": false,
+		"is_player_shot": j.is_player,
+		"launch_style": "drop" if is_drop else "rail",
+		"eject_t": ej_dur, "eject_dur": ej_dur, "eject_vel": ej_vel,
+		"ignited": false, "thruster_puffed": false, "ign_flash_t": 0.0,
+		"post_ign_spd": init_spd, "target_dir": fwd,
 		"pos": p, "prev_pos": p, "dir": fwd,
-		"speed": init_spd,
-		"max_spd": float(ospec["max_spd"]) * lr_mul * spd_diff_mul,
-		"min_spd": float(ospec["min_spd"]),
-		"boost": float(ospec["boost_time"]) * lr_mul,
-		"sust": float(ospec["sust_time"]) * lr_mul,
-		"boost_acc": float(ospec["boost_acc"]) * spd_diff_mul,
-		"sust_acc": float(ospec["sust_acc"]),
-		"drag_k": float(ospec["drag_k"]) / lr_mul,
-		"turn_rate": float(ospec["turn_rate"]),
-		"max_g": float(ospec["max_g"]),
-		"prox_r": float(ospec["prox_radius"]),
-		"target": tgt, "dmg": float(ospec["dmg"]),
-		"life": float(ospec["life"]) * lr_mul, "age": 0.0,
-		"smoke_cd": 0.0, "los_cd": 0.25,
+		"speed": maxf(80.0, j.speed),
+		"max_spd": float(mp["max_spd"]) * spd_diff_mul,
+		"min_spd": float(mp["min_spd"]),
+		"boost": float(mp["boost_time"]),
+		"sust": float(mp["sust_time"]),
+		"boost_acc": float(mp["boost_acc"]) * spd_diff_mul,
+		"sust_acc": float(mp["sust_acc"]),
+		"drag_k": float(mp["drag_k"]),
+		"turn_rate": float(mp["turn_rate"]),
+		"max_g": float(mp["max_g"]),
+		"prox_r": float(mp["prox_radius"]),
+		"target": tgt, "dmg": float(mp["dmg"]),
+		"life": float(mp["life"]), "age": 0.0,
+		"smoke_cd": 0.0, "los_cd": 0.25, "los_loss_t": 0.0,
 		"spoofed": false, "notch": 0.0, "clutter": 0.0
 	})
-	# Crisp ignition smoke puff at pylon (no annoying camera jerk on launch!)
-	vfx.spawn_smoke(p - fwd * 3.5, 0, 1.5, 1.35, -fwd * 25.0, 2.0)
+	# Subtle pneumatic ejector gas puff right at pylon/bay release (before mid-air motor ignition!)
+	vfx.spawn_smoke(p, 2, 0.75, 0.55, j.vel * 0.25 - j.up_vec() * 4.0, 1.8)
 	if net_mode == "host" and net_friend_id != 0 and not j.is_remote_human:
 		var t_uid: String = (tgt as AircraftSpecs.Jet).uid if (tgt is AircraftSpecs.Jet) else ""
 		_rpc_host_fx.rpc_id(net_friend_id, seeker, j.uid, t_uid, p, fwd, init_spd)
 	if j.is_player:
-		var side_str := "ЛЕВОГО" if used_side < 0 else "ПРАВОГО"
-		if absf(j.cg_offset_norm) > 0.14 and not bool(j.spec.get("internal_bay", false)):
-			var heavy_str := "ПРАВОЕ" if j.cg_offset_norm > 0.0 else "ЛЕВОЕ"
-			_show_banner("ПУСК С %s ПИЛОНА · АСИММЕТРИЯ: ТЯЖЁЛОЕ %s КРЫЛО (%d%%)" % [side_str, heavy_str, int(absf(j.cg_offset_norm) * 100.0)], Color(1.0, 0.80, 0.30), 2.4)
-		_play_sfx_bus("missile", -5.5, SettingsManager.BUS_WEAPONS, 0.05)
-	elif j.pos.distance_squared_to(cam.position) < 4200.0 * 4200.0:
-		_play_sfx_bus("missile", -12.0, SettingsManager.BUS_WEAPONS, 0.05)
+		var g_tag := " [ПАРГСН · ДЕРЖИТЕ ЗАХВАТ]" if String(mp.get("guidance", "")) == "sarh" else ""
+		_show_banner("СБРОС %s%s" % [String(mp["label"]), g_tag], Color(1.0, 0.82, 0.34), 1.8)
+		_play_sfx_bus("missile_eject", -3.2, SettingsManager.BUS_WEAPONS, 0.05)
+	elif j.pos.distance_squared_to(cam.position) < 5500.0 * 5500.0:
+		_play_sfx_bus("missile_eject", -12.0, SettingsManager.BUS_WEAPONS, 0.05)
 	return true
 
 
-func _launch_sam_missile(origin: Vector3, fac: String, tgt: AircraftSpecs.Jet, is_long: bool = false, is_player_shot: bool = false) -> void:
-	var dir := ((tgt.pos - origin).normalized() + Vector3(0.0, 0.18, 0.0)).normalized() if tgt != null else Vector3(0, 0.4, -1).normalized()
+func _launch_sam_missile(
+	origin: Vector3, fac: String, tgt: AircraftSpecs.Jet,
+	is_long: bool = true, is_player_shot: bool = false,
+	launch_dir_in: Vector3 = Vector3.ZERO,
+	spec_in: Dictionary = {}
+) -> void:
+	var sp: Dictionary = spec_in if not spec_in.is_empty() else (sam_spec if is_player_shot and not sam_spec.is_empty() else GroundBuilder.find_sam_spec(fac, "s400" if fac == "RU" else "patriot"))
+	var lstyle := String(sp.get("launch_style", "vls_cold"))
+	var is_heavy := float(sp.get("long_km", 40.0)) >= 28.0
+	var to_tgt := ((tgt.pos - origin).normalized() + Vector3(0.0, 0.14, 0.0)).normalized() if tgt != null else Vector3(-sin(sam_yaw) * cos(sam_pitch), maxf(0.24, sin(sam_pitch)), -cos(sam_yaw) * cos(sam_pitch)).normalized()
+	var init_dir := Vector3.UP if lstyle == "vls_cold" else (launch_dir_in.normalized() if launch_dir_in.length_squared() > 0.1 else to_tgt)
+
 	var m := MeshInstance3D.new()
-	m.mesh = mesh_cache["res://assets/models/msl_arh.obj" if is_long else "res://assets/models/msl_ir.obj"]
+	m.mesh = mesh_cache["res://assets/models/msl_arh.obj" if is_heavy else "res://assets/models/msl_ir.obj"]
 	m.material_override = builder.msl_sam_mat
-	m.scale = Vector3(2.35, 2.35, 2.35) if is_long else Vector3(2.05, 2.05, 2.05)
+	m.set_instance_shader_parameter("wear_seed", randf())
+	m.scale = Vector3(2.45, 2.45, 2.55) if is_heavy else Vector3(1.95, 1.95, 2.08)
 	m.position = origin
 	world_root.add_child(m)
-	VfxPool.safe_look_at(m, origin + dir)
+	VfxPool.safe_look_at(m, origin + init_dir)
 
 	var flame := MeshInstance3D.new()
 	flame.mesh = msl_flame_mesh; flame.material_override = msl_flame_mat
-	flame.position = Vector3(0.0, 0.0, 2.2)
+	flame.rotation_degrees.x = 90.0
+	flame.position = Vector3(0.0, 0.0, 3.45)
+	flame.visible = false # Starts UNLIT during mechanical cold-launch mortar ejection!
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.add_child(flame)
 
 	var sam_spd_m := float(settings.get_diff_params().get("msl_spd_mul", 0.90)) if (tgt != null and tgt.is_player and not is_player_shot) else 1.0
+	var max_s := maxf(680.0, float(sp.get("long_spd", 1380.0))) * sam_spd_m
+	var dmg_v := maxf(55.0, float(sp.get("long_dmg", 145.0))) * (1.0 if is_player_shot else 0.72)
+	var life_v := maxf(24.0, float(sp.get("long_life", 52.0)))
+	var max_g_v := float(sp.get("max_g", 32.0)) if is_player_shot else maxf(20.0, float(sp.get("max_g", 28.0)) * 0.72)
+	var boost_v := float(sp.get("boost_s", 6.5 if is_heavy else 4.2))
+	var sust_v := float(sp.get("sust_s", 22.0 if is_heavy else 12.0))
+	var drag_v := float(sp.get("drag_k", 0.000020 if is_heavy else 0.000032))
+	var prox_v := float(sp.get("prox_r", 38.0 if is_heavy else 30.0))
+	var loft_v := float(sp.get("loft", 0.18 if is_heavy else 0.04))
+	var ej_dur := float(sp.get("eject_delay", 0.68 if lstyle == "vls_cold" else 0.34))
+	var ej_spd := float(sp.get("eject_spd", 46.0 if lstyle == "vls_cold" else 60.0))
+	var post_spd := (310.0 if lstyle == "vls_cold" else 420.0) * sam_spd_m
+	var boost_acc_v := maxf(220.0, (max_s - post_spd) / maxf(1.8, boost_v * 0.66)) * (1.0 if is_player_shot else 0.80)
+
 	missiles.append({
 		"owner": null, "faction": fac, "seeker": "ARH", "node": m, "flame": flame, "is_sam": true,
-		"pos": origin, "prev_pos": origin, "dir": dir,
-		"speed": (640.0 if is_player_shot else 520.0) * sam_spd_m,
-		"max_spd": (1160.0 if is_long else 940.0) * sam_spd_m,
-		"min_spd": 290.0,
-		"boost": 4.0 if is_long else 2.8,
-		"sust": 4.2 if is_long else 2.4,
-		"boost_acc": 160.0 if is_player_shot else 125.0,
-		"sust_acc": 32.0,
-		"drag_k": 0.00011 if is_long else 0.00014,
-		"turn_rate": 3.4 if is_long else (4.8 if is_player_shot else 2.8),
-		"max_g": 26.0 if is_player_shot else 19.0,
-		"prox_r": 32.0,
-		"target": tgt, "dmg": 135.0 if is_long else (105.0 if is_player_shot else 76.0),
-		"life": 24.0 if is_long else 16.0, "age": 0.0,
-		"smoke_cd": 0.0, "los_cd": 0.25,
+		"is_player_shot": is_player_shot,
+		"launch_style": lstyle,
+		"eject_t": ej_dur, "eject_dur": ej_dur, "eject_vel": init_dir * ej_spd,
+		"ignited": false, "thruster_puffed": false, "ign_flash_t": 0.0,
+		"post_ign_spd": post_spd, "target_dir": to_tgt,
+		"smoke_alpha": 0.90, "smoke_scale": 1.35 if is_heavy else 1.02,
+		"pos": origin, "prev_pos": origin, "dir": init_dir,
+		"speed": ej_spd,
+		"max_spd": max_s,
+		"min_spd": 240.0,
+		"boost": boost_v,
+		"sust": sust_v,
+		"boost_acc": boost_acc_v,
+		"sust_acc": 52.0,
+		"drag_k": drag_v,
+		"turn_rate": 4.8 if is_heavy else (5.8 if is_player_shot else 3.4),
+		"max_g": max_g_v,
+		"pn_gain": 4.4,
+		"eccm": 0.72 if is_heavy else 0.62,
+		"prox_r": prox_v,
+		"loft": loft_v,
+		"target": tgt, "dmg": dmg_v,
+		"life": life_v, "age": 0.0,
+		"smoke_cd": 0.0, "los_cd": 0.25, "los_loss_t": 0.0,
 		"spoofed": false, "notch": 0.0, "clutter": 0.0
 	})
-	vfx.spawn_smoke(origin, 0, 2.8, 2.4, Vector3(0, 10.0, 0), 2.5)
+	# Dense pressurized catapult mortar gas cloud erupting straight out of the TPK canister mouth!
+	vfx.spawn_smoke(origin, 0, 2.2 if lstyle == "vls_cold" else 1.6, 2.8, init_dir * 16.0 + Vector3(3.0, 4.0, 1.5), 2.7)
+	vfx.spawn_smoke(origin - init_dir * 2.0, 4, 2.8, 3.2, Vector3(randf_range(-10, 10), 2.5, randf_range(-10, 10)), 2.5)
 	if net_mode == "host" and net_friend_id != 0:
 		var st_uid: String = (tgt as AircraftSpecs.Jet).uid if (tgt is AircraftSpecs.Jet) else ""
-		_rpc_host_fx.rpc_id(net_friend_id, "SAM", fac, st_uid, origin, dir, 1.0 if is_long else 0.0)
-	if origin.distance_squared_to(cam.position) < 6000.0 * 6000.0:
-		_play_sfx_bus("missile", -4.0 if is_player_shot else -10.0, SettingsManager.BUS_ENV, 0.05)
+		_rpc_host_fx.rpc_id(net_friend_id, "SAM", fac, st_uid, origin, to_tgt, 1.0 if (is_long or is_heavy) else 0.0)
+	var d_cam_sq := origin.distance_squared_to(cam.position)
+	if d_cam_sq < 8500.0 * 8500.0:
+		var ej_sfx := "sam_cold_launch" if lstyle != "rail_hot" else "missile_eject"
+		_play_sfx_bus(ej_sfx, -1.8 if is_player_shot else -9.5, SettingsManager.BUS_WEAPONS, 0.04)
 
 
 func _drop_bomb(j: AircraftSpecs.Jet, kind: String, gt_target = null) -> bool:
@@ -1271,6 +1545,7 @@ func _drop_bomb(j: AircraftSpecs.Jet, kind: String, gt_target = null) -> bool:
 	if float(j.cd[slot]) > 0.0 or int(j.ammo[key]) <= 0:
 		return false
 	var ospec: Dictionary = AircraftSpecs.ORDNANCE_SPECS[key]
+	var bprof: Dictionary = AircraftSpecs.get_bomb_profile(j.spec, key)
 	j.cd[slot] = float(ospec["cooldown"])
 	var rel := _consume_station(j, key)
 	var p: Vector3 = rel["pos"] - j.up_vec() * 0.9
@@ -1278,34 +1553,51 @@ func _drop_bomb(j: AircraftSpecs.Jet, kind: String, gt_target = null) -> bool:
 	var m := MeshInstance3D.new()
 	m.mesh = mesh_cache["res://assets/models/bomb_kab.obj" if is_kab else "res://assets/models/bomb_fab.obj"]
 	m.material_override = builder.bomb_kab_mat if is_kab else builder.bomb_fab_mat
-	m.scale = Vector3(2.1, 2.1, 2.1)
+	var bsc: Vector3 = bprof.get("scale", Vector3.ONE)
+	m.scale = bsc * 2.05
 	m.position = p
 	world_root.add_child(m)
 
-	var init_vel := j.vel - j.up_vec() * 12.0
+	var init_vel := j.vel - j.up_vec() * 14.0
 	VfxPool.safe_look_at(m, p + (init_vel.normalized() if init_vel.length_squared() > 1.0 else j.forward()))
 	var lock_pt: Vector3 = gt_target["pos"] if (is_kab and gt_target != null) else ccip_impact_pos
 	bombs.append({
 		"owner": j, "faction": j.faction, "kind": kind, "node": m,
-		"pos": p, "vel": init_vel, "age": 0.0, "life": 28.0,
+		"pos": p, "vel": init_vel, "age": 0.0, "life": 65.0,
+		"drag_k": float(bprof["drag_k"]),
+		"glide_lift": float(bprof["glide_lift"]),
+		"blast_r": float(bprof["blast_r"]),
+		"blast_dmg": float(bprof["dmg"]),
+		"fx_scale": float(bprof["fx_scale"]),
 		"target_gt": gt_target if is_kab else null,
 		"target_pos": lock_pt,
 		"guided": is_kab and (gt_target != null or ccip_valid),
 		"smoke_cd": 0.0
 	})
 	if j.is_player:
-		_play_sfx_bus("gear", -8.0, SettingsManager.BUS_WEAPONS, 0.06)
+		_play_sfx_bus("gear", -7.5, SettingsManager.BUS_WEAPONS, 0.06)
 	return true
 
 
 func _compute_ccip(j: AircraftSpecs.Jet) -> Vector3:
+	var key := "kab" if j.selected_wpn == 3 else "fab"
+	var bprof := AircraftSpecs.get_bomb_profile(j.spec, key)
+	var dk := float(bprof["drag_k"])
 	var p := j.pos - j.up_vec() * 2.5
-	var v := j.vel - j.up_vec() * 12.0
-	var step_dt := 0.08
+	var v := j.vel - j.up_vec() * 14.0
+	var step_dt := 0.10
 	ccip_valid = false
-	for _s in range(180):
+	for _s in range(340):
+		var rho := clampf(exp(-maxf(0.0, p.y) / 9800.0), 0.25, 1.0)
+		var spd := v.length()
+		if spd > 1.0:
+			v -= (v / spd) * (dk * rho * spd * spd * step_dt)
 		v.y -= AircraftSpecs.BOMB_GRAVITY * step_dt
 		var nxt := p + v * step_dt
+		var sc_cc := WorldBuilder.check_seg_collision(p, nxt, 0.8)
+		if bool(sc_cc["hit"]):
+			ccip_valid = true
+			return Vector3(sc_cc["pos"])
 		var gy := maxf(0.0, WorldBuilder.terrain_height(nxt.x, nxt.z))
 		if nxt.y <= gy:
 			var frac := clampf((p.y - gy) / maxf(0.001, p.y - nxt.y), 0.0, 1.0)
@@ -1318,9 +1610,7 @@ func _compute_ccip(j: AircraftSpecs.Jet) -> Vector3:
 func _deploy_flares(j: AircraftSpecs.Jet) -> void:
 	if j == null or j.state != "flying" or j.flare_cd > 0.0:
 		return
-	if bool(j.spec.get("no_flares", false)) or int(j.ammo["flares"]) <= 0:
-		if j.is_player and bool(j.spec.get("no_flares", false)):
-			_show_banner("НА SR-72 НЕТ ЛТЦ — УХОДИТЕ НА ГИПЕРЗВУКЕ ИЛИ СТЕЛСЕ!", Color(0.68, 0.58, 1.0), 2.2)
+	if int(j.ammo["flares"]) <= 0:
 		return
 	var burst := mini(4, int(j.ammo["flares"]))
 	j.ammo["flares"] = int(j.ammo["flares"]) - burst
@@ -1482,14 +1772,19 @@ func _step_ground_defenses(dt: float) -> void:
 					if tgt.is_player:
 						shake_mag = maxf(shake_mag, 0.36)
 		else:
-			# BUK-M2 / Patriot SAM Battery — tracks with turret rotation + true Terrain LOS + <200m blind!
+			# Real-world 1:1 AI SAM Battery — spins radar, tracks w/ turret, cold-launches & depletes physical missiles!
+			var srnode = gt.get("radar_node", null)
+			if srnode != null and is_instance_valid(srnode):
+				(srnode as Node3D).rotation.y += dt * 1.85
 			gt["sam_cd"] = float(gt["sam_cd"]) - dt
+			var ai_sp: Dictionary = gt.get("sam_spec", {})
 			var tgt_j: AircraftSpecs.Jet = null
-			var best_d := 6800.0
+			var ai_range := minf(22000.0, float(ai_sp.get("long_km", 28.0)) * 480.0)
+			var best_d := ai_range
 			for j in jets:
 				if j.faction != gfac and j.state == "flying":
 					if _is_low_masked(j): continue
-					var det_r := 6600.0 * pow(AircraftSpecs.effective_rcs(j), 1.9)
+					var det_r := ai_range * pow(AircraftSpecs.effective_rcs(j), 1.15)
 					var d := gpos.distance_to(j.pos)
 					if d < det_r and d < best_d:
 						if WorldBuilder.has_terrain_los(gpos + Vector3(0, 8.0, 0), j.pos, 16, 5.0):
@@ -1501,8 +1796,8 @@ func _step_ground_defenses(dt: float) -> void:
 				gt["yaw"] = wrapf(float(gt["yaw"]) + clampf(dy, -1.2 * dt, 1.2 * dt), -PI, PI)
 				var tnode: Node3D = gt["turret_node"]
 				if tnode != null and is_instance_valid(tnode):
-					tnode.rotation.y = float(gt["yaw"])
-				if float(gt["sam_cd"]) <= 0.0 and absf(dy) < 0.35:
+					tnode.rotation.y = float(gt["yaw"]) - float(gt.get("hull_yaw", 0.0))
+				if float(gt["sam_cd"]) <= 0.0 and absf(dy) < 0.45:
 					var dp_s := settings.get_diff_params()
 					var max_inc := int(dp_s.get("max_inc_msl", 2))
 					var allow_fire := true
@@ -1511,8 +1806,15 @@ func _step_ground_defenses(dt: float) -> void:
 							allow_fire = false
 					if allow_fire:
 						var sam_cd_m := float(dp_s["sam_cd"]) if tgt_j.is_player else 1.0
-						gt["sam_cd"] = randf_range(14.5, 20.5) * sam_cd_m
-						_launch_sam_missile(gpos + Vector3(0, 12.0, 0), gfac, tgt_j, false, false)
+						gt["sam_cd"] = randf_range(15.5, 22.0) * sam_cd_m
+						var max_l_ai := maxi(1, int(ai_sp.get("long_ammo", 4)))
+						var ai_rem := int(gt.get("ai_ammo", max_l_ai))
+						if ai_rem <= 0: ai_rem = max_l_ai
+						ai_rem -= 1
+						gt["ai_ammo"] = ai_rem
+						var pop_ai := GroundBuilder.pop_sam_launch_slot(gt, true, ai_rem, gpos + Vector3(0, 12.0, 0), Vector3.UP)
+						GroundBuilder.sync_sam_visual_ammo(gt, ai_rem, 0)
+						_launch_sam_missile(pop_ai["pos"], gfac, tgt_j, true, false, pop_ai["dir"], ai_sp)
 					else:
 						gt["sam_cd"] = 2.0
 			elif float(gt["sam_cd"]) <= 0.0:
@@ -1548,6 +1850,13 @@ func _step_bullets(dt: float) -> void:
 						_damage_ground_target(gt, float(b["dmg"]) * 1.45, bfac)
 						vfx.spawn_debris(gt["pos"], Vector3(0, 35, 0), 3, true)
 						hit = true; break
+		if not hit:
+			var sc_b := WorldBuilder.check_seg_collision(prev, nxt, 0.45)
+			if bool(sc_b["hit"]):
+				var hp_b := Vector3(sc_b["pos"])
+				vfx.spawn_smoke(hp_b + Vector3(0, 0.8, 0), 4, 0.72, 0.65, Vector3(0, 6, 0), 1.45)
+				vfx.spawn_debris(hp_b, Vector3(0, 18, 0), 2, true)
+				hit = true
 		if not hit and nxt.y <= WorldBuilder.terrain_height(nxt.x, nxt.z):
 			vfx.spawn_smoke(nxt + Vector3(0, 1.5, 0), 4, 0.85, 0.7, Vector3(0, 8, 0), 1.6)
 			hit = true
@@ -1571,81 +1880,254 @@ func _step_missiles(dt: float) -> void:
 		elif tgt is Dictionary and (not bool(tgt.get("active", false)) or float(tgt.get("life", 0.0)) <= 0.0):
 			m["target"] = null; tgt = null
 
-		# Countermeasures, Ground Clutter, Terrain LOS, Doppler Notch & Cobra Notch!
-		if not bool(m["spoofed"]) and tgt is AircraftSpecs.Jet and tgt.state == "flying":
+		var is_sam_m := bool(m.get("is_sam", false))
+		var ej_dur_m := float(m.get("eject_dur", 0.5 if is_sam_m else 0.2))
+		var ej_t_pre := float(m.get("eject_t", 0.0))
+		var age_m := float(m["age"])
+		var allow_spoof := (ej_t_pre <= 0.0) and (age_m >= ej_dur_m + (2.2 if is_sam_m else 0.45))
+
+		# Countermeasures (ECCM-aware IR flare rejection, SARH radar illumination check, notch & clutter!)
+		# NEVER drop lock inside the ground launch canister / during cold-launch ejection or initial climb!
+		var gmode := String(m.get("guidance", "ir" if String(m["seeker"]) == "IR" else "arh"))
+		var eccm := float(m.get("eccm", 0.55))
+		if allow_spoof and not bool(m["spoofed"]) and tgt is AircraftSpecs.Jet and tgt.state == "flying":
 			var jt: AircraftSpecs.Jet = tgt
 			var tgt_rcs := AircraftSpecs.effective_rcs(jt)
-			if String(m["seeker"]) == "IR":
+			if gmode == "sarh":
+				var ow = m.get("owner", null)
+				if ow == null or not (ow is AircraftSpecs.Jet) or ow.state != "flying":
+					m["spoofed"] = true; m["target"] = null; tgt = null
+				else:
+					var ow_j: AircraftSpecs.Jet = ow as AircraftSpecs.Jet
+					var ow_to_t: Vector3 = (jt.pos - ow_j.pos).normalized()
+					if ow_j.forward().dot(ow_to_t) < 0.42:
+						m["notch"] = float(m["notch"]) + dt * 1.65
+						if float(m["notch"]) >= 0.85:
+							m["spoofed"] = true; m["target"] = null; tgt = null
+			if not bool(m["spoofed"]) and String(m["seeker"]) == "IR":
+				var flare_r := lerpf(420.0, 210.0, eccm)
+				var spoof_p := clampf((1.0 - eccm * 0.82) * (0.65 if jt.afterburner else 1.25) * dt * 5.2, 0.02, 0.92)
 				for fl in vfx.flare_pool:
-					if fl["active"] and not bool(fl["is_chaff"]) and fl["owner"] == jt and mpos.distance_squared_to(fl["pos"]) < 360.0 * 360.0:
-						m["spoofed"] = true; m["target"] = fl; tgt = fl; break
-			else:
-				# Terrain ridge masking breaks ARH/SAM lock!
+					if fl["active"] and not bool(fl["is_chaff"]) and fl["owner"] == jt and mpos.distance_squared_to(fl["pos"]) < flare_r * flare_r:
+						if randf() < spoof_p:
+							m["spoofed"] = true; m["target"] = fl; tgt = fl; break
+			elif not bool(m["spoofed"]):
 				m["los_cd"] = float(m["los_cd"]) - dt
 				if float(m["los_cd"]) <= 0.0:
 					m["los_cd"] = 0.25
 					if not WorldBuilder.has_terrain_los(mpos, jt.pos, 10, 4.0):
-						m["spoofed"] = true; m["target"] = null; tgt = null
+						if is_sam_m:
+							m["los_loss_t"] = float(m.get("los_loss_t", 0.0)) + 0.25
+							if float(m["los_loss_t"]) >= 1.25:
+								m["spoofed"] = true; m["target"] = null; tgt = null
+						else:
+							m["los_loss_t"] = float(m.get("los_loss_t", 0.0)) + 0.25
+							if float(m["los_loss_t"]) >= 0.50:
+								m["spoofed"] = true; m["target"] = null; tgt = null
+					else:
+						m["los_loss_t"] = 0.0
 				if not bool(m["spoofed"]):
 					var agl := jt.pos.y - maxf(0.0, WorldBuilder.terrain_height(jt.pos.x, jt.pos.z))
-					var is_sam := bool(m.get("is_sam", false))
-					if (is_sam and agl < 200.0) or (agl < 215.0 and mpos.distance_to(jt.pos) < 6200.0):
+					var clutter_h := 95.0 if (is_sam_m and bool(m.get("is_player_shot", false))) else 180.0
+					if (is_sam_m and agl < clutter_h) or (not is_sam_m and agl < 175.0 and mpos.distance_to(jt.pos) < 8200.0):
 						m["clutter"] = float(m["clutter"]) + dt
-						var cl_lim := 0.24 if (is_sam or tgt_rcs < 0.72) else 0.52
+						var cl_lim := (0.48 if (is_sam_m or tgt_rcs < 0.72) else 0.58) * (0.75 + eccm * 0.5)
 						if float(m["clutter"]) >= cl_lim:
 							m["spoofed"] = true; m["target"] = null; tgt = null
+					else:
+						m["clutter"] = maxf(0.0, float(m["clutter"]) - dt * 0.85)
 				if not bool(m["spoofed"]):
 					var inc_dir := (jt.pos - mpos).normalized()
 					var vel_dir := jt.vel.normalized() if jt.speed > 20.0 else jt.forward()
-					var beaming := absf(vel_dir.dot(inc_dir)) < 0.44
 					var in_cobra := (jt.cobra_phase == 1 or jt.cobra_phase == 2)
 					var chaff_on := jt.chaff_active > 0.0
-					var notch_g := 1.6 if (tgt_rcs < 0.72 or chaff_on) else 2.8
-					if (in_cobra or (beaming and (absf(jt.g_load) > notch_g or chaff_on))) and mpos.distance_to(jt.pos) < 6800.0:
-						var rate_m := 1.85 if in_cobra else (1.55 if chaff_on else 1.0)
+					# Tight realistic Doppler notch (requires active chaff or extreme 90deg beaming; never breaks on mild turns!)
+					var beam_lim := (0.28 if jt.is_player else 0.18) if chaff_on else (0.19 if jt.is_player else 0.08)
+					var beaming := absf(vel_dir.dot(inc_dir)) < beam_lim
+					var notch_ok := in_cobra or (beaming and (chaff_on or (jt.is_player and absf(jt.g_load) > 3.6) or (not jt.is_player and absf(jt.g_load) > 7.2 and tgt_rcs < 0.65)))
+					if notch_ok and mpos.distance_to(jt.pos) < 8800.0:
+						var rate_m := (1.75 if in_cobra else (1.45 if chaff_on else 0.75)) * (1.20 - eccm * 0.55)
 						m["notch"] = float(m["notch"]) + dt * rate_m
-						var n_lim := 0.26 if tgt_rcs < 0.72 else 0.58
+						var n_lim := (0.38 if jt.is_player else 0.55) if tgt_rcs < 0.72 else (0.68 if jt.is_player else 0.95)
 						if float(m["notch"]) >= n_lim:
 							m["spoofed"] = true; m["target"] = null; tgt = null
+					else:
+						m["notch"] = maxf(0.0, float(m["notch"]) - dt * 0.75)
 
-		# Proportional Navigation (PN) guidance capped by seeker gimbal & real lateral G!
+		# PHASE 1: Realistic Mechanical Cold-Launch / Pneumatic Ejection BEFORE Rocket Motor Ignition!
+		var ej_t := float(m.get("eject_t", 0.0))
+		if ej_t > 0.0:
+			ej_t = maxf(0.0, ej_t - dt)
+			m["eject_t"] = ej_t
+			var lstyle := String(m.get("launch_style", "rail"))
+			var evel: Vector3 = m.get("eject_vel", Vector3(m["dir"]) * 48.0)
+			evel.y -= 9.81 * dt # Real gravity deceleration during unlit ballistic coast!
+			m["eject_vel"] = evel
+			var nxt_e := mpos + evel * dt
+			var cur_d: Vector3 = m["dir"]
+			var t_dir: Vector3 = m.get("target_dir", cur_d)
+			if tgt is AircraftSpecs.Jet:
+				t_dir = ((tgt.pos - nxt_e).normalized() + Vector3(0.0, 0.14, 0.0)).normalized()
+			elif tgt is Dictionary:
+				t_dir = (Vector3(tgt["pos"]) - nxt_e).normalized()
+			if lstyle == "vls_cold":
+				# Iconic S-400 / S-300 / Tor-M2 mid-air gas-dynamic pitch-over maneuver right before motor ignites!
+				var ej_frac := 1.0 - (ej_t / maxf(0.05, float(m.get("eject_dur", 0.68))))
+				if ej_frac > 0.48:
+					if not bool(m.get("thruster_puffed", false)):
+						m["thruster_puffed"] = true
+						var side_p := (cur_d - t_dir).normalized()
+						vfx.spawn_smoke(nxt_e + cur_d * 3.8, 0, 0.72, 0.95, side_p * 26.0, 1.9)
+					var pitch_a := clampf((ej_frac - 0.48) / 0.52, 0.0, 1.0)
+					cur_d = Vector3.UP.slerp(t_dir, pitch_a * 0.76).normalized()
+					m["dir"] = cur_d
+			elif lstyle == "slant_cold":
+				var ej_f2 := 1.0 - (ej_t / maxf(0.05, float(m.get("eject_dur", 0.36))))
+				if ej_f2 > 0.45:
+					cur_d = cur_d.slerp(t_dir, dt * 3.6).normalized()
+					m["dir"] = cur_d
+			elif lstyle == "drop":
+				cur_d = (cur_d + Vector3(0.0, -0.05 * dt, 0.0)).normalized()
+				m["dir"] = cur_d
+			m["smoke_cd"] = float(m["smoke_cd"]) - dt
+			if float(m["smoke_cd"]) <= 0.0:
+				m["smoke_cd"] = 0.065
+				vfx.spawn_smoke(nxt_e - cur_d * 2.8, 2, 0.55 if bool(m["is_sam"]) else 0.32, 0.9, Vector3(0, 2.5, 0), 1.65)
+			m["pos"] = nxt_e
+			var mn_e: Node3D = m["node"]
+			mn_e.position = nxt_e
+			VfxPool.safe_look_at(mn_e, nxt_e + cur_d)
+			var fl_e: Node3D = m["flame"]
+			if fl_e and is_instance_valid(fl_e):
+				fl_e.visible = false
+			if ej_t <= 0.0 and not bool(m.get("ignited", false)):
+				# PHASE 2: REALISTIC MID-AIR SOLID ROCKET MOTOR IGNITION (soft billowing exhaust, zero faceted ball!)
+				m["ignited"] = true
+				m["ign_flash_t"] = 0.16
+				m["speed"] = maxf(float(m.get("post_ign_spd", 320.0)), evel.length())
+				var tail_p := nxt_e - cur_d * (3.6 if bool(m["is_sam"]) else 2.4)
+				vfx.spawn_smoke(tail_p, 0, 1.35 if bool(m["is_sam"]) else 0.78, 2.4, -cur_d * 24.0 + Vector3(0, 2.2, 0), 2.15)
+				vfx.spawn_smoke(tail_p - cur_d * 2.2, 2, 1.15 if bool(m["is_sam"]) else 0.62, 1.15, -cur_d * 34.0, 1.95)
+				if fl_e and is_instance_valid(fl_e):
+					fl_e.visible = true
+					fl_e.scale = Vector3(0.95, 1.25, 0.95)
+				if nxt_e.distance_squared_to(cam.position) < 9500.0 * 9500.0:
+					var is_ps := bool(m.get("is_player_shot", false))
+					_play_sfx_bus("missile_ignite", -1.2 if is_ps else -8.5, SettingsManager.BUS_WEAPONS, 0.06)
+					if is_ps and bool(m["is_sam"]):
+						shake_mag = maxf(shake_mag, 0.26)
+			continue
+
+		if float(m.get("ign_flash_t", 0.0)) > 0.0:
+			m["ign_flash_t"] = maxf(0.0, float(m["ign_flash_t"]) - dt)
+
+		# Turnover + Predictive Lead-Intercept + True Velocity-Normal Augmented PN (omega x old_dir)!
 		var old_dir: Vector3 = m["dir"]
 		var spd := float(m["speed"])
-		if tgt != null and float(m["age"]) > 0.14:
+		var in_tvc_turn := is_sam_m and age_m < ej_dur_m + 3.2
+		if tgt != null and age_m > 0.14:
 			var tpos: Vector3 = tgt.pos if tgt is AircraftSpecs.Jet else tgt["pos"]
 			var tvel: Vector3 = tgt.vel if tgt is AircraftSpecs.Jet else tgt["vel"]
 			var r_vec := tpos - mpos
 			var dist := maxf(1.0, r_vec.length())
 			var los_dir := r_vec / dist
-			# Seeker gimbal limit (~72 deg)
-			if old_dir.dot(los_dir) < 0.30 and not bool(m["spoofed"]):
+			# Seeker gimbal limit with post-launch / datalink turnover grace (never drop during VLS/off-axis turnover!)
+			var in_grace := (age_m < ej_dur_m + (5.2 if is_sam_m else 1.05))
+			var min_gimbal := -0.15 if is_sam_m else 0.12
+			if not in_grace and old_dir.dot(los_dir) < min_gimbal and not bool(m["spoofed"]):
 				m["target"] = null; tgt = null
 			else:
-				var mvel := old_dir * spd
-				var rel_v := tvel - mvel
-				var omega := r_vec.cross(rel_v) / maxf(100.0, dist * dist)
-				var v_close := maxf(80.0, -rel_v.dot(los_dir))
-				var pn_acc := omega.cross(los_dir) * (3.6 * v_close)
-				# Stealth penalty softens ARH lock precision slightly
 				var max_g := float(m["max_g"])
 				if tgt is AircraftSpecs.Jet and tgt.is_player:
 					max_g *= float(settings.get_diff_params()["msl_g"])
 				if tgt is AircraftSpecs.Jet and String(m["seeker"]) == "ARH" and AircraftSpecs.effective_rcs(tgt) < 0.70:
-					max_g *= 0.72
-				# Energy-based control authority: slow post-burnout missiles turn much wider!
-				var q_turn := clampf(spd / 520.0, 0.32, 1.15)
+					max_g *= 0.80
+				var m_rho := clampf(exp(-maxf(0.0, mpos.y) / 10500.0), 0.34, 1.0)
+				var q_turn := clampf((spd / 480.0) * (0.58 + 0.42 * m_rho), 0.36, 1.28)
 				var max_turn_rad := minf(float(m["turn_rate"]) * q_turn, (max_g * 22.0) / maxf(150.0, spd))
-				var des_dir := (mvel + pn_acc * dt).normalized() if pn_acc.length_squared() > 1.0 else los_dir
+				if in_tvc_turn:
+					# Real jet-vane / gas-dynamic thrust-vectoring turnover right after cold/off-axis launch!
+					max_turn_rad = maxf(max_turn_rad, 3.0)
+
+				# 2-iteration predictive ballistic lead-intercept vector
+				var eff_spd := maxf(260.0, spd)
+				var t_go1 := clampf(dist / maxf(260.0, eff_spd + maxf(0.0, -tvel.dot(los_dir))), 0.0, 26.0)
+				var pred1 := tpos + tvel * (t_go1 * 0.94)
+				var t_go2 := clampf(pred1.distance_to(mpos) / eff_spd, 0.0, 26.0)
+				var pred_pt := tpos + tvel * (t_go2 * 0.96)
+				var lead_dir := (pred_pt - mpos).normalized()
+
+				# Realistic BVR Lofting (climb into thin air on long >14 km shots, pull cleanly down in terminal!)
+				var loft_k := float(m.get("loft", 0.0))
+				var loft_y := 0.0
+				var loft_min_d := 14000.0 if is_sam_m else 10500.0
+				if loft_k > 0.02 and dist > loft_min_d and mpos.y < 13500.0 and age_m < 14.0:
+					loft_y = clampf((dist - loft_min_d) / 18000.0, 0.0, 1.0) * loft_k * 0.85
+
+				var des_dir := lead_dir
+				var align := old_dir.dot(lead_dir)
+				if align < 0.86 or (is_sam_m and age_m < ej_dur_m + 3.8):
+					# Direct command-datalink turnover straight onto predictive intercept heading (zero 90-deg dead-zone!)
+					des_dir = (lead_dir + Vector3(0.0, loft_y, 0.0)).normalized()
+				else:
+					# True Velocity-Normal Augmented PN: omega x old_dir (always normal to missile velocity, zero stall!)
+					var mvel := old_dir * spd
+					var rel_v := tvel - mvel
+					var omega := r_vec.cross(rel_v) / maxf(80.0, dist * dist)
+					var v_close := maxf(180.0, -rel_v.dot(los_dir))
+					var pn_gain := float(m.get("pn_gain", 4.2))
+					var pn_acc := omega.cross(old_dir) * (pn_gain * v_close)
+					var pn_dir := (mvel + pn_acc * dt).normalized() if pn_acc.length_squared() > 0.25 else lead_dir
+					# Close-in pure lead blend ensures razor-sharp center-mass hits on fast crossing jets
+					var lead_w := 0.35 if dist > 1200.0 else 0.22
+					des_dir = (pn_dir.lerp(lead_dir, lead_w) + Vector3(0.0, loft_y * 0.45, 0.0)).normalized()
+
+				# Ground-clearance safety during low off-axis SAM turnover
+				if is_sam_m and age_m < ej_dur_m + 4.0:
+					var gnd_clr := maxf(0.0, WorldBuilder.terrain_height(mpos.x, mpos.z)) + 90.0
+					if mpos.y < gnd_clr:
+						des_dir = Vector3(des_dir.x, maxf(des_dir.y, 0.14), des_dir.z).normalized()
+
 				var ang := acos(clampf(old_dir.dot(des_dir), -1.0, 1.0))
-				if ang > 0.0001:
+				if ang > 0.0005:
 					var frac := minf(1.0, (max_turn_rad * dt) / ang)
-					m["dir"] = old_dir.slerp(des_dir, frac).normalized()
+					if frac >= 0.999:
+						m["dir"] = des_dir
+					elif ang < 0.025:
+						m["dir"] = old_dir.lerp(des_dir, frac).normalized()
+					elif ang > PI - 0.025:
+						var perp_ax := old_dir.cross(Vector3.UP if absf(old_dir.y) < 0.9 else Vector3.RIGHT).normalized()
+						m["dir"] = old_dir.rotated(perp_ax, max_turn_rad * dt).normalized()
+					else:
+						m["dir"] = old_dir.slerp(des_dir, frac).normalized()
+		elif is_sam_m and bool(m.get("is_player_shot", false)) and not bool(m["spoofed"]) and sam_active and not sam_radar_on and player_sam != null:
+			# Authentic SACLOS optical beam-riding when player shoots in silent radar-off ambush mode!
+			var s_orig: Vector3 = Vector3(player_sam["pos"]) + Vector3(0.0, 12.5, 0.0)
+			var s_aim := Vector3(-sin(sam_yaw) * cos(sam_pitch), sin(sam_pitch), -cos(sam_yaw) * cos(sam_pitch)).normalized()
+			var rng_along := clampf((mpos - s_orig).length() + 480.0, 600.0, 32000.0)
+			var beam_pt := s_orig + s_aim * rng_along
+			var b_dir := (beam_pt - mpos).normalized()
+			var b_ang := acos(clampf(old_dir.dot(b_dir), -1.0, 1.0))
+			if b_ang > 0.0005:
+				var b_rate := 2.8 if in_tvc_turn else 2.1
+				var b_frac := minf(1.0, (b_rate * dt) / b_ang)
+				if b_frac >= 0.999:
+					m["dir"] = b_dir
+				elif b_ang < 0.025:
+					m["dir"] = old_dir.lerp(b_dir, b_frac).normalized()
+				elif b_ang > PI - 0.025:
+					var bp_ax := old_dir.cross(Vector3.UP if absf(old_dir.y) < 0.9 else Vector3.RIGHT).normalized()
+					m["dir"] = old_dir.rotated(bp_ax, b_rate * dt).normalized()
+				else:
+					m["dir"] = old_dir.slerp(b_dir, b_frac).normalized()
 
 		# 3-Stage Propulsion: BOOST -> SUSTAINER -> BURNOUT COAST!
 		var cur_dir: Vector3 = m["dir"]
 		var turn_ang := acos(clampf(old_dir.dot(cur_dir), -1.0, 1.0))
-		var induced_bleed := (turn_ang / maxf(0.001, dt)) * spd * 0.095 * dt
-		var aero_drag := float(m["drag_k"]) * spd * spd * dt
+		var induced_bleed := (turn_ang / maxf(0.001, dt)) * spd * (0.025 if in_tvc_turn else 0.085) * dt
+		# Altitude-aware aerodynamic drag (high-altitude thin air doubles real BVR range!)
+		var alt_rho := clampf(exp(-maxf(0.0, mpos.y) / 9800.0), 0.24, 1.0)
+		var aero_drag := float(m["drag_k"]) * alt_rho * spd * spd * dt
 		var flame: Node3D = m["flame"]
 		var stage := 0 # 0=coast, 1=sustainer, 2=boost
 		if float(m["boost"]) > 0.0:
@@ -1653,13 +2135,14 @@ func _step_missiles(dt: float) -> void:
 			m["boost"] = maxf(0.0, float(m["boost"]) - dt)
 			spd = minf(float(m["max_spd"]), spd + float(m["boost_acc"]) * dt - aero_drag * 0.35 - induced_bleed * 0.45)
 			if flame and is_instance_valid(flame):
-				flame.visible = true; flame.scale = Vector3(1.15, 1.15, randf_range(1.25, 1.55))
+				var fmul := 1.0 + float(m.get("ign_flash_t", 0.0)) * 1.4
+				flame.visible = true; flame.scale = Vector3(0.68 * fmul, 1.05 * randf_range(0.92, 1.14) * fmul, 0.68 * fmul)
 		elif float(m["sust"]) > 0.0:
 			stage = 1
 			m["sust"] = maxf(0.0, float(m["sust"]) - dt)
-			spd = clampf(spd + float(m["sust_acc"]) * dt - aero_drag * 0.65 - induced_bleed * 0.75, float(m["min_spd"]), float(m["max_spd"]))
+			spd = clampf(spd + float(m["sust_acc"]) * dt - aero_drag * 0.65 - induced_bleed * 0.70, float(m["min_spd"]), float(m["max_spd"]))
 			if flame and is_instance_valid(flame):
-				flame.visible = true; flame.scale = Vector3(0.68, 0.68, randf_range(0.70, 0.92))
+				flame.visible = true; flame.scale = Vector3(0.65, randf_range(0.75, 1.05), 0.65)
 		else:
 			spd = maxf(float(m["min_spd"]), spd - aero_drag - induced_bleed)
 			if flame and is_instance_valid(flame):
@@ -1675,11 +2158,15 @@ func _step_missiles(dt: float) -> void:
 		mn.position = nxt
 		VfxPool.safe_look_at(mn, nxt + cur_dir)
 
-		# Motor smoke trail (thick in boost, light in sustainer, off on burnout!)
+		# Distinct per-missile motor smoke trail (smokeless AIM-9X/AIM-120D vs heavy R-27ER/Phoenix plume!)
 		m["smoke_cd"] = float(m["smoke_cd"]) - dt
+		var s_alpha := float(m.get("smoke_alpha", 0.65))
+		var s_sc := float(m.get("smoke_scale", 1.0))
 		if stage > 0 and float(m["smoke_cd"]) <= 0.0:
-			m["smoke_cd"] = 0.036 if stage == 2 else 0.075
-			vfx.spawn_smoke(nxt - cur_dir * 6.0, 0 if stage == 2 else 2, 1.05 if stage == 2 else 0.58, 1.65 if stage == 2 else 0.85, Vector3.ZERO, 2.0)
+			var is_smokeless := s_alpha < 0.34
+			m["smoke_cd"] = (0.068 if is_smokeless else 0.032) if stage == 2 else 0.088
+			var st_style := 2 if (is_smokeless or stage == 1) else 0
+			vfx.spawn_smoke(nxt - cur_dir * 6.0, st_style, (0.95 if stage == 2 else 0.55) * s_sc, (1.95 if not is_smokeless else 0.78), Vector3.ZERO, 2.2)
 
 		# Swept proximity fuse detonation (zero tunneling, zero phantom 115m hits!)
 		var prox_r := float(m["prox_r"])
@@ -1699,7 +2186,16 @@ func _step_missiles(dt: float) -> void:
 				_spawn_expl_with_sfx(nxt, 0.95, false, false, false)
 				boom = true
 
-		var hit_gnd := nxt.y <= maxf(0.0, WorldBuilder.terrain_height(nxt.x, nxt.z))
+		var hit_struct := false
+		if not boom and age_m > (ej_dur_m + 0.42):
+			var sc_m := WorldBuilder.check_seg_collision(mpos, nxt, 1.2)
+			if bool(sc_m["hit"]):
+				nxt = Vector3(sc_m["pos"])
+				_spawn_expl_with_sfx(nxt, 1.45, false, false, false)
+				vfx.spawn_debris(nxt, Vector3(0, 28, 0), 5, true)
+				hit_struct = true
+				boom = true
+		var hit_gnd := (not hit_struct) and (nxt.y <= maxf(0.0, WorldBuilder.terrain_height(nxt.x, nxt.z)))
 		if hit_gnd and not boom:
 			_spawn_expl_with_sfx(nxt, 1.35, false, true, false)
 			boom = true
@@ -1717,20 +2213,30 @@ func _step_bombs(dt: float) -> void:
 		var bvel: Vector3 = bm["vel"]
 		var is_kab := String(bm["kind"]) == "KAB"
 
-		if is_kab and bool(bm["guided"]) and float(bm["age"]) > 0.50:
+		# Realistic aerodynamic bomb drag + glide-fin guidance for JDAM / Paveway / KAB!
+		var b_rho := clampf(exp(-maxf(0.0, bpos.y) / 9800.0), 0.25, 1.0)
+		var dk := float(bm.get("drag_k", 0.00024))
+		var bspd0 := bvel.length()
+		if bspd0 > 1.0:
+			bvel -= (bvel / bspd0) * (dk * b_rho * bspd0 * bspd0 * dt)
+		bvel.y -= AircraftSpecs.BOMB_GRAVITY * dt
+
+		if is_kab and bool(bm["guided"]) and float(bm["age"]) > 0.45:
 			var tpos: Vector3 = bm["target_pos"]
 			if bm["target_gt"] != null and bool(bm["target_gt"]["alive"]):
 				tpos = bm["target_gt"]["pos"]
 			var to_t := (tpos - bpos).normalized()
-			var bspd := clampf(bvel.length() + 45.0 * dt, 260.0, 490.0)
-			var new_dir := bvel.normalized().slerp(to_t, 1.0 - exp(-3.8 * dt)).normalized()
+			var gl := float(bm.get("glide_lift", 0.52))
+			# Real aerodynamic glide lift counters part of gravity when steering fins extend!
+			bvel.y += AircraftSpecs.BOMB_GRAVITY * gl * 0.62 * dt
+			var bspd := clampf(bvel.length(), 180.0, 560.0)
+			var turn_r := lerpf(1.4, 3.6, clampf(bspd / 320.0, 0.2, 1.0)) * b_rho
+			var new_dir := bvel.normalized().slerp(to_t, 1.0 - exp(-turn_r * dt)).normalized()
 			bvel = new_dir * bspd
 			bm["smoke_cd"] = float(bm["smoke_cd"]) - dt
 			if float(bm["smoke_cd"]) <= 0.0:
-				bm["smoke_cd"] = 0.075
-				vfx.spawn_smoke(bpos - new_dir * 4.5, 2, 0.52, 0.9, Vector3.ZERO, 1.5)
-		else:
-			bvel.y -= AircraftSpecs.BOMB_GRAVITY * dt
+				bm["smoke_cd"] = 0.095
+				vfx.spawn_smoke(bpos - new_dir * 4.5, 2, 0.38, 0.72, Vector3.ZERO, 1.3)
 
 		var prev := bpos
 		bpos += bvel * dt
@@ -1745,14 +2251,19 @@ func _step_bombs(dt: float) -> void:
 		if is_kab and bm["target_gt"] != null and bool(bm["target_gt"]["alive"]):
 			if VfxPool.seg_point_dist_sq(prev, bpos, bm["target_gt"]["pos"]) < 38.0 * 38.0:
 				hit_gt = true
-		if hit_gt or bpos.y <= gy + 2.0 or float(bm["life"]) <= 0.0:
-			var ow = bm["owner"]
-			var is_bmb := (ow is AircraftSpecs.Jet) and bool(ow.spec.get("is_bomber", false))
-			var blast_r := (360.0 if is_kab else 290.0) if is_bmb else (245.0 if is_kab else 195.0)
-			var blast_dmg := (440.0 if is_kab else 310.0) if is_bmb else (260.0 if is_kab else 180.0)
+		var hit_sb := false
+		if not hit_gt and float(bm["age"]) > 0.25:
+			var sc_bm := WorldBuilder.check_seg_collision(prev, bpos, 1.2)
+			if bool(sc_bm["hit"]):
+				bpos = Vector3(sc_bm["pos"])
+				hit_sb = true
+		if hit_gt or hit_sb or bpos.y <= gy + 2.0 or float(bm["life"]) <= 0.0:
+			var blast_r := float(bm.get("blast_r", 220.0))
+			var blast_dmg := float(bm.get("blast_dmg", 250.0))
+			var fx_sc := float(bm.get("fx_scale", 1.55)) * 2.05
 			var bfac := String(bm["faction"])
-			_spawn_expl_with_sfx(bpos, (4.0 if is_kab else 3.2) if is_bmb else (2.8 if is_kab else 2.3), true, true, false)
-			vfx.spawn_debris(bpos + Vector3(0, 8, 0), Vector3(0, 72, 0), 5, false)
+			_spawn_expl_with_sfx(bpos, fx_sc, true, true, fx_sc >= 2.8)
+			vfx.spawn_debris(bpos + Vector3(0, 10, 0), Vector3(0, 92, 0), 9, false)
 			for gt in ground_targets:
 				if gt["alive"] and String(gt["faction"]) != bfac:
 					var dg := bpos.distance_to(gt["pos"])
@@ -1772,8 +2283,9 @@ func _spawn_expl_with_sfx(pos: Vector3, sc: float, with_sw: bool, with_crater: b
 	var d := pos.distance_to(cam.position)
 	if d < 1400.0:
 		shake_mag = maxf(shake_mag, clampf((1.0 - d / 1400.0) * 0.30 * minf(sc, 1.8), 0.0, 0.34))
-	if d < 7500.0:
-		_play_sfx_bus("explosion", lerpf(-20.0, -4.5, clampf(1.0 - d / 7500.0, 0.0, 1.0)), SettingsManager.BUS_ENV, 0.14)
+	if d < 14000.0:
+		var sfx_k := "impact_boom" if (with_crater or sc >= 2.8) else "explosion"
+		_play_sfx_bus(sfx_k, lerpf(-22.0, -2.5, clampf(1.0 - d / 14000.0, 0.0, 1.0)), SettingsManager.BUS_ENV, 0.14)
 
 
 func _count_incoming_missiles(tgt: AircraftSpecs.Jet) -> int:
@@ -1824,6 +2336,360 @@ func _damage_ground_target(gt: Dictionary, dmg: float, attacker_fac: String) -> 
 				_rpc_host_match_over.rpc_id(net_friend_id, attacker_fac, lbl_go_sub.text, true)
 
 
+func _ensure_damage_fx_mats() -> void:
+	if dmg_fire_outer_mat != null:
+		return
+	var fsh := Shader.new()
+	fsh.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, blend_add, depth_draw_never;
+uniform vec3 col_hot : source_color = vec3(1.0, 0.92, 0.55);
+uniform vec3 col_mid : source_color = vec3(1.0, 0.36, 0.04);
+uniform float intensity = 3.6;
+float h21(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+void fragment(){
+	// UV.y = 1 at open tail (aft), 0 at root tip (forward) on CylinderMesh -> soft dissolve at BOTH ends!
+	float t = UV.y;
+	float edge_f = smoothstep(0.0, 0.18, t) * smoothstep(1.0, 0.22, t);
+	float ndv = pow(clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0), 1.15);
+	float turb = vn(vec2(UV.x * 7.0, t * 4.5 - TIME * 12.0)) * 0.65 + vn(vec2(UV.x * 14.0 + 3.1, t * 9.0 - TIME * 19.0)) * 0.35;
+	float flame = clamp(edge_f * ndv * smoothstep(0.18, 0.88, turb + (1.0 - t) * 0.48), 0.0, 1.0);
+	vec3 col = mix(col_mid, col_hot, smoothstep(0.68, 0.12, t) * (0.55 + 0.45 * turb));
+	ALBEDO = col * intensity;
+	ALPHA = flame * 0.92;
+}
+"""
+	var fom := ShaderMaterial.new(); fom.shader = fsh
+	fom.set_shader_parameter("col_hot", Color(1.0, 0.78, 0.24))
+	fom.set_shader_parameter("col_mid", Color(1.0, 0.24, 0.02))
+	fom.set_shader_parameter("intensity", 3.4)
+	dmg_fire_outer_mat = fom
+
+	var fcm := ShaderMaterial.new(); fcm.shader = fsh
+	fcm.set_shader_parameter("col_hot", Color(1.0, 0.98, 0.82))
+	fcm.set_shader_parameter("col_mid", Color(1.0, 0.64, 0.14))
+	fcm.set_shader_parameter("intensity", 4.8)
+	dmg_fire_core_mat = fcm
+
+	dmg_spar_mat = StandardMaterial3D.new()
+	dmg_spar_mat.albedo_color = Color(0.14, 0.13, 0.13)
+	dmg_spar_mat.metallic = 0.72
+	dmg_spar_mat.roughness = 0.58
+
+	dmg_ember_mat = StandardMaterial3D.new()
+	dmg_ember_mat.albedo_color = Color(0.95, 0.28, 0.04)
+	dmg_ember_mat.emission_enabled = true
+	dmg_ember_mat.emission = Color(1.0, 0.32, 0.04)
+	dmg_ember_mat.emission_energy_multiplier = 3.2
+	dmg_ember_mat.roughness = 0.72
+
+
+func _attach_localized_fire(v: AircraftSpecs.Jet, local_pos: Vector3, zone: String, intensity: float = 1.0, life_s: float = 18.0, reanchor: bool = false) -> void:
+	_ensure_damage_fx_mats()
+	# Merge with existing fire in same zone / close proximity (re-anchor to new spar edge when a wing/tail rips!)
+	for fsp in v.fire_spots:
+		if String(fsp["zone"]) == zone or (fsp["local"] as Vector3).distance_to(local_pos) < 2.2:
+			fsp["intensity"] = minf(1.85, maxf(float(fsp["intensity"]), intensity) + 0.22)
+			fsp["life"] = maxf(float(fsp["life"]), life_s)
+			if reanchor:
+				fsp["local"] = local_pos
+				var fn_ex = fsp.get("node", null)
+				if fn_ex != null and is_instance_valid(fn_ex) and fn_ex is Node3D:
+					(fn_ex as Node3D).position = local_pos
+			return
+	if v.fire_spots.size() >= 4:
+		var old_f: Dictionary = v.fire_spots.pop_front()
+		var old_n = old_f.get("node", null)
+		if old_n != null and is_instance_valid(old_n):
+			(old_n as Node).queue_free()
+	var fn := Node3D.new()
+	fn.position = local_pos
+	# Sleek tapered supersonic flame tongue anchored at hit point & streaming AFT (+Z) in slipstream!
+	# (eng_unit_plume has wide top=+Y, sharp tip=-Y -> -90 deg X maps wide base to -Z (root) and tip to +Z (aft), matching afterburner!)
+	var out_c := MeshInstance3D.new()
+	out_c.mesh = builder.eng_unit_plume
+	out_c.material_override = dmg_fire_outer_mat
+	out_c.rotation_degrees.x = -90.0
+	out_c.position = Vector3(0.0, 0.0, 2.4 * intensity)
+	out_c.scale = Vector3(0.75 * intensity, 4.8 * intensity, 0.62 * intensity)
+	out_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fn.add_child(out_c)
+	var cor_c := MeshInstance3D.new()
+	cor_c.mesh = builder.eng_unit_plume
+	cor_c.material_override = dmg_fire_core_mat
+	cor_c.rotation_degrees.x = -90.0
+	cor_c.position = Vector3(0.0, 0.0, 1.35 * intensity)
+	cor_c.scale = Vector3(0.42 * intensity, 2.6 * intensity, 0.36 * intensity)
+	cor_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fn.add_child(cor_c)
+	if v.root != null and is_instance_valid(v.root):
+		v.root.add_child(fn)
+		v.tear_caps.append(fn)
+	v.fire_spots.append({
+		"local": local_pos, "zone": zone, "intensity": intensity,
+		"life": life_s, "smoke_cd": 0.0, "node": fn, "outer": out_c, "core": cor_c, "phase": randf() * TAU
+	})
+
+
+func _rip_aircraft_part(v: AircraftSpecs.Jet, part: String, cut_root_coord: float) -> void:
+	_ensure_damage_fx_mats()
+	var inv_s := 1.0 / maxf(0.1, v.model_scale)
+	var wt: Vector3 = v.wingtip_local
+	var hs := maxf(6.5, absf(wt.x))
+	var pal_col := Color(0.68, 0.58, 0.44)
+	if v.spec.has("id"):
+		var id_s := String(v.spec["id"])
+		if id_s in ["su57", "f22", "f35"]:
+			pal_col = Color(0.56, 0.54, 0.50)
+
+	var deb_node := Node3D.new()
+	var d_mat := StandardMaterial3D.new()
+	d_mat.albedo_color = pal_col; d_mat.roughness = 0.52; d_mat.metallic = 0.25
+	var spawn_local := Vector3.ZERO
+	var kick_vel := Vector3.ZERO
+
+	if part == "wing_l" or part == "wing_r":
+		var is_l := (part == "wing_l")
+		if (is_l and v.wing_l_torn) or ((not is_l) and v.wing_r_torn):
+			return
+		var sgn := -1.0 if is_l else 1.0
+		var cut_x := clampf(absf(cut_root_coord), hs * 0.34, hs * 0.68)
+		if is_l:
+			v.wing_l_torn = true; v.wing_l_cut = cut_x * inv_s; v.sub_wing_l = 0.0
+			if v.aileron_l != null and is_instance_valid(v.aileron_l): v.aileron_l.visible = false
+			if cut_x < hs * 0.54 and v.flap_l != null and is_instance_valid(v.flap_l): v.flap_l.visible = false
+			if v.wing_l_node != null and is_instance_valid(v.wing_l_node) and cut_x < hs * 0.50: v.wing_l_node.visible = false
+		else:
+			v.wing_r_torn = true; v.wing_r_cut = cut_x * inv_s; v.sub_wing_r = 0.0
+			if v.aileron_r != null and is_instance_valid(v.aileron_r): v.aileron_r.visible = false
+			if cut_x < hs * 0.54 and v.flap_r != null and is_instance_valid(v.flap_r): v.flap_r.visible = false
+			if v.wing_r_node != null and is_instance_valid(v.wing_r_node) and cut_x < hs * 0.50: v.wing_r_node.visible = false
+		# Drop/hide ALL pylons, tip rails, racks, missiles & bombs outboard of the severed wing spar!
+		var lost_ord := false
+		for st in v.stations:
+			var ax: float = float(st["arm_x"])
+			if (is_l and ax < -cut_x * 0.72) or ((not is_l) and ax > cut_x * 0.72):
+				var mn_s = st.get("mount_node", null)
+				if mn_s != null and is_instance_valid(mn_s) and mn_s is Node3D:
+					(mn_s as Node3D).visible = false
+				var wn = st.get("node", null)
+				if wn != null and is_instance_valid(wn):
+					var par = (wn as Node).get_parent()
+					if par != null and par != v.root and par is Node3D:
+						(par as Node3D).visible = false
+				var cnt_old := int(st["count"])
+				if cnt_old > 0:
+					var sk := String(st["slot"])
+					v.ammo[sk] = maxi(0, int(v.ammo.get(sk, 0)) - cnt_old)
+					st["count"] = 0
+					lost_ord = true
+		v.sync_station_visuals()
+		if lost_ord:
+			pass
+		v.recalc_loadout_physics()
+
+		# Query REAL .obj wing cross-section at signed X so spar cap, glowing rim & fire sit 100% FLUSH on metal!
+		var wsl := builder.get_wing_slice(v.spec, sgn * cut_x)
+		var tear_y := float(wsl["y_mid"]) if bool(wsl["ok"]) else wt.y * 0.85
+		var tear_z := float(wsl["z_mid"]) if bool(wsl["ok"]) else lerpf(1.6, wt.z, cut_x / hs)
+		var rib_thick := float(wsl["thick"]) if bool(wsl["ok"]) else 0.34
+		var rib_chord := float(wsl["chord"]) if bool(wsl["ok"]) else clampf(4.6 * (1.0 - (cut_x / hs) * 0.45), 1.8, 4.4)
+		var tear_pos := Vector3(sgn * cut_x, tear_y, tear_z)
+		v.record_hit_spot(tear_pos, maxf(1.9, rib_chord * 0.58))
+		v.fuel_leak = minf(1.5, v.fuel_leak + 0.55)
+		v.fuel_leak_pos = tear_pos
+
+		# Charred jagged internal wing-box spar ribs + glowing rim cap directly at the exact aircraft tear face!
+		if v.root != null and is_instance_valid(v.root):
+			var cap := Node3D.new()
+			cap.position = tear_pos
+			var box_c := MeshInstance3D.new()
+			box_c.mesh = builder.eng_unit_box; box_c.material_override = dmg_spar_mat
+			box_c.scale = Vector3(0.32, rib_thick * 0.92, rib_chord * 0.94)
+			cap.add_child(box_c)
+			var emb_c := MeshInstance3D.new()
+			emb_c.mesh = builder.eng_unit_box; emb_c.material_override = dmg_ember_mat
+			emb_c.position = Vector3(sgn * 0.12, 0.0, 0.0)
+			emb_c.scale = Vector3(0.14, rib_thick * 0.68, rib_chord * 0.82)
+			cap.add_child(emb_c)
+			for si in range(4):
+				var sp_bar := MeshInstance3D.new()
+				sp_bar.mesh = builder.eng_unit_box; sp_bar.material_override = builder.gear_metal_mat
+				sp_bar.position = Vector3(sgn * randf_range(0.14, 0.52), randf_range(-rib_thick * 0.22, rib_thick * 0.22), (float(si) - 1.5) * rib_chord * 0.21)
+				sp_bar.scale = Vector3(randf_range(0.38, 0.85), minf(0.09, rib_thick * 0.24), 0.11)
+				sp_bar.rotation_degrees = Vector3(0.0, randf_range(-14, 14), randf_range(-10, 10))
+				cap.add_child(sp_bar)
+			v.root.add_child(cap)
+			v.tear_caps.append(cap)
+
+		# Pull ANY pre-existing fires outboard of the severed wing spar straight onto the glowing tear face (zero floating wingtip fires!)
+		var tear_fire_pos := tear_pos + Vector3(0.0, 0.02, rib_chord * 0.08)
+		for fsp in v.fire_spots:
+			var flp: Vector3 = fsp["local"]
+			if String(fsp["zone"]) == part or (is_l and flp.x < -cut_x) or ((not is_l) and flp.x > cut_x):
+				fsp["local"] = tear_fire_pos
+				var fn_w = fsp.get("node", null)
+				if fn_w != null and is_instance_valid(fn_w) and fn_w is Node3D:
+					(fn_w as Node3D).position = tear_fire_pos
+		_attach_localized_fire(v, tear_fire_pos, part, 1.18, 24.0, true)
+		# Crisp sudden roll impulse toward the torn wing!
+		v.ang_vel.z += sgn * 2.1
+		v.ang_vel.y += sgn * 0.55
+
+		# Sculpted spinning 3D severed wing chunk tumbling away in the slipstream!
+		var rem_span := maxf(2.4, hs - cut_x)
+		var w_chord := rib_chord * 0.92
+		var wm := MeshInstance3D.new()
+		wm.mesh = builder.eng_unit_box; wm.material_override = d_mat
+		wm.scale = Vector3(rem_span, 0.28, w_chord)
+		wm.rotation_degrees.y = sgn * -22.0
+		deb_node.add_child(wm)
+		var tip_m := MeshInstance3D.new()
+		tip_m.mesh = builder.eng_unit_box; tip_m.material_override = dmg_ember_mat
+		tip_m.position = Vector3(-sgn * rem_span * 0.48, 0.0, -0.3)
+		tip_m.scale = Vector3(0.28, 0.30, w_chord * 0.88)
+		deb_node.add_child(tip_m)
+		var char_m := MeshInstance3D.new()
+		char_m.mesh = builder.eng_unit_box; char_m.material_override = dmg_spar_mat
+		char_m.position = Vector3(-sgn * rem_span * 0.34, 0.0, -0.15)
+		char_m.scale = Vector3(rem_span * 0.28, 0.31, w_chord * 0.96)
+		deb_node.add_child(char_m)
+		spawn_local = tear_pos + Vector3(sgn * rem_span * 0.52, 0.0, 0.8)
+		kick_vel = v.right_vec() * (sgn * 34.0) + v.up_vec() * 16.0 - v.forward() * 28.0
+	else:
+		# Tail / vertical stabilizer rip-off!
+		if v.tail_torn:
+			return
+		v.tail_torn = true; v.tail_cut = clampf(cut_root_coord, 5.2, 8.8) * inv_s
+		v.sub_tail = 0.0; v.sub_controls = minf(v.sub_controls, 0.28)
+		if v.elevator_l != null and is_instance_valid(v.elevator_l): v.elevator_l.visible = false
+		if v.elevator_r != null and is_instance_valid(v.elevator_r): v.elevator_r.visible = false
+		for rn in v.rudders:
+			if rn != null and is_instance_valid(rn): (rn as Node3D).visible = false
+		var cut_tz := clampf(cut_root_coord, 5.2, 8.8)
+		var tsl := builder.get_tail_slice(v.spec, cut_tz)
+		var t_pos := Vector3(tsl["pos"]) if bool(tsl["ok"]) else builder.snap_hit_to_surface(v.spec, Vector3(0.0, 1.35, cut_tz))
+		v.record_hit_spot(t_pos, 2.5)
+		for fsp in v.fire_spots:
+			var flp_t: Vector3 = fsp["local"]
+			if String(fsp["zone"]) == "tail" or (flp_t.z > cut_tz and flp_t.y > 0.35):
+				fsp["local"] = t_pos
+				var fn_t = fsp.get("node", null)
+				if fn_t != null and is_instance_valid(fn_t) and fn_t is Node3D:
+					(fn_t as Node3D).position = t_pos
+		_attach_localized_fire(v, t_pos, "tail", 1.12, 22.0, true)
+		v.ang_vel.x -= 1.2; v.ang_vel.y += randf_range(-1.1, 1.1)
+
+		var fm := MeshInstance3D.new()
+		fm.mesh = builder.eng_unit_box; fm.material_override = d_mat
+		fm.scale = Vector3(0.28, 3.6, 3.4)
+		fm.rotation_degrees.x = -26.0
+		deb_node.add_child(fm)
+		var base_e := MeshInstance3D.new()
+		base_e.mesh = builder.eng_unit_box; base_e.material_override = dmg_ember_mat
+		base_e.position = Vector3(0.0, -1.6, 0.0)
+		base_e.scale = Vector3(0.36, 0.35, 3.1)
+		deb_node.add_child(base_e)
+		spawn_local = t_pos + Vector3(0.0, 1.4, 1.2)
+		kick_vel = v.up_vec() * 28.0 + v.right_vec() * randf_range(-18, 18) - v.forward() * 35.0
+
+	var wp := v.pos + v.rot * spawn_local
+	deb_node.position = wp
+	deb_node.basis = v.rot
+	world_root.add_child(deb_node)
+	vfx.spawn_smoke(wp, 0, 1.65, 1.5, kick_vel * 0.25, 2.2)
+	vfx.spawn_debris(wp, v.vel * 0.45 + kick_vel, 6, true)
+	severed_parts.append({
+		"node": deb_node, "pos": wp,
+		"vel": v.vel * 0.72 + kick_vel,
+		"ang": Vector3(randf_range(-5.5, 5.5), randf_range(-4.5, 4.5), randf_range(-7.5, 7.5)),
+		"life": 18.0, "smoke_cd": 0.0
+	})
+	v.update_damage_shader()
+
+
+func _step_jet_fires_and_debris(dt: float) -> void:
+	var tm := Time.get_ticks_msec() * 0.001
+	for j_raw in jets:
+		var j: AircraftSpecs.Jet = j_raw
+		if j.state == "dead" or j.fire_spots.is_empty():
+			continue
+		var is_flying: bool = (j.state == "flying")
+		for fi in range(j.fire_spots.size() - 1, -1, -1):
+			var fsp: Dictionary = j.fire_spots[fi]
+			var zone := String(fsp["zone"])
+			var life_v := float(fsp["life"])
+			# Cutting throttle to idle helps starve & extinguish an engine fire (real life / War Thunder!)
+			var decay := 1.0
+			if is_flying and (zone == "engine_l" or zone == "engine_r") and j.throttle < 0.25:
+				decay = 3.2
+			life_v -= dt * decay
+			fsp["life"] = life_v
+			var intens := float(fsp["intensity"]) * clampf(life_v / 3.0, 0.25, 1.0)
+			var fn: Node3D = fsp.get("node", null)
+			var out_c: Node3D = fsp.get("outer", null)
+			var cor_c: Node3D = fsp.get("core", null)
+			var ph := float(fsp["phase"])
+			if life_v <= 0.0 and is_flying:
+				if fn != null and is_instance_valid(fn):
+					fn.queue_free()
+				j.fire_spots.remove_at(fi)
+				if j.is_player:
+					_show_banner("✓ ПОЖАР ПОТУШЕН!", Color(0.32, 0.96, 0.58), 2.2)
+				continue
+			if out_c != null and is_instance_valid(out_c):
+				var flk := 0.84 + 0.24 * sin(tm * 24.0 + ph) + 0.12 * cos(tm * 39.0 + ph * 1.7)
+				var len_s := (2.9 + clampf(j.speed / 160.0, 0.4, 2.0)) * intens * flk
+				out_c.scale = Vector3(0.64 * intens * (0.9 + 0.16 * flk), len_s, 0.54 * intens)
+				out_c.position = Vector3(0.0, 0.0, len_s * 0.32)
+			if cor_c != null and is_instance_valid(cor_c):
+				var flk2 := 0.86 + 0.20 * cos(tm * 31.0 + ph)
+				var len_c := (1.55 + clampf(j.speed / 280.0, 0.25, 1.0)) * intens * flk2
+				cor_c.scale = Vector3(0.36 * intens, len_c, 0.30 * intens)
+				cor_c.position = Vector3(0.0, 0.0, len_c * 0.26)
+			# Billowing dense black soot trail directly from the EXACT burning local coordinate!
+			fsp["smoke_cd"] = float(fsp["smoke_cd"]) - dt
+			if float(fsp["smoke_cd"]) <= 0.0:
+				fsp["smoke_cd"] = 0.045 if (j.is_player or j.state == "dying") else 0.078
+				var wp := j.pos + j.rot * (Vector3(fsp["local"]) + Vector3(0.0, 0.0, 2.4 * intens))
+				vfx.spawn_smoke(wp, 1, randf_range(1.15, 1.95) * intens, randf_range(2.6, 4.4), Vector3(randf_range(-4, 4), 6.5, randf_range(-4, 4)), 2.35)
+			# Active fire slowly damages airframe HP
+			if is_flying and net_mode != "client":
+				j.hp = maxf(1.0, j.hp - (1.85 * intens) * dt)
+
+	# Step spinning tumbling severed wings / tail fins until desert impact!
+	for si in range(severed_parts.size() - 1, -1, -1):
+		var sd: Dictionary = severed_parts[si]
+		sd["life"] = float(sd["life"]) - dt
+		var vel: Vector3 = sd["vel"]
+		vel *= exp(-0.26 * dt) # strong flat-plate tumbling aerodynamic drag!
+		vel.y -= 28.0 * dt
+		var pos: Vector3 = Vector3(sd["pos"]) + vel * dt
+		sd["vel"] = vel; sd["pos"] = pos
+		var dn: Node3D = sd["node"]
+		if dn != null and is_instance_valid(dn):
+			dn.position = pos
+			var av: Vector3 = sd["ang"]
+			dn.rotate_object_local(Vector3.RIGHT, av.x * dt)
+			dn.rotate_object_local(Vector3.UP, av.y * dt)
+			dn.rotate_object_local(Vector3.FORWARD, av.z * dt)
+		sd["smoke_cd"] = float(sd["smoke_cd"]) - dt
+		if float(sd["smoke_cd"]) <= 0.0:
+			sd["smoke_cd"] = 0.068
+			vfx.spawn_smoke(pos, 1, randf_range(0.75, 1.35), 2.1, Vector3(0, 4.0, 0), 2.0)
+		var gy := maxf(0.0, WorldBuilder.terrain_height(pos.x, pos.z))
+		var hit_d_str := bool(WorldBuilder.check_point_collision(pos, 1.6)["hit"])
+		if pos.y <= gy + 1.0 or hit_d_str or float(sd["life"]) <= 0.0:
+			if pos.y <= gy + 2.0 or hit_d_str:
+				var puff_y := pos.y if hit_d_str else (gy + 1.5)
+				vfx.spawn_smoke(Vector3(pos.x, puff_y, pos.z), 4, 2.2, 2.6, Vector3(0, 12.0, 0), 2.5)
+				vfx.spawn_smoke(Vector3(pos.x, puff_y + 0.3, pos.z), 1, 1.8, 3.2, Vector3(0, 10.0, 0), 2.2)
+			if dn != null and is_instance_valid(dn):
+				dn.queue_free()
+			severed_parts.remove_at(si)
+
+
 func _damage_jet(v: AircraftSpecs.Jet, dmg: float, hit_pos: Vector3 = Vector3.ZERO) -> void:
 	if net_mode == "client":
 		return
@@ -1835,42 +2701,157 @@ func _damage_jet(v: AircraftSpecs.Jet, dmg: float, hit_pos: Vector3 = Vector3.ZE
 	v.hp -= eff_dmg
 	v.damage_flash = minf(1.0, v.damage_flash + clampf(eff_dmg / 45.0, 0.28, 0.90))
 
-	# Localized subsystem degradation!
-	var frac := clampf(dmg / maxf(1.0, v.max_hp), 0.04, 0.85)
-	var local_hit := v.rot.inverse() * (hit_pos - v.pos) if hit_pos != Vector3.ZERO else Vector3(randf_range(-5, 5), 0.0, randf_range(-4, 6))
+	# Convert world impact point into EXACT aircraft local space & SNAP onto REAL .obj metal skin!
+	# (Proximity missile detonations 25..42 m out in open sky project cleanly onto the blast-facing wing/fuselage/tail — ZERO floating damage or fires!)
+	var hs := maxf(6.5, absf(v.wingtip_local.x))
+	var raw_local := v.rot.inverse() * (hit_pos - v.pos) if hit_pos != Vector3.ZERO else Vector3(randf_range(-hs * 0.72, hs * 0.72), randf_range(-0.3, 1.4), randf_range(-5.5, 8.5))
+	var local_hit := builder.snap_hit_to_surface(v.spec, raw_local)
+	# Never place new damage/fire on already-severed phantom outer wing or tail geometry!
+	if v.wing_l_torn and local_hit.x < -(v.wing_l_cut * v.model_scale):
+		var cxl := -(v.wing_l_cut * v.model_scale)
+		var wsl_c := builder.get_wing_slice(v.spec, cxl)
+		local_hit = Vector3(cxl, float(wsl_c["y_mid"]), float(wsl_c["z_mid"])) if bool(wsl_c["ok"]) else Vector3(cxl, local_hit.y, local_hit.z)
+	elif v.wing_r_torn and local_hit.x > (v.wing_r_cut * v.model_scale):
+		var cxr := v.wing_r_cut * v.model_scale
+		var wsr_c := builder.get_wing_slice(v.spec, cxr)
+		local_hit = Vector3(cxr, float(wsr_c["y_mid"]), float(wsr_c["z_mid"])) if bool(wsr_c["ok"]) else Vector3(cxr, local_hit.y, local_hit.z)
+	elif v.tail_torn and local_hit.z > (v.tail_cut * v.model_scale) and local_hit.y > 0.42:
+		var ctz := v.tail_cut * v.model_scale
+		var tsl_c := builder.get_tail_slice(v.spec, ctz)
+		local_hit = Vector3(tsl_c["pos"]) if bool(tsl_c["ok"]) else Vector3(local_hit.x, local_hit.y, ctz)
+
+	# Stamp localized charred impact crater + molten rim ONLY at the hit spot!
+	var crater_r := clampf(0.85 + (dmg / 65.0) * 1.45, 0.90, 3.35)
+	v.record_hit_spot(local_hit, crater_r)
+
+	var ac_id := String(v.spec.get("id", ""))
+	# Authentic 1:1 structural toughness (A-10C & Su-25SM armored titanium spars resist snapping!)
+	var spar_armor := 0.58 if ac_id in ["a10c", "su25"] else (1.22 if ac_id in ["mig21", "f16c"] else 1.0)
+	var single_eng := ac_id in ["mig21", "f16c", "f35"]
+	var frac := clampf(dmg / maxf(1.0, v.max_hp), 0.05, 0.92) * spar_armor
 	var warn_msg := ""
-	if local_hit.x < -1.8:
-		v.sub_wing_l = maxf(0.15, v.sub_wing_l - frac * 1.15)
-		warn_msg = "⚠ ПОВРЕЖДЕНО ЛЕВОЕ КРЫЛО · ПОТЕРЯ ПОДЪЁМНОЙ СИЛЫ И КРЕН!"
-	elif local_hit.x > 1.8:
-		v.sub_wing_r = maxf(0.15, v.sub_wing_r - frac * 1.15)
-		warn_msg = "⚠ ПОВРЕЖДЕНО ПРАВОЕ КРЫЛО · ПОТЕРЯ ПОДЪЁМНОЙ СИЛЫ И КРЕН!"
-	elif local_hit.z > 1.8:
-		v.sub_engine = maxf(0.18, v.sub_engine - frac * 1.25)
-		v.sub_controls = maxf(0.22, v.sub_controls - frac * 0.55)
-		warn_msg = "⚠ ПОВРЕЖДЁН ДВИГАТЕЛЬ (%d%%) · ПАДЕНИЕ ТЯГИ!" % int(v.sub_engine * 100.0)
+	var fatal_rip := false
+	var hit_zone := "fuselage"
+
+	if local_hit.x < -1.95:
+		hit_zone = "wing_l"
+		v.sub_wing_l = maxf(0.0, v.sub_wing_l - frac * 1.28)
+		if dmg >= 28.0 and randf() < 0.55:
+			v.fuel_leak = minf(1.4, v.fuel_leak + 0.42)
+			v.fuel_leak_pos = local_hit
+		if (dmg >= 55.0 or v.sub_wing_l < 0.45) and randf() < 0.65:
+			_attach_localized_fire(v, local_hit, "wing_l", clampf(0.75 + dmg / 140.0, 0.75, 1.45), 18.0)
+		var can_snap_l := (not v.wing_l_torn) and (v.sub_wing_l <= 0.16 or (dmg >= 78.0 * (1.0 / spar_armor) and absf(local_hit.x) > hs * 0.42 and v.sub_wing_l < 0.54))
+		if can_snap_l:
+			var cx_l := clampf(absf(local_hit.x), hs * 0.34, hs * 0.66)
+			_rip_aircraft_part(v, "wing_l", cx_l)
+			if v.wing_r_torn or cx_l < hs * 0.40:
+				fatal_rip = true
+				warn_msg = "💥 ЛЕВОЕ КРЫЛО ОТОРВАНО У КОРНЯ — КАТАПУЛЬТИРУЙТЕСЬ [K]!"
+			else:
+				warn_msg = "⚠ ОТОРВАНА КОНСОЛЬ ЛЕВОГО КРЫЛА! СИЛЬНЫЙ КРЕН ВЛЕВО!"
+		else:
+			warn_msg = "⚠ ПРОБИТО ЛЕВОЕ КРЫЛО (%d%%) · КРЕН ВЛЕВО!" % int(v.sub_wing_l * 100.0)
+	elif local_hit.x > 1.95:
+		hit_zone = "wing_r"
+		v.sub_wing_r = maxf(0.0, v.sub_wing_r - frac * 1.28)
+		if dmg >= 28.0 and randf() < 0.55:
+			v.fuel_leak = minf(1.4, v.fuel_leak + 0.42)
+			v.fuel_leak_pos = local_hit
+		if (dmg >= 55.0 or v.sub_wing_r < 0.45) and randf() < 0.65:
+			_attach_localized_fire(v, local_hit, "wing_r", clampf(0.75 + dmg / 140.0, 0.75, 1.45), 18.0)
+		var can_snap_r := (not v.wing_r_torn) and (v.sub_wing_r <= 0.16 or (dmg >= 78.0 * (1.0 / spar_armor) and absf(local_hit.x) > hs * 0.42 and v.sub_wing_r < 0.54))
+		if can_snap_r:
+			var cx_r := clampf(absf(local_hit.x), hs * 0.34, hs * 0.66)
+			_rip_aircraft_part(v, "wing_r", cx_r)
+			if v.wing_l_torn or cx_r < hs * 0.40:
+				fatal_rip = true
+				warn_msg = "💥 ПРАВОЕ КРЫЛО ОТОРВАНО У КОРНЯ — КАТАПУЛЬТИРУЙТЕСЬ [K]!"
+			else:
+				warn_msg = "⚠ ОТОРВАНА КОНСОЛЬ ПРАВОГО КРЫЛА! СИЛЬНЫЙ КРЕН ВПРАВО!"
+		else:
+			warn_msg = "⚠ ПРОБИТО ПРАВОЕ КРЫЛО (%d%%) · КРЕН ВПРАВО!" % int(v.sub_wing_r * 100.0)
+	elif local_hit.z > 4.2 and local_hit.y > 0.42:
+		hit_zone = "tail"
+		v.sub_tail = maxf(0.0, v.sub_tail - frac * 1.35)
+		v.sub_controls = maxf(0.18, v.sub_controls - frac * 0.85)
+		if v.sub_tail <= 0.15 and not v.tail_torn:
+			_rip_aircraft_part(v, "tail", local_hit.z)
+			warn_msg = "💥 ОТОРВАН ХВОСТ / КИЛЬ! ПОТЕРЯ СТАБИЛЬНОСТИ!"
+		else:
+			if dmg >= 48.0:
+				_attach_localized_fire(v, local_hit, "tail", 0.92, 15.0)
+			warn_msg = "⚠ ПОВРЕЖДЕНО ОПЕРЕНИЕ / КИЛЬ (%d%%) · РАСКАЧКА!" % int(v.sub_tail * 100.0)
+	elif local_hit.z > 2.2:
+		if single_eng:
+			hit_zone = "engine_l"
+			v.sub_engine_l = maxf(0.10, v.sub_engine_l - frac * 1.25)
+			v.sub_engine_r = v.sub_engine_l
+			v.sub_engine = v.sub_engine_l
+			if dmg >= 36.0 or v.sub_engine < 0.55:
+				_attach_localized_fire(v, builder.get_engine_fire_pos(v.spec, 0), "engine_l", 1.15, 20.0)
+				warn_msg = "🔥 ПОЖАР ДВИГАТЕЛЯ (%d%%) · СБРОСЬТЕ ТЯГУ!" % int(v.sub_engine * 100.0)
+			else:
+				warn_msg = "⚠ ПОВРЕЖДЁН ДВИГАТЕЛЬ (%d%%) · ПАДЕНИЕ ТЯГИ!" % int(v.sub_engine * 100.0)
+		elif local_hit.x <= 0.0:
+			hit_zone = "engine_l"
+			v.sub_engine_l = maxf(0.0, v.sub_engine_l - frac * 1.45)
+			v.sub_engine = (v.sub_engine_l + v.sub_engine_r) * 0.5
+			if dmg >= 34.0 or v.sub_engine_l < 0.55:
+				_attach_localized_fire(v, builder.get_engine_fire_pos(v.spec, -1), "engine_l", 1.12, 20.0)
+				warn_msg = "🔥 ПОЖАР ЛЕВОГО ДВИГАТЕЛЯ (%d%%) · УВОД ВЛЕВО!" % int(v.sub_engine_l * 100.0)
+			else:
+				warn_msg = "⚠ ПОВРЕЖДЁН ЛЕВЫЙ ДВИГАТЕЛЬ (%d%%)!" % int(v.sub_engine_l * 100.0)
+		else:
+			hit_zone = "engine_r"
+			v.sub_engine_r = maxf(0.0, v.sub_engine_r - frac * 1.45)
+			v.sub_engine = (v.sub_engine_l + v.sub_engine_r) * 0.5
+			if dmg >= 34.0 or v.sub_engine_r < 0.55:
+				_attach_localized_fire(v, builder.get_engine_fire_pos(v.spec, 1), "engine_r", 1.12, 20.0)
+				warn_msg = "🔥 ПОЖАР ПРАВОГО ДВИГАТЕЛЯ (%d%%) · УВОД ВПРАВО!" % int(v.sub_engine_r * 100.0)
+			else:
+				warn_msg = "⚠ ПОВРЕЖДЁН ПРАВЫЙ ДВИГАТЕЛЬ (%d%%)!" % int(v.sub_engine_r * 100.0)
+		v.sub_controls = maxf(0.22, v.sub_controls - frac * 0.35)
+	elif local_hit.z < -2.6:
+		hit_zone = "nose"
+		v.sub_nose = maxf(0.15, v.sub_nose - frac * 1.25)
+		warn_msg = "⚠ ПОВРЕЖДЕНА НОСОВАЯ РЛС (%d%%)!" % int(v.sub_nose * 100.0)
 	else:
-		v.sub_controls = maxf(0.20, v.sub_controls - frac * 0.95)
-		v.sub_engine = maxf(0.25, v.sub_engine - frac * 0.50)
-		if dmg >= 16.0 and randf() < 0.42:
+		v.sub_controls = maxf(0.20, v.sub_controls - frac * 0.90)
+		if dmg >= 18.0 and randf() < 0.45:
 			v.fuel_leak = minf(1.35, v.fuel_leak + 0.48)
-			warn_msg = "⚠ ПРОБИТ ТОПЛИВНЫЙ БАК И ГИДРАВЛИКА! ВОЗВРАЩАЙТЕСЬ НА ВПП!"
+			v.fuel_leak_pos = local_hit
+			warn_msg = "⚠ ПРОБИТ ФЮЗЕЛЯЖНЫЙ БАК! УТЕЧКА ТОПЛИВА!"
 		else:
 			warn_msg = "⚠ ПОВРЕЖДЕНА ГИДРАВЛИКА (%d%%) · ТУГОЕ УПРАВЛЕНИЕ!" % int(v.sub_controls * 100.0)
+		if dmg >= 62.0:
+			_attach_localized_fire(v, local_hit, "fuselage", 1.0, 18.0)
 
 	v.update_damage_shader()
-	if v.is_player and v.hp > 0.0:
-		shake_mag = maxf(shake_mag, clampf(dmg / 90.0, 0.14, 0.45))
+	if v.is_player and v.hp > 0.0 and not fatal_rip:
+		shake_mag = maxf(shake_mag, clampf(dmg / 82.0, 0.14, 0.52))
 		if sub_warn_cd <= 0.0 and warn_msg != "":
-			sub_warn_cd = 2.4
-			_show_banner(warn_msg, Color(1.0, 0.36, 0.22), 2.8)
+			sub_warn_cd = 1.8
+			_show_banner(warn_msg, Color(1.0, 0.36, 0.18), 2.8)
 
-	if v.hp <= 0.0:
+	if v.hp <= 0.0 or fatal_rip:
 		v.hp = 0.0; v.state = "dying"; v.cobra_phase = 0
-		v.dying_timer = 5.2
-		v.spin_rate = randf_range(2.5, 4.4) * (1.0 if randf() < 0.5 else -1.0)
-		_spawn_expl_with_sfx(v.pos, 2.0, true, false, false)
-		vfx.spawn_debris(v.pos, v.vel, 6, false)
+		v.dying_timer = 16.0
+		v.ai_ejected = false; v.crash_fire_cd = 0.0
+		# Dramatic realistic structural kill: snap off the hit wing or tail on heavy impact!
+		if not v.wing_l_torn and not v.wing_r_torn and not v.tail_torn and dmg < 5000.0:
+			if hit_zone == "wing_l" or (local_hit.x < -0.5 and randf() < 0.72):
+				_rip_aircraft_part(v, "wing_l", maxf(hs * 0.38, absf(local_hit.x)))
+			elif hit_zone == "wing_r" or (local_hit.x > 0.5 and randf() < 0.72):
+				_rip_aircraft_part(v, "wing_r", maxf(hs * 0.38, absf(local_hit.x)))
+			elif hit_zone == "tail" or randf() < 0.55:
+				_rip_aircraft_part(v, "tail", 6.8)
+		if v.fire_spots.is_empty():
+			_attach_localized_fire(v, local_hit, hit_zone, 1.35, 22.0)
+		var spin_dir := -1.0 if v.wing_l_torn else (1.0 if v.wing_r_torn else (1.0 if randf() < 0.5 else -1.0))
+		v.spin_rate = randf_range(2.2, 4.1) * spin_dir
+		_spawn_expl_with_sfx(hit_pos if hit_pos != Vector3.ZERO else v.pos, 2.25, true, false, false)
+		vfx.spawn_debris(v.pos, v.vel, 10, false)
 
 		var efac := "US" if v.faction == "RU" else "RU"
 		score[efac] = int(score[efac]) + 1
@@ -1901,21 +2882,175 @@ func _damage_jet(v: AircraftSpecs.Jet, dmg: float, hit_pos: Vector3 = Vector3.ZE
 
 
 func _step_dying_jet(j: AircraftSpecs.Jet, dt: float) -> void:
+	# Dramatic War Thunder burning flat-spin / nose-down crash into the desert floor!
 	j.dying_timer -= dt
-	j.pitch = lerpf(j.pitch, -1.08, 1.0 - exp(-1.6 * dt))
+	j.pitch = lerpf(j.pitch, -0.96, 1.0 - exp(-0.85 * dt))
 	j.bank += j.spin_rate * dt
-	j.yaw += j.spin_rate * 0.35 * dt
+	j.yaw += j.spin_rate * 0.28 * dt
 	j.set_basis_from_euler(j.pitch, j.yaw, j.bank)
-	j.vel = j.forward() * (j.speed * 0.84) + Vector3(0.0, -48.0, 0.0)
+	j.speed = maxf(110.0, j.speed * exp(-0.08 * dt))
+	j.vel = j.forward() * (j.speed * 0.86) + Vector3(0.0, -56.0 - (16.0 - j.dying_timer) * 4.5, 0.0)
 	j.pos += j.vel * dt
-	j.smoke_cd -= dt
-	if j.smoke_cd <= 0.0:
-		j.smoke_cd = 0.05
-		vfx.spawn_smoke(j.pos, 1, 2.3, 2.4, Vector3(0, 8, 0), 2.2)
+	if j.root != null and is_instance_valid(j.root):
+		j.root.position = j.pos
+		j.root.basis = j.rot
+
+	# Auto-eject AI pilot with a visible 16-gore orange/white parachute before ground impact!
+	if not j.ai_ejected and not j.is_player and j.dying_timer < 15.1 and j.pos.y > WorldBuilder.terrain_height(j.pos.x, j.pos.z) + 120.0:
+		j.ai_ejected = true
+		_spawn_ai_ejection_chute(j)
+
+	# Secondary sparks/debris flaking off burning zones (localized flame tongues + soot handled by _step_jet_fires_and_debris!)
+	j.crash_fire_cd -= dt
+	if j.crash_fire_cd <= 0.0:
+		j.crash_fire_cd = 0.14
+		var src_l: Vector3 = (j.fire_spots[0]["local"] as Vector3) if not j.fire_spots.is_empty() else Vector3(0.0, 0.0, 6.0)
+		var fpos := j.pos + j.rot * src_l
+		vfx.spawn_smoke(fpos, 1, randf_range(1.9, 3.1), randf_range(3.2, 5.2), Vector3(randf_range(-5, 5), 10.0, randf_range(-5, 5)), 2.55)
+		if randf() < 0.28:
+			vfx.spawn_debris(fpos, j.vel * 0.45 + Vector3(randf_range(-32, 32), randf_range(8, 35), randf_range(-32, 32)), 1, true)
+
 	var gy := maxf(0.0, WorldBuilder.terrain_height(j.pos.x, j.pos.z))
-	if j.pos.y <= gy + 10.0 or j.dying_timer <= 0.0:
-		_spawn_expl_with_sfx(j.pos, 3.0, true, j.pos.y <= gy + 18.0, j.pos.y <= gy + 18.0)
-		j.state = "dead"; j.root.visible = false
+	if j.pos.y <= gy + 9.0 or j.dying_timer <= 0.0:
+		var hit_g := j.pos.y <= gy + 24.0
+		var ipos := Vector3(j.pos.x, gy + 3.0, j.pos.z) if hit_g else j.pos
+		_spawn_expl_with_sfx(ipos, 4.4 if hit_g else 3.2, true, hit_g, hit_g)
+		vfx.spawn_debris(ipos + Vector3(0, 10, 0), j.vel * 0.25 + Vector3(0, 95, 0), 14, false)
+		j.state = "dead"
+		if j.root != null and is_instance_valid(j.root):
+			j.root.visible = false
+
+
+func _spawn_ai_ejection_chute(j: AircraftSpecs.Jet) -> void:
+	if ai_chutes.size() >= 10:
+		return
+	var r := Node3D.new()
+	r.position = j.pos + j.up_vec() * 14.0
+	var pb := AircraftBuilder.build_detailed_pilot_and_seat(j.faction)
+	var seat_n: Node3D = pb["seat"]
+	seat_n.visible = false
+	r.add_child(pb["root"])
+	var ch := AircraftBuilder.build_parachute_canopy()
+	ch.position = Vector3(0.0, 0.85, 0.0)
+	ch.scale = Vector3(0.2, 0.2, 0.2)
+	r.add_child(ch)
+	r.scale = Vector3(1.85, 1.85, 1.85)
+	world_root.add_child(r)
+	vfx.spawn_smoke(j.pos + j.up_vec() * 6.0, 0, 2.0, 1.8, Vector3(0, 16, 0), 2.2)
+	ai_chutes.append({"root": r, "chute": ch, "pos": r.position, "vel": j.vel * 0.20 + Vector3(0, 32.0, 0), "age": 0.0})
+
+
+func _step_living_desert(dt: float) -> void:
+	# 1. 168 GPU-instanced live INDESTRUCTIBLE 3D highway vehicles (KamAZ, Stryker 8x8, HMMWV, pickup — 4 draw calls!)
+	if not traffic_mms.is_empty() and not traffic_list.is_empty():
+		for i in range(traffic_list.size()):
+			var tv: Dictionary = traffic_list[i]
+			var t := float(tv["t"]) + (float(tv["spd"]) * float(tv["sign"]) * dt) / float(tv["len"])
+			if t > 1.0: t = 0.0
+			elif t < 0.0: t = 1.0
+			tv["t"] = t
+			var d2: Vector2 = tv["d2"]
+			var sgn := float(tv["sign"])
+			var p2: Vector2 = (tv["a"] as Vector2).lerp(tv["b"], t) + (tv["perp"] as Vector2)
+			var py := WorldBuilder.road_surface_y(p2.x, p2.y)
+			var py_f := WorldBuilder.road_surface_y(p2.x + d2.x * sgn * 5.0, p2.y + d2.y * sgn * 5.0)
+			var pitch_s := clampf(atan2(py_f - py, 5.0), -0.32, 0.32)
+			var vt := int(tv["vtype"])
+			if vt >= 0 and vt < traffic_mms.size():
+				var bs := Basis(Vector3.UP, float(tv["yaw"])) * Basis(Vector3.RIGHT, pitch_s)
+				(traffic_mms[vt] as MultiMesh).set_instance_transform(int(tv["slot"]), Transform3D(bs.scaled(tv["sc"]), Vector3(p2.x, py + 0.04, p2.y)))
+
+	# 2. Patrolling desert-camo MBT tank columns + rolling dusty sand trails
+	var spawn_tank_dust := false
+	ambient_dust_cd -= dt
+	if ambient_dust_cd <= 0.0:
+		ambient_dust_cd = 0.36
+		spawn_tank_dust = true
+	for gt in ground_targets:
+		if bool(gt.get("alive", false)) and bool(gt.get("moving", false)):
+			var pa: Vector2 = gt["patrol_a"]; var pb: Vector2 = gt["patrol_b"]
+			var slen := maxf(1.0, pa.distance_to(pb))
+			var pt := float(gt["patrol_t"]) + (float(gt["move_spd"]) * float(gt["patrol_dir"]) * dt) / slen
+			if pt >= 0.96: pt = 0.96; gt["patrol_dir"] = -1.0
+			elif pt <= 0.04: pt = 0.04; gt["patrol_dir"] = 1.0
+			gt["patrol_t"] = pt
+			var p2 := pa.lerp(pb, pt) + (gt["lat_off"] as Vector2)
+			var gy := maxf(4.0, WorldBuilder.terrain_height(p2.x, p2.y))
+			gt["pos"] = Vector3(p2.x, gy + 3.2, p2.y)
+			var tn: Node3D = gt["node"]
+			var d2 := (pb - pa).normalized() * float(gt["patrol_dir"])
+			if tn != null and is_instance_valid(tn):
+				tn.position = Vector3(p2.x, gy, p2.y)
+				tn.rotation.y = atan2(-d2.x, -d2.y)
+			if spawn_tank_dust and (gt["pos"] as Vector3).distance_squared_to(cam.position) < 9500.0 * 9500.0:
+				var back_p := Vector3(p2.x - d2.x * 8.0, gy + 2.2, p2.y - d2.y * 8.0)
+				vfx.spawn_smoke(back_p, 4, randf_range(1.6, 2.7), randf_range(2.6, 4.2), Vector3(14.0, 2.8, 5.0), 2.8)
+
+	# 2b. Blazing dry desert jet-wash sand kick-up behind low-flying / runway jets + tarmac dust gusts!
+	dust_wash_cd -= dt
+	if dust_wash_cd <= 0.0:
+		dust_wash_cd = 0.075
+		if player_jet != null and player_jet.state != "dead":
+			var p_gnd := maxf(18.0, WorldBuilder.terrain_height(player_jet.pos.x, player_jet.pos.z))
+			var p_agl := player_jet.pos.y - p_gnd
+			if p_agl < 135.0 and (player_jet.throttle > 0.25 or player_jet.speed > 45.0):
+				var prox := clampf(1.0 - p_agl / 135.0, 0.0, 1.0)
+				var pwr := clampf(player_jet.throttle + (0.65 if player_jet.afterburner else 0.0), 0.25, 1.65)
+				var back_v: Vector3 = -player_jet.forward()
+				var right_v: Vector3 = player_jet.right_vec()
+				var wash_cnt := 2 if (player_jet.afterburner or p_agl < 42.0) else 1
+				for wi in range(wash_cnt):
+					var side := (1.0 if wi == 0 else -1.0) * randf_range(2.2, 10.0 + (1.0 - prox) * 14.0)
+					var wpos := Vector3(
+						player_jet.pos.x + back_v.x * randf_range(16.0, 32.0) + right_v.x * side,
+						p_gnd + randf_range(1.4, 4.8),
+						player_jet.pos.z + back_v.z * randf_range(16.0, 32.0) + right_v.z * side
+					)
+					var wvel := Vector3(
+						back_v.x * 26.0 * pwr + right_v.x * side * 1.4 + 12.0,
+						randf_range(3.5, 10.5) * prox * pwr,
+						back_v.z * 26.0 * pwr + right_v.z * side * 1.4 + 4.0
+					)
+					vfx.spawn_smoke(wpos, 4, randf_range(2.1, 4.2) * (0.65 + 0.55 * prox) * minf(pwr, 1.35), randf_range(1.8, 3.2), wvel, 2.75)
+	if spawn_tank_dust and cam != null:
+		var c_gnd := maxf(18.0, WorldBuilder.terrain_height(cam.position.x, cam.position.z))
+		if cam.position.y - c_gnd < 320.0:
+			# Ambient wind-swept ground dust wisps drifting across desert tarmac & plains
+			var ang := randf_range(0.0, TAU)
+			var dist := randf_range(42.0, 185.0)
+			var dp := Vector3(cam.position.x + cos(ang) * dist, c_gnd + randf_range(1.2, 5.5), cam.position.z + sin(ang) * dist)
+			vfx.spawn_smoke(dp, 4, randf_range(3.2, 6.2), randf_range(3.6, 5.6), Vector3(19.0, randf_range(0.4, 2.0), 6.5), 1.95)
+
+	# 3. Drifting oil refinery gas-flare dark smoke plumes
+	if not flare_positions.is_empty():
+		flare_smoke_cd -= dt
+		if flare_smoke_cd <= 0.0:
+			flare_smoke_cd = 0.42
+			for fp in flare_positions:
+				if (fp as Vector3).distance_squared_to(cam.position) < 28000.0 * 28000.0:
+					vfx.spawn_smoke(fp + Vector3(0, 6.0, 0), 1, 2.8, 5.2, Vector3(11.0, 18.0, 4.0), 2.4)
+
+	# 4. AI ejected rescue parachutes descending peacefully to the desert sand
+	for ci in range(ai_chutes.size() - 1, -1, -1):
+		var ac: Dictionary = ai_chutes[ci]
+		var age := float(ac["age"]) + dt
+		ac["age"] = age
+		var ch: Node3D = ac["chute"]
+		var r: Node3D = ac["root"]
+		if r == null or not is_instance_valid(r):
+			ai_chutes.remove_at(ci); continue
+		var infl := clampf(age / 0.85, 0.15, 1.0)
+		ch.scale = Vector3(infl, infl, infl)
+		var vel: Vector3 = ac["vel"]
+		vel.x *= exp(-1.8 * dt); vel.z *= exp(-1.8 * dt)
+		vel.y = lerpf(vel.y, -7.2, 1.0 - exp(-2.5 * dt))
+		var pos: Vector3 = (ac["pos"] as Vector3) + vel * dt
+		var gy := maxf(0.0, WorldBuilder.terrain_height(pos.x, pos.z))
+		if pos.y <= gy + 1.0 or age > 75.0:
+			r.queue_free(); ai_chutes.remove_at(ci); continue
+		ac["pos"] = pos; ac["vel"] = vel
+		r.position = pos
+		r.rotation = Vector3(sin(age * 1.4) * 0.11, 0.0, cos(age * 1.1) * 0.09)
 
 
 # ---------- Smart AI Squadron 7v7 ----------
@@ -2129,20 +3264,28 @@ func _update_pilot_camera_and_audio(p: AircraftSpecs.Jet, dt: float) -> void:
 
 	var base_fov := 62.0 if p.airbrake else lerpf(64.0, 73.0, spd_r * (1.0 if p.afterburner else 0.55))
 	if p.cobra_phase != 0:
-		base_fov = 75.0
+		base_fov = lerpf(75.5, 80.5, clampf((absf(p.aoa_rad) - 0.70) / 1.35, 0.0, 1.0))
 	if zoom_held:
 		base_fov = 26.0
 	cam.fov = lerpf(cam.fov, base_fov, 1.0 - exp(-7.5 * dt))
 
 	p.root.visible = (cam_mode != 2)
 
-	# Rock-steady silky camera: subtle organic sinusoidal rumble ONLY on real hits, stall, or runway roll!
+	# Rock-steady camera in cruise, with visceral multi-frequency aerodynamic vortex buffet during deep Pugachev's Cobra!
 	var rwy_r := 0.025 * clampf(p.speed / 150.0, 0.0, 1.0) if (p.state == "runway" or p.state == "servicing") else 0.0
-	var stall_r := p.stall_factor * 0.065
-	var cobra_r := 0.045 if p.cobra_phase != 0 else 0.0
-	var cam_sh := minf(0.28, rwy_r + stall_r + cobra_r + shake_mag * 0.34)
+	var stall_r := p.stall_factor * 0.085
+	var cobra_r := 0.0
+	if p.cobra_phase != 0:
+		var c_int := clampf((absf(p.aoa_rad) - 0.65) / 1.15, 0.25, 1.0) * clampf(p.speed / 180.0, 0.45, 1.35)
+		cobra_r = (0.34 if p.cobra_phase == 2 else 0.21) * c_int
+	var cam_sh := minf(0.56, rwy_r + stall_r + cobra_r + shake_mag * 0.38)
 	var t_sh := Time.get_ticks_msec() * 0.001
-	var sh := Vector3(sin(t_sh * 21.0) * 0.65 + sin(t_sh * 13.3) * 0.35, cos(t_sh * 18.2) * 0.65 + sin(t_sh * 10.7) * 0.35, 0.0) * cam_sh
+	var hf := 1.0 if p.cobra_phase == 0 else 1.55
+	var sh := Vector3(
+		sin(t_sh * 23.0 * hf) * 0.52 + sin(t_sh * 13.7 * hf) * 0.30 + cos(t_sh * 41.3) * (0.18 if p.cobra_phase != 0 else 0.0),
+		cos(t_sh * 19.4 * hf) * 0.52 + sin(t_sh * 11.1 * hf) * 0.30 + sin(t_sh * 37.9) * (0.18 if p.cobra_phase != 0 else 0.0),
+		0.0
+	) * cam_sh
 
 	# Strict Cobra Camera Lock: freezes camera heading & level horizon from entry until FULL exit (no spinning/flipping!)
 	var high_aoa_man := p.maneuver_mode and (p.cobra_phase != 0 or p.aoa_rad > deg_to_rad(30.0))
@@ -2279,7 +3422,13 @@ func _apply_orbit_cam(p: AircraftSpecs.Jet, dist: float, dt: float, use_mouse: b
 	VfxPool.safe_look_at(cam, p.pos)
 
 
-# ---------- Playable SAM / AAA Operator Mode (Keyboard + Optional Mouse!) ----------
+# ---------- Playable 1:1 SAM / AAA Operator Mode (16 Real Systems · Full 84x84 km Roaming!) ----------
+func get_sam_radar_range_m() -> float:
+	if sam_spec.is_empty():
+		sam_spec = GroundBuilder.find_sam_spec(selected_faction, selected_sam_id)
+	return float(sam_spec.get("radar_km", 58.0)) * 1000.0
+
+
 func _step_player_sam(dt: float) -> void:
 	if player_sam == null or not bool(player_sam["alive"]):
 		sam_active = false
@@ -2291,30 +3440,45 @@ func _step_player_sam(dt: float) -> void:
 		return
 
 	var sam: Dictionary = player_sam
+	var sp: Dictionary = sam.get("sam_spec", sam_spec)
+	if sp.is_empty():
+		sp = GroundBuilder.find_sam_spec(selected_faction, selected_sam_id)
+	sam_spec = sp
 	var sam_pos: Vector3 = sam["pos"]
 	var sam_fac := String(sam["faction"])
 	sam_radar_sweep = wrapf(sam_radar_sweep + dt * 2.2, 0.0, TAU)
 	sam_fire_cd = maxf(0.0, sam_fire_cd - dt)
 	sam_gun_cd = maxf(0.0, sam_gun_cd - dt)
+	sam_dust_cd = maxf(0.0, sam_dust_cd - dt)
 
-	if int(sam_ammo["long"]) < 8 or int(sam_ammo["short"]) < 12:
+	var max_l := int(sp.get("long_ammo", 4))
+	var has_gun := bool(sp.get("has_gun", false))
+	if sam_wpn != 0 and not (sam_wpn == 2 and has_gun):
+		sam_wpn = 0
+	var rld_s := float(sp.get("reload_s", 11.0))
+	var rld_batch := maxi(1, int(sp.get("reload_batch", 2)))
+	if int(sam_ammo["long"]) < max_l:
 		sam_reload_t += dt
-		if sam_reload_t >= 9.0:
+		if sam_reload_t >= rld_s:
 			sam_reload_t = 0.0
-			sam_ammo["long"] = mini(8, int(sam_ammo["long"]) + 2)
-			sam_ammo["short"] = mini(12, int(sam_ammo["short"]) + 3)
-			_play_sfx_bus("gear", -9.0, SettingsManager.BUS_ENV, 0.0)
-			_show_banner("ЗРК: ДОЗАРЯДКА ЗУР (+2 ДАЛЬНИЕ / +3 БЛ. БОЯ)!", Color(0.32, 0.96, 0.58), 2.2)
+			var prev_l := int(sam_ammo["long"])
+			var next_l := mini(max_l, prev_l + rld_batch)
+			sam_ammo["long"] = next_l
+			sam_ammo["short"] = 0
+			GroundBuilder.sync_sam_visual_ammo(sam, next_l, 0)
+			_play_sfx_bus("gear", -8.0, SettingsManager.BUS_ENV, 0.0)
+			_show_banner("%s: ДОЗАРЯДКА ЗУР (+%d %s · %d/%d)!" % [String(sp["name"]), next_l - prev_l, String(sp["long_name"]), next_l, max_l], Color(0.32, 0.96, 0.58), 2.2)
 
-	var zoom_now := sam_zoom or settings.is_action_held("camera_zoom") or (settings.mouse_fire_enabled and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
-	var turn_spd := 0.72 if zoom_now else 1.75
+	var hold_zoom := settings.is_action_held("camera_zoom") or (settings.mouse_fire_enabled and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+	var eff_tier := maxi(sam_zoom_tier, 2 if (sam_zoom or hold_zoom) else 0)
+	var slew_scale: float = float([1.95, 1.05, 0.48, 0.20][clampi(eff_tier, 0, 3)])
 
-	# Keyboard turret slew (roll/pitch keys!)
+	# Keyboard turret slew (full 360 deg yaw & -7..+85 deg overhead pitch!)
 	var ky := (1.0 if settings.is_action_held("roll_right") else 0.0) - (1.0 if settings.is_action_held("roll_left") else 0.0)
 	var kp := (1.0 if settings.is_action_held("pitch_down") else 0.0) - (1.0 if settings.is_action_held("pitch_up") else 0.0)
 	if absf(ky) > 0.01 or absf(kp) > 0.01:
-		sam_yaw = wrapf(sam_yaw - ky * turn_spd * dt, -PI, PI)
-		sam_pitch = clampf(sam_pitch + kp * turn_spd * 0.78 * dt, -0.04, 1.38)
+		sam_yaw = wrapf(sam_yaw - ky * slew_scale * dt, -PI, PI)
+		sam_pitch = clampf(sam_pitch + kp * slew_scale * 0.80 * dt, -0.12, 1.48)
 	elif settings.control_mode == "mouse_kb":
 		var vp := get_viewport().get_visible_rect().size
 		if vp.x > 1.0 and vp.y > 1.0:
@@ -2323,96 +3487,138 @@ func _step_player_sam(dt: float) -> void:
 			var ny := clampf((mp.y / vp.y - 0.5) * 2.0, -1.0, 1.0)
 			var dz_x := 0.0 if absf(nx) < 0.06 else (nx - signf(nx) * 0.06) / 0.94
 			var dz_y := 0.0 if absf(ny) < 0.06 else (ny - signf(ny) * 0.06) / 0.94
-			sam_yaw = wrapf(sam_yaw - dz_x * turn_spd * dt, -PI, PI)
-			sam_pitch = clampf(sam_pitch - dz_y * turn_spd * 0.78 * dt, -0.04, 1.38)
+			sam_yaw = wrapf(sam_yaw - dz_x * slew_scale * dt, -PI, PI)
+			sam_pitch = clampf(sam_pitch - dz_y * slew_scale * 0.80 * dt, -0.12, 1.48)
 
-	# Relocate tracked SAM chassis with Q/E or throttle keys
+	# UNLIMITED 84x84 KM DESERT MOVEMENT! (No 2.4 km leash — drive through cities, bridges & enemy rear!)
 	var mv_f := (1.0 if settings.is_action_held("throttle_up") else 0.0) - (1.0 if settings.is_action_held("throttle_down") else 0.0)
 	var mv_r := (1.0 if settings.is_action_held("yaw_right") else 0.0) - (1.0 if settings.is_action_held("yaw_left") else 0.0)
 	if absf(mv_f) > 0.01 or absf(mv_r) > 0.01:
 		var hf := Vector3(-sin(sam_yaw), 0.0, -cos(sam_yaw))
 		var hr := Vector3(cos(sam_yaw), 0.0, -sin(sam_yaw))
-		var nxt_p := sam_pos + (hf * mv_f + hr * mv_r).normalized() * 28.0 * dt
-		var hc: Vector3 = AircraftSpecs.BASE_RU if sam_fac == "RU" else AircraftSpecs.BASE_US
-		if Vector2(nxt_p.x - hc.x, nxt_p.z - hc.z).length() < 2400.0:
-			sam_pos = Vector3(nxt_p.x, maxf(2.0, WorldBuilder.terrain_height(nxt_p.x, nxt_p.z)) + 4.0, nxt_p.z)
-			sam["pos"] = sam_pos
+		var move_dir := (hf * mv_f + hr * mv_r).normalized()
+		var drv_spd := float(sp.get("move_spd", 26.0)) * 1.45
+		var nxt_p := sam_pos + move_dir * drv_spd * dt
+		nxt_p.x = clampf(nxt_p.x, -39500.0, 39500.0)
+		nxt_p.z = clampf(nxt_p.z, -39500.0, 39500.0)
+		var gy_pre := maxf(0.4, WorldBuilder.road_surface_y(nxt_p.x, nxt_p.z))
+		var resolved_xz := WorldBuilder.resolve_ground_circle(Vector2(nxt_p.x, nxt_p.z), gy_pre, 6.2, 8.5)
+		nxt_p.x = resolved_xz.x
+		nxt_p.z = resolved_xz.y
+		var gy := maxf(0.4, WorldBuilder.road_surface_y(nxt_p.x, nxt_p.z))
+		sam_pos = Vector3(nxt_p.x, gy + 4.0, nxt_p.z)
+		sam["pos"] = sam_pos
+		var tgt_hy := atan2(-move_dir.x, -move_dir.z)
+		sam_hull_yaw = wrapf(sam_hull_yaw + clampf(wrapf(tgt_hy - sam_hull_yaw, -PI, PI), -2.4 * dt, 2.4 * dt), -PI, PI)
+		sam["hull_yaw"] = sam_hull_yaw
+		if sam_dust_cd <= 0.0:
+			sam_dust_cd = 0.14
+			var perp := Vector3(-move_dir.z, 0.0, move_dir.x)
+			for side_s in [-3.2, 3.2]:
+				var dp := Vector3(sam_pos.x, gy + 1.4, sam_pos.z) - move_dir * 7.5 + perp * float(side_s)
+				vfx.spawn_smoke(dp, 4, randf_range(1.5, 2.6), randf_range(2.2, 3.6), -move_dir * 4.5 + Vector3(8.0, 2.6, 3.0), 2.45)
 
 	var sn: Node3D = sam["node"]
-	sn.position = sam_pos - Vector3(0, 4.0, 0)
+	sn.position = sam_pos - Vector3(0.0, 4.0, 0.0)
+	var vroot = sam.get("vroot", null)
+	if vroot != null and is_instance_valid(vroot):
+		(vroot as Node3D).rotation.y = sam_hull_yaw
 	var tnode = sam.get("turret_node", null)
 	if tnode != null and is_instance_valid(tnode):
-		(tnode as Node3D).rotation.y = sam_yaw
+		(tnode as Node3D).rotation.y = sam_yaw - sam_hull_yaw
+	var rnode = sam.get("radar_node", null)
+	if rnode != null and is_instance_valid(rnode) and sam_radar_on:
+		(rnode as Node3D).rotation.y += dt * 2.1
+	var gnode = sam.get("guns_node", null)
+	if gnode != null and is_instance_valid(gnode) and String(sp.get("launch_style", "")) != "vls_cold":
+		var sid_p := String(sp.get("id", ""))
+		if sid_p in ["bukm2", "pantsir", "tunguska", "hawk", "adats", "gepard", "osa", "crotale"]:
+			(gnode as Node3D).rotation.x = clampf(sam_pitch, -0.08, 1.32)
 
 	var aim_dir := Vector3(-sin(sam_yaw) * cos(sam_pitch), sin(sam_pitch), -cos(sam_yaw) * cos(sam_pitch)).normalized()
-	var cam_piv := sam_pos + Vector3(0.0, 10.5, 0.0)
+	var cam_piv := sam_pos + Vector3(0.0, 12.5, 0.0)
 
-	# Terrain-LOS-aware radar target lock
-	var best_t: AircraftSpecs.Jet = null; var best_ang := 0.25
-	if sam_radar_on and sam_wpn < 2:
-		var max_r := 17200.0 if sam_wpn == 0 else 8800.0
+	# Full theater-scale Terrain-LOS-aware radar target lock (up to 58 km for S-400 & Patriot GEM-T!)
+	var best_t: AircraftSpecs.Jet = null; var best_ang := 0.28
+	if sam_radar_on and sam_wpn == 0:
+		var max_r := float(sp.get("long_km", 42.0)) * 1000.0
 		for j in jets:
-			if j.faction == sam_fac or j.state != "flying" or _is_low_masked(j): continue
+			if j.faction == sam_fac or j.state != "flying": continue
+			var j_agl: float = float(j.pos.y) - maxf(0.0, WorldBuilder.terrain_height(j.pos.x, j.pos.z))
+			if j_agl < 95.0: continue
 			var d := sam_pos.distance_to(j.pos)
-			if d < max_r * pow(AircraftSpecs.effective_rcs(j), 1.45):
+			if d < max_r * pow(AircraftSpecs.effective_rcs(j), 0.55):
 				var ang := acos(clampf(aim_dir.dot((j.pos - cam_piv).normalized()), -1.0, 1.0))
-				if ang < best_ang and WorldBuilder.has_terrain_los(cam_piv, j.pos, 16, 4.0):
+				if ang < best_ang and WorldBuilder.has_terrain_los(cam_piv, j.pos, 18, 4.0):
 					best_ang = ang; best_t = j
 	if best_t != null:
 		if locked_target != best_t: locked_target = best_t; lock_progress = 0.0
-		lock_progress = minf(1.0, lock_progress + dt * (1.35 if sam_wpn == 0 else 1.85))
-		if lock_progress >= 0.75 and lock_beep_cd <= 0.0:
-			lock_beep_cd = 0.55; _play_sfx_bus("lock_tone", -10.0, SettingsManager.BUS_UI, 0.0)
+		lock_progress = minf(1.0, lock_progress + dt * 1.65)
+		if lock_progress >= 0.72 and lock_beep_cd <= 0.0:
+			lock_beep_cd = 0.48; _play_sfx_bus("sam_radar_lock", -8.5, SettingsManager.BUS_UI, 0.0)
 	else:
 		locked_target = null; lock_progress = 0.0
 
 	var want_fire := settings.is_action_held("fire_gun") or settings.is_action_held("fire_aam") or (settings.mouse_fire_enabled and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
 	if want_fire:
-		if sam_wpn == 2:
+		if sam_wpn == 2 and has_gun:
 			if sam_gun_cd <= 0.0:
-				sam_gun_cd = 0.055
-				var b_spd := 1750.0; var fd := aim_dir; var ba := 0.14
+				sam_gun_cd = float(sp.get("gun_cd", 0.055))
+				var g_rng := float(sp.get("gun_range", 4800.0))
+				var g_dmg := float(sp.get("gun_dmg", 24.0))
+				var b_spd := 1850.0; var fd := aim_dir; var ba := 0.16
 				for e in jets:
 					if e.faction == sam_fac or e.state != "flying": continue
 					var d := cam_piv.distance_to(e.pos)
-					if d > 60.0 and d < 4600.0:
+					if d > 50.0 and d < g_rng:
 						var lead: Vector3 = e.pos + e.vel * (d / b_spd)
 						var dr := (lead - cam_piv).normalized()
 						var ang := acos(clampf(aim_dir.dot(dr), -1.0, 1.0))
 						if ang < ba: ba = ang; fd = dr
-				vfx.spawn_bullet(cam_piv + fd * 9.0, fd * b_spd, sam_fac, 22.0, 2.8, null, true)
-				_play_sfx_bus("cannon", -9.0, SettingsManager.BUS_WEAPONS, 0.06)
+				vfx.spawn_bullet(cam_piv + fd * 9.5, fd * b_spd, sam_fac, g_dmg, g_rng / b_spd + 0.3, null, true)
+				_play_sfx_bus(String(sp.get("gun_sfx", "flak_35mm")), -7.5, SettingsManager.BUS_WEAPONS, 0.06)
 		elif sam_fire_cd <= 0.0:
-			var is_l := (sam_wpn == 0)
-			var key := "long" if is_l else "short"
-			if int(sam_ammo[key]) <= 0:
-				_show_banner("КАССЕТА ПУСТА — ИДЁТ АВТОДОЗАРЯДКА ЗУР!", Color(1.0, 0.65, 0.22), 1.8)
+			if int(sam_ammo["long"]) <= 0:
+				_show_banner("ПУСКОВАЯ ПУСТА (%s) — ИДЁТ ДОЗАРЯДКА!" % String(sp["long_name"]), Color(1.0, 0.65, 0.22), 1.8)
 				sam_fire_cd = 0.6
-			elif sam_radar_on and (locked_target == null or lock_progress < 0.75):
-				_show_banner("НЕТ ЗАХВАТА РЛС! НАВЕДИТЕ НА ЦЕЛЬ ВЫШЕ 200м (ИЛИ ЗСУ [3]!)", Color(1.0, 0.76, 0.24), 2.0)
+			elif sam_radar_on and (locked_target == null or lock_progress < 0.72):
+				var alt_hint := " ИЛИ ЗСУ [2]!" if has_gun else " ИЛИ ЗАСАДА [R]!"
+				_show_banner("НЕТ ЗАХВАТА РЛС! НАВЕДИТЕ НА ЦЕЛЬ (%.0f км, H>95м)%s" % [float(sp.get("long_km", 40.0)), alt_hint], Color(1.0, 0.76, 0.24), 2.0)
 				sam_fire_cd = 0.5
 			else:
-				sam_ammo[key] = int(sam_ammo[key]) - 1
-				sam_fire_cd = 1.55 if is_l else 0.90
-				_launch_sam_missile(cam_piv + Vector3(0, 4.5, 0), sam_fac, locked_target if sam_radar_on else null, is_l, true)
-				shake_mag = maxf(shake_mag, 0.18)
+				var new_cnt := int(sam_ammo["long"]) - 1
+				sam_ammo["long"] = new_cnt
+				sam_ammo["short"] = 0
+				sam_fire_cd = 1.25 if float(sp.get("long_km", 40.0)) >= 35.0 else 0.78
+				var pop := GroundBuilder.pop_sam_launch_slot(sam, true, new_cnt, cam_piv + Vector3(0, 5.5, 0), aim_dir)
+				GroundBuilder.sync_sam_visual_ammo(sam, new_cnt, 0)
+				_launch_sam_missile(pop["pos"], sam_fac, locked_target if sam_radar_on else null, true, true, pop["dir"], sp)
+				var st_lbl := "ХОЛ. СТАРТ " if String(sp.get("launch_style", "")) == "vls_cold" else "ПУСК "
+				var mode_lbl := "" if sam_radar_on else " [SACLOS]"
+				_show_banner("%s%s%s (осталось %d/%d)" % [st_lbl, String(sp["long_name"]), mode_lbl, new_cnt, max_l], Color(0.36, 0.96, 0.62), 1.6)
+				shake_mag = maxf(shake_mag, 0.22)
 
 
 func _update_sam_camera(dt: float) -> void:
 	if player_sam == null: return
 	var sam_pos: Vector3 = player_sam["pos"]
-	var zoom_now := sam_zoom or settings.is_action_held("camera_zoom") or (settings.mouse_fire_enabled and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+	var hold_zoom := settings.is_action_held("camera_zoom") or (settings.mouse_fire_enabled and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+	var eff_tier := maxi(sam_zoom_tier, 2 if (sam_zoom or hold_zoom) else 0)
+	var tgt_fov: float = float([66.0, 26.0, 12.0, 4.8][clampi(eff_tier, 0, 3)])
 	var aim_dir := Vector3(-sin(sam_yaw) * cos(sam_pitch), sin(sam_pitch), -cos(sam_yaw) * cos(sam_pitch)).normalized()
-	var piv := sam_pos + Vector3(0.0, 10.5, 0.0)
-	cam.fov = lerpf(cam.fov, 18.0 if zoom_now else 54.0, 1.0 - exp(-10.0 * dt))
-	if zoom_now:
-		cam_pos_smooth = piv + Vector3(0, 2.2, 0) + aim_dir * 2.5
-		cam_look_smooth = cam_pos_smooth + aim_dir * 400.0
+	var piv := sam_pos + Vector3(0.0, 13.5, 0.0)
+	cam.fov = lerpf(cam.fov, tgt_fov, 1.0 - exp(-10.0 * dt))
+	if eff_tier >= 2:
+		cam_pos_smooth = piv + Vector3(0.0, 6.2, 0.0) + aim_dir * 3.0
+		cam_look_smooth = cam_pos_smooth + aim_dir * 800.0
 	else:
-		var des := piv - aim_dir * 26.0 + Vector3(0.0, 7.0, 0.0)
-		des.y = maxf(des.y, WorldBuilder.terrain_height(des.x, des.z) + 4.5)
+		var back_d := 34.0 if eff_tier == 0 else 20.0
+		var up_h := 11.5 if eff_tier == 0 else 6.5
+		var horiz_back := Vector3(sin(sam_yaw), 0.0, cos(sam_yaw))
+		var des := piv + horiz_back * back_d - Vector3(0.0, sin(sam_pitch) * 10.0, 0.0) + Vector3(0.0, up_h, 0.0)
+		des.y = maxf(des.y, WorldBuilder.terrain_height(des.x, des.z) + 4.8)
 		cam_pos_smooth = cam_pos_smooth.lerp(des, 1.0 - exp(-10.0 * dt))
-		cam_look_smooth = cam_look_smooth.lerp(piv + aim_dir * 220.0, 1.0 - exp(-12.0 * dt))
+		cam_look_smooth = cam_look_smooth.lerp(piv + aim_dir * 340.0, 1.0 - exp(-12.0 * dt))
 	var t_sam := Time.get_ticks_msec() * 0.001
 	var sam_sh := Vector3(sin(t_sam * 19.0), cos(t_sam * 15.5), 0.0) * minf(0.18, shake_mag * 0.25)
 	cam.position = cam_pos_smooth + sam_sh
@@ -2423,9 +3629,27 @@ func _update_sam_camera(dt: float) -> void:
 func _input(event: InputEvent) -> void:
 	if ui_builder != null and ui_builder.splash_overlay != null:
 		if (event is InputEventKey and event.pressed) or (event is InputEventMouseButton and event.pressed):
-			ui_builder.dismiss_brand_splash()
+			ui_builder.dismiss_brand_splash(self)
 			get_viewport().set_input_as_handled()
 			return
+	# Interactive War Thunder 360-degree hangar orbit (drag) & zoom (scroll) in open viewport center!
+	if (not running or paused) and (ui_builder == null or ui_builder.splash_overlay == null):
+		var vp_w := get_viewport().get_visible_rect().size.x
+		var left_x := ui_builder.left_panel_ref.offset_right + 8.0 if (ui_builder != null and ui_builder.left_panel_ref != null) else 430.0
+		var right_x := vp_w - 326.0
+		if event is InputEventMouseButton:
+			var mb := event as InputEventMouseButton
+			var in_center := mb.position.x > left_x and mb.position.x < right_x and mb.position.y > 56.0
+			if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
+				hangar_dragging = mb.pressed and in_center
+			elif mb.pressed and in_center and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				hangar_cam_dist = clampf(hangar_cam_dist - 1.8, 13.5, 46.0)
+			elif mb.pressed and in_center and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				hangar_cam_dist = clampf(hangar_cam_dist + 1.8, 13.5, 46.0)
+		elif event is InputEventMouseMotion and hangar_dragging:
+			var mm := event as InputEventMouseMotion
+			hangar_cam_angle += mm.relative.x * 0.0065
+			hangar_cam_pitch = clampf(hangar_cam_pitch + mm.relative.y * 0.0048, 0.07, 0.62)
 	if event is InputEventKey and ui_builder != null and ui_builder.listening_action != "":
 		if ui_builder.handle_rebind_event(self, event):
 			get_viewport().set_input_as_handled()
@@ -2451,15 +3675,30 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if sam_active:
-		if ek.keycode == KEY_1: sam_wpn = 0; _update_hud_panels()
-		elif ek.keycode == KEY_2: sam_wpn = 1; _update_hud_panels()
-		elif ek.keycode == KEY_3: sam_wpn = 2; _update_hud_panels()
-		elif settings.matches_key_event(ek, "switch_weapon"): sam_wpn = (sam_wpn + 1) % 3; _update_hud_panels()
-		elif settings.matches_key_event(ek, "camera_switch"): sam_zoom = not sam_zoom
+		var cur_has_gun := bool(sam_spec.get("has_gun", false))
+		if ek.keycode == KEY_1:
+			sam_wpn = 0; _update_hud_panels()
+		elif ek.keycode == KEY_2 or ek.keycode == KEY_3:
+			if cur_has_gun:
+				sam_wpn = 2; _update_hud_panels()
+			else:
+				sam_wpn = 0
+				_show_banner("У %s нет пушки — только ЗУР [1] (1:1)!" % String(sam_spec.get("name", "ЗРК")), Color(0.98, 0.74, 0.28), 1.8)
+				_update_hud_panels()
+		elif settings.matches_key_event(ek, "switch_weapon"):
+			if cur_has_gun:
+				sam_wpn = 2 if sam_wpn == 0 else 0
+			else:
+				sam_wpn = 0
+			_update_hud_panels()
+		elif settings.matches_key_event(ek, "camera_switch"):
+			sam_zoom_tier = (sam_zoom_tier + 1) % 4
+			sam_zoom = (sam_zoom_tier > 0)
+			_update_hud_panels()
 		elif settings.matches_key_event(ek, "afterburner") or ek.keycode == KEY_R:
 			sam_radar_on = not sam_radar_on
 			_play_sfx_bus("gear", -9.0, SettingsManager.BUS_UI, 0.0)
-			_show_banner("РЛС ЗРК АКТИВНА (17.2 КМ)" if sam_radar_on else "РЛС ВЫКЛЮЧЕНА (ЗАСАДА)", Color(0.32, 0.96, 0.62) if sam_radar_on else Color(0.98, 0.80, 0.30), 2.4)
+			_show_banner("РЛС ЗРК АКТИВНА (%.0f КМ)" % (get_sam_radar_range_m() / 1000.0) if sam_radar_on else "РЛС ВЫКЛЮЧЕНА (ЗАСАДА)", Color(0.32, 0.96, 0.62) if sam_radar_on else Color(0.98, 0.80, 0.30), 2.4)
 			_update_hud_panels()
 		elif settings.matches_key_event(ek, "switch_role") and net_mode == "solo":
 			for j in jets:
@@ -2472,6 +3711,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if player_jet == null:
 		return
 	var p := player_jet
+	if settings.matches_key_event(ek, "eject"):
+		if not bool(eject_state.get("active", false)) and p.state != "dead":
+			trigger_ejection()
+		return
+	if bool(eject_state.get("active", false)):
+		return
 
 	# Direct numeric weapon slots 1..5 always remain convenient
 	match ek.keycode:
@@ -2603,25 +3848,48 @@ func _update_hud_panels() -> void:
 
 	if sam_active and player_sam != null:
 		var sam: Dictionary = player_sam
+		var sp_hud: Dictionary = sam.get("sam_spec", sam_spec)
+		if sp_hud.is_empty(): sp_hud = GroundBuilder.find_sam_spec(selected_faction, selected_sam_id)
+		var max_lh := int(sp_hud.get("long_ammo", 4))
+		var has_gun_h := bool(sp_hud.get("has_gun", false))
+		var r_km := float(sp_hud.get("radar_km", 58.0))
+		var z_tx: String = String(["1×", "3×", "6×", "12×"][clampi(sam_zoom_tier, 0, 3)])
 		var hp_p := clampf(float(sam["hp"]) / maxf(1.0, float(sam["max_hp"])) * 100.0, 0.0, 100.0)
-		lbl_jet_hp.text = "%s  |  БРОНЯ: %d%%" % ["ЗРК С-400 / Бук-М2" if String(sam["faction"]) == "RU" else "MIM-104 Patriot PAC-3", int(hp_p)]
+		lbl_jet_hp.text = "%s  |  БРОНЯ: %d%%" % [String(sp_hud["name"]), int(hp_p)]
 		bar_hp.value = hp_p
-		lbl_speed_alt.text = "АЗИМУТ: %03d°  |  УГОЛ: +%d°  |  ОПТИКА: %s" % [int(posmod(rad_to_deg(-sam_yaw), 360.0)), int(rad_to_deg(sam_pitch)), "4×" if sam_zoom else "1×"]
+		lbl_speed_alt.text = "АЗИМУТ: %03d°  |  УГОЛ: %+d°  |  ОПТИКА: %s" % [int(posmod(rad_to_deg(-sam_yaw), 360.0)), int(rad_to_deg(sam_pitch)), z_tx]
 		var lk_p := int(clampf(lock_progress * 100.0, 0.0, 100.0))
-		lbl_throttle.text = "ЗАХВАТ РЛС: %d%% %s" % [lk_p, "▲ ПУСК!" if lk_p >= 75 else ("● ПОИСК" if sam_radar_on else "▼ ЗАСАДА")]
+		lbl_throttle.text = "ЗАХВАТ РЛС: %d%% %s" % [lk_p, "▲ ПУСК!" if lk_p >= 72 else ("● ПОИСК" if sam_radar_on else "▼ ЗАСАДА (SACLOS)")]
 		bar_throttle.value = float(lk_p)
-		bar_throttle_fill.bg_color = Color(1.0, 0.24, 0.24) if lk_p >= 75 else Color(0.24, 0.96, 0.56)
-		var rld := int(ceilf(maxf(0.0, 9.0 - sam_reload_t))) if (int(sam_ammo["long"]) < 8 or int(sam_ammo["short"]) < 12) else 0
-		lbl_fuel_g.text = "ДОЗАРЯДКА: %s" % (("через %d с" % rld) if rld > 0 else "ПОЛНЫЙ БК")
-		lbl_payload.text = "РЛС [R]: %s · [Shift/Ctrl/Q/E]: ход" % ("ВКЛ (17.2 км)" if sam_radar_on else "ВЫКЛ")
-		lbl_gear_apu.text = "Режим: Оператор ПВО · [%s]: в самолёт" % settings.get_primary_key_name("switch_role")
-		lbl_stealth.text = "Цели < 200м и за горами РЛС не видит — бейте ЗСУ [3]!"
-		var st := ["[1] ЗУР Дальн.", "[2] ЗУР Бл.Боя", "[3] ЗСУ 30мм", "[R] Радар РЛС", "[V] Оптика", "[%s] В самолёт" % settings.get_primary_key_name("switch_role")]
-		var ss := ["%d / 8" % int(sam_ammo["long"]), "%d / 12" % int(sam_ammo["short"]), "∞ · <200м", "ВКЛ" if sam_radar_on else "ВЫКЛ", "4×" if sam_zoom else "1×", "Смена роли"]
+		bar_throttle_fill.bg_color = Color(1.0, 0.24, 0.24) if lk_p >= 72 else Color(0.24, 0.96, 0.56)
+		var rld_s_h := float(sp_hud.get("reload_s", 11.0))
+		var rld := int(ceilf(maxf(0.0, rld_s_h - sam_reload_t))) if int(sam_ammo["long"]) < max_lh else 0
+		var sp_p: Vector3 = sam["pos"]
+		lbl_fuel_g.text = "ДОЗАРЯДКА: %s  |  X:%.1f Z:%.1f км" % [(("через %d с" % rld) if rld > 0 else "ПОЛНЫЙ БК"), sp_p.x / 1000.0, sp_p.z / 1000.0]
+		lbl_payload.text = "РЛС [R]: %s · [Shift/Ctrl/Q/E]: ход" % (("ВКЛ (%.0f км)" % r_km) if sam_radar_on else "ВЫКЛ (SACLOS)")
+		lbl_gear_apu.text = "Тип пуска: %s · [%s]: в самолёт" % [("Холодный ВПУ" if String(sp_hud.get("launch_style", "")) == "vls_cold" else "Наклонный / рельсы"), settings.get_primary_key_name("switch_role")]
+		lbl_stealth.text = "Цели < 95м бейте ЗСУ [2]! [V] — зум 1–12×" if has_gun_h else "Чистый ЗРК (1:1, без пушки) · [R] SACLOS · [V] зум"
+		var st := [
+			"[1] %s" % String(sp_hud["long_name"]),
+			("[2] %s" % String(sp_hud["gun_name"])) if has_gun_h else "[2] Пушка",
+			"Наведение",
+			"[R] Радар РЛС",
+			"[V] Оптика",
+			"[%s] В самолёт" % settings.get_primary_key_name("switch_role")
+		]
+		var ss := [
+			"%d / %d" % [int(sam_ammo["long"]), max_lh],
+			("∞ · %.1fкм" % (float(sp_hud.get("gun_range", 4800.0)) / 1000.0)) if has_gun_h else "НЕТ (1:1)",
+			"РЛС · PN" if sam_radar_on else "SACLOS",
+			"ВКЛ" if sam_radar_on else "ВЫКЛ",
+			z_tx,
+			"Смена роли"
+		]
+		var act_slot := 1 if (sam_wpn == 2 and has_gun_h) else 0
 		for i in range(6):
 			wpn_slot_titles[i].text = st[i]; wpn_slot_subs[i].text = ss[i]
-			wpn_slot_sbs[i].bg_color = Color(0.20, 0.78, 0.45, 0.44) if i == sam_wpn else Color(1, 1, 1, 0.06)
-		hud_alert_panel.visible = (locked_target != null and lock_progress >= 0.75 and sam_radar_on)
+			wpn_slot_sbs[i].bg_color = Color(0.20, 0.78, 0.45, 0.44) if i == act_slot else (Color(0.18, 0.14, 0.14, 0.18) if (i == 1 and not has_gun_h) else Color(1, 1, 1, 0.06))
+		hud_alert_panel.visible = (locked_target != null and lock_progress >= 0.72 and sam_radar_on)
 		if hud_alert_panel.visible:
 			hud_alert_sb.bg_color = Color(0.68, 0.12, 0.12, 0.90)
 			lbl_alert.text = "ЗАХВАТ: %s (%.1f км) — ОГОНЬ!" % [String(locked_target.spec["name"]), Vector3(sam["pos"]).distance_to(locked_target.pos) / 1000.0]
@@ -2743,28 +4011,66 @@ func _update_hud_panels() -> void:
 
 
 func _refresh_menu_cards() -> void:
-	var list: Array = AircraftSpecs.DATA[selected_faction]
-	for i in range(menu_card_buttons.size()):
-		var b: Button = menu_card_buttons[i]
-		if i < list.size():
-			var sp: Dictionary = list[i]
-			var sel := (String(sp["id"]) == selected_ac_id and game_role == "pilot")
-			var cbadge := " 🐍" if int(sp.get("cobra_tier", 0)) >= 2 else ""
-			b.visible = true
-			b.text = "%s%s%s\n%s · %d км/ч" % ["▶ " if sel else "", String(sp["name"]), cbadge, String(sp["role"]), int(sp["kmh"])]
-			b.add_theme_stylebox_override("normal", ui_builder.style_card_sel if sel else ui_builder.style_card_norm)
-		else:
-			b.visible = false
+	if btn_fac_ru != null and btn_fac_us != null:
+		btn_fac_ru.text = "★ ПВО РФ (8 ЗРК)" if game_role == "sam" else "★ ВКС РФ (6 бортов)"
+		btn_fac_us.text = "✪ ПВО НАТО (8 ЗРК)" if game_role == "sam" else "✪ ВВС США (6 бортов)"
+		btn_fac_ru.add_theme_stylebox_override("normal", ui_builder.style_card_sel if selected_faction == "RU" else ui_builder.style_card_norm)
+		btn_fac_us.add_theme_stylebox_override("normal", ui_builder.style_card_sel if selected_faction == "US" else ui_builder.style_card_norm)
+
+	if game_role == "sam":
+		var slist: Array = GroundBuilder.SAM_ROSTER.get(selected_faction, GroundBuilder.SAM_ROSTER["RU"])
+		sam_spec = GroundBuilder.find_sam_spec(selected_faction, selected_sam_id)
+		selected_sam_id = String(sam_spec["id"])
+		for i in range(menu_card_buttons.size()):
+			var b: Button = menu_card_buttons[i]
+			if i < slist.size():
+				var sp: Dictionary = slist[i]
+				var sel := (String(sp["id"]) == selected_sam_id)
+				var cold_b := " ❄" if String(sp.get("launch_style", "")) == "vls_cold" else ""
+				b.visible = true
+				b.text = "%s%s%s\n%s · РЛС %.0f км" % ["▶ " if sel else "", String(sp["name"]), cold_b, String(sp["short"]), float(sp["radar_km"])]
+				b.add_theme_stylebox_override("normal", ui_builder.style_card_sel if sel else ui_builder.style_card_norm)
+			else:
+				b.visible = false
+	else:
+		var list: Array = AircraftSpecs.DATA[selected_faction]
+		for i in range(menu_card_buttons.size()):
+			var b: Button = menu_card_buttons[i]
+			if i < list.size():
+				var sp: Dictionary = list[i]
+				var sel := (String(sp["id"]) == selected_ac_id)
+				var cbadge := " 🐍" if int(sp.get("cobra_tier", 0)) >= 2 else ""
+				b.visible = true
+				b.text = "%s%s%s\n%s · %d км/ч" % ["▶ " if sel else "", String(sp["name"]), cbadge, String(sp["role"]), int(sp["kmh"])]
+				b.add_theme_stylebox_override("normal", ui_builder.style_card_sel if sel else ui_builder.style_card_norm)
+			else:
+				b.visible = false
 
 	btn_role_pilot.add_theme_stylebox_override("normal", ui_builder.style_card_sel if game_role == "pilot" else ui_builder.style_card_norm)
 	btn_role_sam.add_theme_stylebox_override("normal", ui_builder.style_card_sel if game_role == "sam" else ui_builder.style_card_norm)
 
 	if game_role == "sam":
-		var is_ru := (selected_faction == "RU")
-		lbl_spec_name.text = "ЗРК С-400 / Бук-М2" if is_ru else "MIM-104 Patriot PAC-3"
-		lbl_spec_role.text = "ОПЕРАТОР ПВО · ПРИКРЫТИЕ БАЗЫ + ЗСУ"
-		bar_spec_spd.value = 18.0; bar_spec_trn.value = 88.0; bar_spec_stl.value = 72.0; bar_spec_hp.value = 96.0
-		lbl_spec_wpns.text = "Дальность РЛС: 17.2 км (360°, учёт рельефа LOS)\nБроня: 340 ХП · Ход: [Shift/Ctrl/Q/E]\nНаведение: [W/A/S/D] или мышь\n\nВООРУЖЕНИЕ ПВО:\n• [1] Дальняя ЗУР × 8 (17.2 км · 135 ур.)\n• [2] ЗУР Бл. Боя × 12 (маневр. · 8.8 км)\n• [3] ЗСУ 30мм CIWS (∞ · против <200м!)\n• [R] РЛС вкл/выкл · [V/Alt] Оптика 4×"
+		var sp: Dictionary = sam_spec
+		var l_lbl := "Вертик. холодный (катапульта!)" if String(sp.get("launch_style", "")) == "vls_cold" else ("Наклонный вышибной ТПК" if String(sp.get("launch_style", "")) == "slant_cold" else "Открытые рельсы (сход с балки)")
+		lbl_spec_name.text = String(sp["name"])
+		lbl_spec_role.text = String(sp["role"])
+		bar_spec_spd.value = clampf(float(sp.get("kmh", 65)) / 100.0 * 100.0, 20.0, 100.0)
+		bar_spec_trn.value = clampf(float(sp.get("radar_km", 40.0)) / 68.0 * 100.0, 22.0, 100.0)
+		bar_spec_stl.value = clampf(float(sp.get("max_g", 30.0)) / 44.0 * 100.0, 25.0, 100.0)
+		bar_spec_hp.value = clampf(float(sp.get("hp", 350.0)) / 450.0 * 100.0, 25.0, 100.0)
+		var has_gun_s := bool(sp.get("has_gun", false))
+		var gun_line := ("• [2] %s (∞ · %.1f км)\n" % [String(sp["gun_name"]), float(sp["gun_range"]) / 1000.0]) if has_gun_s else "• Пушечное вооружение: ОТСУТСТВУЕТ (1:1)\n"
+		lbl_spec_wpns.text = (
+			"Дальность РЛС: %.0f км (360°, против авиации)\n" % float(sp["radar_km"])
+			+ "Старт: %s\n" % l_lbl
+			+ "Ход: %d км/ч · ВСЯ КАРТА 84×84 км!\n" % int(sp["kmh"])
+			+ "Броня: %d ХП · Дозарядка: +%d / %.0f с\n\n" % [int(sp["hp"]), maxi(1, int(sp.get("reload_batch", 2))), float(sp["reload_s"])]
+			+ "ВООРУЖЕНИЕ 1:1 (визуальный расход!):\n"
+			+ "• [1] %s × %d (%.0f км · %d ур. · %.0f G)\n" % [String(sp["long_name"]), int(sp["long_ammo"]), float(sp["long_km"]), int(sp["long_dmg"]), float(sp.get("max_g", 30.0))]
+			+ gun_line
+			+ "• [R] РЛС / SACLOS · [V] Оптика 1×/3×/6×/12×\n\n"
+			+ String(sp.get("desc", ""))
+		)
 	else:
 		var cur: Dictionary = AircraftSpecs.find_spec(selected_faction, selected_ac_id)
 		lbl_spec_name.text = String(cur["name"])
@@ -2810,6 +4116,13 @@ func _refresh_menu_cards() -> void:
 
 
 func _on_menu_card_pressed(slot_idx: int) -> void:
+	if game_role == "sam":
+		var slist: Array = GroundBuilder.SAM_ROSTER.get(selected_faction, GroundBuilder.SAM_ROSTER["RU"])
+		if slot_idx >= 0 and slot_idx < slist.size():
+			selected_sam_id = String(slist[slot_idx]["id"])
+			sam_spec = slist[slot_idx]
+			_refresh_menu_cards(); _rebuild_hangar_preview(); _update_net_ui()
+		return
 	var list: Array = AircraftSpecs.DATA[selected_faction]
 	if slot_idx >= 0 and slot_idx < list.size():
 		game_role = "pilot"
@@ -2883,7 +4196,7 @@ func _toggle_net_duel_mode() -> void:
 		return
 	net_duel_only = not net_duel_only
 	if btn_net_mode_toggle:
-		btn_net_mode_toggle.text = "🎯 РЕЖИМ БОЯ: ЧИСТАЯ ДУЭЛЬ 1v1 (БЕЗ БОТОВ И ПВО)" if net_duel_only else "⚔ РЕЖИМ БОЯ: 7 НА 7 (С БОТАМИ И ПВО)"
+		btn_net_mode_toggle.text = "🎯 РЕЖИМ БОЯ: ЧИСТАЯ ДУЭЛЬ 1v1 (БЕЗ БОТОВ И ПВО)" if net_duel_only else "⚔ РЕЖИМ БОЯ: 6 НА 6 (С БОТАМИ И ПВО)"
 	if net_mode == "host" and net_friend_id != 0:
 		_rpc_host_pick_ac.rpc_id(net_friend_id, selected_ac_id, net_duel_only)
 
@@ -2950,7 +4263,7 @@ func _leave_online_lobby() -> void:
 		net_peer.close(); net_peer = null
 	multiplayer.multiplayer_peer = null
 	net_mode = "solo"; net_friend_id = 0; remote_player_jet = null
-	_update_net_ui("ОФФЛАЙН (СОЛО 7 НА 7 · 6-DOF · ПВО)")
+	_update_net_ui("ОФФЛАЙН (СОЛО 6 НА 6 · 6-DOF · ПВО)")
 
 
 func _exit_tree() -> void:
@@ -2969,7 +4282,7 @@ func _update_net_ui(status_msg: String = "") -> void:
 	if btn_net_join: btn_net_join.disabled = (net_mode != "solo")
 	if btn_net_mode_toggle:
 		btn_net_mode_toggle.disabled = (net_mode == "client")
-		btn_net_mode_toggle.text = "🎯 РЕЖИМ БОЯ: ЧИСТАЯ ДУЭЛЬ 1v1 (БЕЗ БОТОВ И ПВО)" if net_duel_only else "⚔ РЕЖИМ БОЯ: 7 НА 7 (С БОТАМИ И ПВО)"
+		btn_net_mode_toggle.text = "🎯 РЕЖИМ БОЯ: ЧИСТАЯ ДУЭЛЬ 1v1 (БЕЗ БОТОВ И ПВО)" if net_duel_only else "⚔ РЕЖИМ БОЯ: 6 НА 6 (С БОТАМИ И ПВО)"
 	if btn_start_main:
 		if net_mode == "host":
 			btn_start_main.text = "🚀 СТАРТ ОНЛАЙН (2/2)" if net_friend_id != 0 else "⏳ ЖДЁМ ДРУГА..."
@@ -2977,7 +4290,7 @@ func _update_net_ui(status_msg: String = "") -> void:
 		elif net_mode == "client":
 			btn_start_main.text = "⏳ ОЖИДАНИЕ ХОСТА..."; btn_start_main.disabled = true
 		else:
-			btn_start_main.text = "🛡 ЗАСТУПИТЬ НА ПВО (7 НА 7)" if game_role == "sam" else "🛫 ВЗЛЁТ В БОЙ (7 НА 7)"
+			btn_start_main.text = "🛡 ЗАСТУПИТЬ НА ПВО (6 НА 6)" if game_role == "sam" else "🛫 ВЗЛЁТ В БОЙ (6 НА 6)"
 			btn_start_main.disabled = false
 
 
@@ -3051,7 +4364,7 @@ func _rpc_host_pick_ac(ac_id: String, duel_only: bool) -> void:
 	if net_mode == "client":
 		net_host_ac_id = ac_id
 		net_duel_only = duel_only
-		var mode_s := "ДУЭЛЬ 1v1" if duel_only else "БОЙ 7 НА 7"
+		var mode_s := "ДУЭЛЬ 1v1" if duel_only else "БОЙ 6 НА 6"
 		_update_net_ui("✅ ПОДКЛЮЧЕНО · ХОСТ (ВКС РФ): %s · РЕЖИМ: %s" % [ac_id.to_upper(), mode_s])
 
 
@@ -3164,3 +4477,281 @@ func _rpc_client_fire(kind: String, target_uid: String) -> void:
 		"KAB": _drop_bomb(r, "KAB", null)
 		"FAB": _drop_bomb(r, "FAB", null)
 		"FLARE": _deploy_flares(r)
+
+
+# ============================================================================
+# SKY STRIKE 3D 2.0 — 4K RAINDROPS, 3D STORM RAIN & LIGHTNING + EJECTION SYSTEM
+# ============================================================================
+func _update_storm_rain_and_lightning(dt: float, in_hangar: bool) -> void:
+	# Single locked blazing sunny arid desert daylight — drives blowing 3D sand wisps & heat-dust atmosphere!
+	if lightning_light != null:
+		lightning_light.light_energy = 0.0
+	if sky_mat != null:
+		sky_mat.set_shader_parameter("lightning_flash", 0.0)
+
+	var is_ulq := settings.quality_preset == "ulq"
+	var cam_pos := cam.global_position if cam != null else Vector3.ZERO
+	var gnd_y := maxf(18.0, WorldBuilder.terrain_height(cam_pos.x, cam_pos.z))
+	var agl := maxf(0.0, cam_pos.y - gnd_y)
+	# Thick dusty sand close to desert floor/runway/hangar, clearing gently above 3,200 m AGL
+	var alt_dust := 1.0 if in_hangar else clampf(1.0 - agl / 3200.0, 0.22, 1.0)
+	var spd_f := 0.22 if in_hangar else clampf((player_jet.speed if player_jet != null else 0.0) / 380.0, 0.15, 1.25)
+
+	if rain_node != null and is_instance_valid(rain_node):
+		var show_3d := (not is_ulq) and (in_hangar or agl < 2800.0)
+		rain_node.visible = show_3d
+		if show_3d:
+			rain_fall_y = fmod(rain_fall_y + dt * (11.5 + spd_f * 14.0), 48.0)
+			# Drift sideways across the desert wind while staying wrapped safely around camera (>=9.5m inner hole)
+			var snap_x := floorf(cam_pos.x / 48.0) * 48.0
+			var snap_z := floorf(cam_pos.z / 48.0) * 48.0
+			var drift_x := fmod(rain_fall_y, 48.0) - 24.0
+			var drift_z := fmod(rain_fall_y * 0.34, 48.0) - 24.0
+			# Keep camera strictly inside the safe exclusion center on hangar orbit, subtle wrap drift in flight
+			if in_hangar:
+				rain_node.global_position = Vector3(cam_pos.x, maxf(gnd_y + 10.0, cam_pos.y), cam_pos.z)
+				rain_node.rotation.y += dt * 0.045
+			else:
+				rain_node.global_position = Vector3(cam_pos.x, maxf(gnd_y + 14.0, cam_pos.y), cam_pos.z)
+				rain_node.rotation.y = fmod(rain_node.rotation.y + dt * (0.06 + spd_f * 0.05), TAU)
+				var _unused := Vector2(snap_x + drift_x, snap_z + drift_z)
+
+	if rain_overlay_rect != null and rain_overlay_mat != null:
+		rain_overlay_rect.visible = not is_ulq
+		if not is_ulq:
+			var low_ab_boost := 0.22 if (not in_hangar and player_jet != null and player_jet.afterburner and agl < 160.0) else 0.0
+			rain_overlay_mat.set_shader_parameter("dust_intensity", (0.94 if in_hangar else (0.28 + alt_dust * 0.70 + low_ab_boost)))
+			rain_overlay_mat.set_shader_parameter("shimmer_amount", 0.0) # Disabled screen warp (prevents low-alt swimming!)
+			rain_overlay_mat.set_shader_parameter("speed_factor", spd_f)
+			if cam != null and sun_light != null:
+				var sun_dir := sun_light.global_transform.basis.z.normalized()
+				var sx := clampf(0.5 + sun_dir.dot(cam.global_transform.basis.x) * 0.55, 0.08, 0.92)
+				rain_overlay_mat.set_shader_parameter("sun_screen_x", sx)
+
+	# In hangar, gently spawn rolling golden wind-blown dust wisps across the far apron behind the jet!
+	if in_hangar and not is_ulq and vfx != null:
+		ambient_dust_cd -= dt
+		if ambient_dust_cd <= 0.0:
+			ambient_dust_cd = 0.55
+			var h_c := Vector3(-23000.0, 20.0, -3200.0) if selected_faction == "RU" else Vector3(23000.0, 20.0, 3200.0)
+			if cam != null:
+				var fwd_c := -cam.global_transform.basis.z
+				fwd_c.y = 0.0
+				if fwd_c.length_squared() > 0.01:
+					fwd_c = fwd_c.normalized()
+					var r_c := cam.global_transform.basis.x
+					var dp := cam_pos + fwd_c * randf_range(38.0, 125.0) + r_c * randf_range(-58.0, 58.0)
+					dp.y = h_c.y + randf_range(1.2, 6.0)
+					vfx.spawn_smoke(dp, 4, randf_range(2.8, 5.2), randf_range(3.8, 5.8), r_c * 14.5 + Vector3(0.0, 0.65, 0.0), 1.85)
+
+
+func _clear_ejection() -> void:
+	for k in ["pilot_root", "seat_sep_node", "canopy_node"]:
+		var n = eject_state.get(k, null)
+		if n != null and is_instance_valid(n):
+			(n as Node).queue_free()
+	eject_state.clear()
+
+
+func trigger_ejection() -> void:
+	if player_jet == null or player_jet.state == "dead" or bool(eject_state.get("active", false)):
+		return
+	var p := player_jet
+	var fac := p.faction
+	var jet_up := p.up_vec()
+	var jet_fwd := p.forward()
+	var jet_pos := p.pos
+	var jet_vel := p.vel if p.state == "flying" else Vector3.ZERO
+
+	# Hide seated cockpit pilot & canopy glass inside the now-unmanned fighter jet!
+	var jet_node: Node3D = p.root
+	if jet_node != null and is_instance_valid(jet_node):
+		var cp_pilot := jet_node.find_child("CockpitPilotSeat", true, false)
+		if cp_pilot is Node3D:
+			(cp_pilot as Node3D).visible = false
+		var cp_glass := jet_node.find_child("CanopyGlassMesh", true, false)
+		if cp_glass is Node3D:
+			(cp_glass as Node3D).visible = false
+
+	# 1. Spawn tumbling jettisoned canopy glass shell
+	var can_root := Node3D.new()
+	can_root.position = jet_pos + jet_fwd * 4.2 + jet_up * 1.4
+	var cm := MeshInstance3D.new()
+	var cap := CapsuleMesh.new(); cap.radius = 0.62; cap.height = 3.1; cap.radial_segments = 12
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_color = Color(0.16, 0.28, 0.36, 0.55); cmat.roughness = 0.04; cmat.metallic = 0.25
+	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cm.mesh = cap; cm.material_override = cmat; cm.rotation_degrees.x = 90.0
+	can_root.add_child(cm)
+	world_root.add_child(can_root)
+
+	# 2. Spawn full-scale detailed articulated 3D pilot + K-36D / ACES II rocket ejection seat!
+	var built := AircraftBuilder.build_detailed_pilot_and_seat(fac)
+	var p_root: Node3D = built["root"]
+	var seat_n: Node3D = built["seat"]
+	var rockets_n: Node3D = built["rockets"]
+	p_root.scale = Vector3(1.65, 1.65, 1.65)
+	p_root.position = jet_pos + jet_fwd * 3.8 + jet_up * 1.8
+	p_root.basis = p.rot
+	rockets_n.visible = true
+	world_root.add_child(p_root)
+
+	# Pre-attach folded 16-gore orange/white rescue parachute (inflates smoothly at t = 1.35s!)
+	var chute := AircraftBuilder.build_parachute_canopy()
+	chute.visible = false
+	chute.scale = Vector3(0.05, 0.05, 0.05)
+	p_root.add_child(chute)
+
+	# Make unmanned jet lose throttle and gently pitch/roll away dramatically!
+	p.is_player = false
+	p.afterburner = false
+	p.throttle = 0.0
+	# Send abandoned unmanned jet into a dramatic burning crash spiral into the desert!
+	p.in_roll = 0.42
+	p.in_pitch = -0.22
+	p.hp = 0.0
+	p.state = "dying"
+	p.dying_timer = 14.0
+	p.ai_ejected = true
+	p.spin_rate = 1.65
+
+	# Pyrotechnic canopy separation + rocket catapult audio + smoke/flash burst!
+	_play_sfx_bus("eject", -2.5, SettingsManager.BUS_WEAPONS, 0.0)
+	_play_sfx_bus("missile", -1.5, SettingsManager.BUS_WEAPONS, 0.0)
+	vfx.spawn_smoke(p_root.position, 5, 1.4, 0.35, jet_vel * 0.15 + jet_up * 12.0, 1.7)
+	vfx.spawn_smoke(p_root.position, 0, 2.4, 2.4, jet_vel * 0.2, 2.6)
+
+	eject_state = {
+		"active": true,
+		"t": 0.0,
+		"pos": p_root.position,
+		"vel": jet_vel * 0.42 + jet_up * 54.0 - jet_fwd * 8.0,
+		"pilot_root": p_root,
+		"seat_node": seat_n,
+		"rockets_node": rockets_n,
+		"chute_node": chute,
+		"seat_separated": false,
+		"seat_sep_node": null,
+		"seat_pos": Vector3.ZERO,
+		"seat_vel": Vector3.ZERO,
+		"canopy_node": can_root,
+		"canopy_pos": can_root.position,
+		"canopy_vel": jet_vel * 0.35 + jet_up * 26.0 - jet_fwd * 28.0,
+		"chute_open": false,
+		"landed": false,
+		"smoke_cd": 0.0,
+		"cam_yaw": 0.55,
+		"jet_ref": p,
+	}
+	_show_banner("КАТАПУЛЬТИРОВАНИЕ!  РАКЕТНОЕ КРЕСЛО АКТИВИРОВАНО!", Color(0.98, 0.72, 0.18), 2.8)
+
+
+func _step_ejection(dt: float) -> void:
+	if not bool(eject_state.get("active", false)):
+		return
+	var t: float = float(eject_state["t"]) + dt
+	eject_state["t"] = t
+
+	# 1. Tumble jettisoned canopy
+	var can_n: Node3D = eject_state.get("canopy_node", null)
+	if can_n != null and is_instance_valid(can_n):
+		var cv: Vector3 = eject_state["canopy_vel"]
+		cv.y -= 14.0 * dt
+		cv *= exp(-0.45 * dt)
+		var cp: Vector3 = eject_state["canopy_pos"] + cv * dt
+		eject_state["canopy_vel"] = cv; eject_state["canopy_pos"] = cp
+		can_n.position = cp
+		can_n.rotate_x(dt * 5.2); can_n.rotate_z(dt * 3.1)
+		if t > 10.0 or cp.y < WorldBuilder.terrain_height(cp.x, cp.z):
+			can_n.queue_free(); eject_state["canopy_node"] = null
+
+	# 2. Pilot & rocket seat physics
+	var p_root: Node3D = eject_state["pilot_root"]
+	var seat_n: Node3D = eject_state["seat_node"]
+	var rockets_n: Node3D = eject_state["rockets_node"]
+	var chute: Node3D = eject_state["chute_node"]
+	var pos: Vector3 = eject_state["pos"]
+	var vel: Vector3 = eject_state["vel"]
+	var landed: bool = bool(eject_state["landed"])
+
+	if not landed:
+		if t < 0.72:
+			# Under-seat solid rocket boost burn!
+			vel += Vector3.UP * (26.0 * dt)
+			rockets_n.visible = true
+			var scd: float = float(eject_state["smoke_cd"]) - dt
+			if scd <= 0.0:
+				scd = 0.032
+				vfx.spawn_smoke(pos - Vector3.UP * 1.4, 0, 1.35, 3.4, Vector3(randf_range(-2, 2), -4.0, randf_range(-2, 2)), 2.2)
+			eject_state["smoke_cd"] = scd
+		else:
+			rockets_n.visible = false
+
+		# Separate seat & deploy 16-gore orange/white parachute at t = 1.25s!
+		if t >= 1.25 and not bool(eject_state["chute_open"]):
+			eject_state["chute_open"] = true
+			chute.visible = true
+			_play_sfx_bus("chute", -3.0, SettingsManager.BUS_ENV, 0.0)
+			_show_banner("ПАРАШЮТ РАСКРЫТ  ·  [%s] НОВЫЙ ВЫЛЕТ  ·  [Esc] МЕНЮ" % settings.get_primary_key_name("quick_restart"), Color(0.92, 0.70, 0.24), 12.0)
+			if seat_n != null and is_instance_valid(seat_n) and not bool(eject_state["seat_separated"]):
+				eject_state["seat_separated"] = true
+				var sep_xf := seat_n.global_transform
+				seat_n.get_parent().remove_child(seat_n)
+				world_root.add_child(seat_n)
+				seat_n.global_transform = sep_xf
+				eject_state["seat_sep_node"] = seat_n
+				eject_state["seat_pos"] = sep_xf.origin
+				eject_state["seat_vel"] = vel + Vector3(randf_range(-4, 4), -6.0, randf_range(-4, 4))
+
+		if bool(eject_state["chute_open"]):
+			var ch_t := clampf((t - 1.25) / 0.65, 0.0, 1.0)
+			var infl := 1.0 - pow(1.0 - ch_t, 3.0)
+			chute.scale = Vector3(infl, infl, infl)
+			# Smooth aerodynamic drag -> gentle ~6.2 m/s canopy descent
+			vel.x *= exp(-2.4 * dt)
+			vel.z *= exp(-2.4 * dt)
+			vel.y = lerpf(vel.y, -6.2, 1.0 - exp(-3.4 * dt))
+			# Gentle realistic pendulum sway under parachute canopy
+			var sway_x := sin(t * 1.45) * 0.11
+			var sway_z := cos(t * 1.15) * 0.09
+			p_root.basis = p_root.basis.slerp(Basis.from_euler(Vector3(sway_x, float(eject_state["cam_yaw"]) * 0.25, sway_z)), minf(1.0, dt * 4.5)).scaled(Vector3(1.65, 1.65, 1.65)) if false else Basis.from_euler(Vector3(sway_x, 0.0, sway_z))
+			p_root.scale = Vector3(1.65, 1.65, 1.65)
+		else:
+			vel.y -= 9.81 * dt
+			vel *= exp(-0.35 * dt)
+			p_root.rotation.x = lerpf(p_root.rotation.x, -0.25, dt * 2.5)
+			p_root.rotation.z = lerpf(p_root.rotation.z, 0.0, dt * 3.0)
+
+		pos += vel * dt
+		var floor_h := maxf(0.0, WorldBuilder.terrain_height(pos.x, pos.z)) + 0.6
+		if pos.y <= floor_h:
+			pos.y = floor_h
+			vel = Vector3.ZERO
+			eject_state["landed"] = true
+			chute.visible = false
+			_show_banner("ПИЛОТ УСПЕШНО ПРИЗЕМЛИЛСЯ!  ·  [%s] НОВЫЙ ВЫЛЕТ" % settings.get_primary_key_name("quick_restart"), Color(0.32, 0.92, 0.56), 15.0)
+		eject_state["pos"] = pos; eject_state["vel"] = vel
+		p_root.position = pos
+
+	# 3. Tumble separated ejection seat away to the ground
+	var sep_n: Node3D = eject_state.get("seat_sep_node", null)
+	if sep_n != null and is_instance_valid(sep_n):
+		var sv: Vector3 = eject_state["seat_vel"]
+		sv.y -= 16.0 * dt
+		var sp: Vector3 = eject_state["seat_pos"] + sv * dt
+		eject_state["seat_vel"] = sv; eject_state["seat_pos"] = sp
+		sep_n.position = sp
+		sep_n.rotate_x(dt * 3.8); sep_n.rotate_y(dt * 2.4)
+		if sp.y < WorldBuilder.terrain_height(sp.x, sp.z) - 2.0:
+			sep_n.queue_free(); eject_state["seat_sep_node"] = null
+
+	# 4. Dramatic smooth chase camera showcasing the detailed pilot, parachute & departing jet!
+	var cyaw: float = float(eject_state["cam_yaw"]) + dt * 0.22
+	eject_state["cam_yaw"] = cyaw
+	var c_dist := 24.5 if bool(eject_state["chute_open"]) else 10.5
+	var c_h := 3.8 if bool(eject_state["chute_open"]) else 2.2
+	var des_cam := pos + Vector3(cos(cyaw) * c_dist, c_h, sin(cyaw) * c_dist)
+	cam.position = cam.position.lerp(des_cam, 1.0 - exp(-6.0 * dt))
+	cam.fov = lerpf(cam.fov, 48.0, 1.0 - exp(-4.0 * dt))
+	var look_tgt := pos + Vector3(0.0, 5.6 if bool(eject_state["chute_open"]) else 0.9, 0.0)
+	VfxPool.safe_look_at(cam, look_tgt)

@@ -6,7 +6,7 @@ extends RefCounted
 # Saves immediately to user://settings.cfg, configures Godot InputMap & AudioServer
 # ============================================================================
 
-const CONFIG_PATH := "user://settings.cfg"
+const CONFIG_PATH := "user://settings_v2.cfg"
 
 # Ordered list of all rebindable actions: [action, russian_label, category, default_primary, default_secondary]
 const ACTION_DEFS := [
@@ -41,6 +41,7 @@ const ACTION_DEFS := [
 	["camera_zoom",     "Зум / фокус на цели",           "КАМЕРА",           KEY_ALT,    KEY_NONE],
 	# СИСТЕМА
 	["switch_role",     "Смена борта / пульт ПВО",       "СИСТЕМА",          KEY_Y,      KEY_NONE],
+	["eject",           "Катапультирование (пилот)",     "СИСТЕМА",          KEY_K,      KEY_NONE],
 	["pause",           "Пауза / главное меню",          "СИСТЕМА",          KEY_ESCAPE, KEY_P],
 	["quick_restart",   "Быстрый рестарт вылета",        "СИСТЕМА",          KEY_F5,     KEY_NONE],
 ]
@@ -77,55 +78,89 @@ var auto_trim: bool = false              # false by default so asymmetric missil
 var mouse_fire_enabled: bool = true      # LMB/RMB still allowed as optional helpers
 var difficulty: String = "medium"        # easy | medium | hardcore
 
-# Graphics settings (dramatic Low / Medium / High / Ultra + RT tiers!)
-var quality_preset: String = "medium"    # low | medium | high | ultra
-var shadow_quality: int = 2              # 0=off, 1=1024, 2=2048, 3=4096
-var terrain_detail: int = 1              # 0=low(96), 1=med(136), 2=high(172)
-var draw_distance: float = 24000.0       # 12000..36000
-var render_scale: float = 1.0            # 0.70 (Low) .. 1.00 (Native)
+# Graphics 2.0 settings (Godot 4.7.2 — War Thunder serious military baseline!)
+var quality_preset: String = "high"      # ulq | low | medium | high | movie
+var shadow_quality: int = 3              # 0=off, 1=1024, 2=2048, 3=4096, 4=8192
+var terrain_detail: int = 2              # 0=low(96), 1=med(136), 2=high(172)
+var water_quality: int = 3               # 0=simple, 1=std, 2=high(3D+shore), 3=movie
+var draw_distance: float = 72000.0       # 28000..96000 (vast 84x84 km desert)
+var render_scale: float = 1.0            # 0.50 .. 1.00
+var aa_mode: String = "fsr2_native"      # off | fxaa | taa | fsr2_native | fsr2_quality | fsr2_balanced | fsr2_perf | msaa2 | msaa4_taa
+var fsr_sharpness: float = 0.35          # 0.0 (sharpest) .. 2.0 (softest)
+var anisotropy: int = 4                  # 0=1x, 1=2x, 2=4x, 3=8x, 4=16x
+var tonemap_mode: String = "agx"         # agx | aces | linear
+var exposure_bias: float = 1.0           # 0.75 .. 1.35
+var contrast_val: float = 1.08           # 0.90 .. 1.30
+var saturation_val: float = 1.04         # 0.75 .. 1.35 (adult serious palette!)
+var debanding_enabled: bool = true
 var fog_enabled: bool = true
 var bloom_enabled: bool = true
 var ssao_enabled: bool = true
-var ssil_enabled: bool = false
-var ssr_enabled: bool = false
+var ssil_enabled: bool = true
+var ssr_enabled: bool = true
 var volumetric_fog: bool = false
 var ray_tracing_enabled: bool = false    # Real-time SDFGI + RT Reflections (Vulkan Forward+)
 var frustum_culling_enabled: bool = true # Stream world, clouds & lights only in camera FOV!
-var msaa_level: int = 1                  # 0=off, 1=2x, 2=4x
+var msaa_level: int = 0                  # Legacy alias kept synced with aa_mode
 var resolution: String = "native"
 var window_mode: String = "maximized"    # windowed | maximized | borderless | fullscreen
 var vsync_enabled: bool = true
 var fps_limit: int = 0                   # 0 = unlimited
-var weather: String = "clear"            # clear | sunset | storm
+var weather: String = "clear"            # Locked: bright high-noon sunny desert daylight
+
+const AA_OPTIONS := [
+	["off",           "Выкл (макс. FPS)"],
+	["fxaa",          "FXAA (лёгкое)"],
+	["taa",           "TAA (убирает мерцание)"],
+	["fsr2_native",   "FSR 2.2 — Нативное AA ★ (без мерцания)"],
+	["fsr2_quality",  "FSR 2.2 — Качество (67% → 100%)"],
+	["fsr2_balanced", "FSR 2.2 — Баланс (59% → 100%)"],
+	["fsr2_perf",     "FSR 2.2 — Производительность (50% → 100%)"],
+	["msaa2",         "2× MSAA + FXAA"],
+	["msaa4_taa",     "4× MSAA + TAA (макс. чёткость)"],
+]
+
+const TONEMAP_OPTIONS := [
+	["agx",    "AgX (Кино · Godot 4.7 ★)"],
+	["aces",   "ACES Filmic (Контраст)"],
+	["linear", "Линейный (ULQ)"],
+]
 
 const SYSTEM_REQUIREMENTS := {
+	"ulq": {
+		"title": "УЛЬТРА-НИЗКИЕ / ULQ (720p · 60+ FPS)",
+		"cpu": "Intel i3-6100 / AMD Athlon / Ryzen 3",
+		"gpu": "GTX 750 Ti / Vega 8 / Intel Iris Xe (2 ГБ, Vulkan 1.2)",
+		"ram": "8 ГБ ОЗУ · 1.4 ГБ SSD",
+		"notes": "Масштаб 65%, без теней и постобработки, простая вода, FOV-стриминг 8 км."
+	},
 	"low": {
-		"title": "НИЗКИЕ (720p/1080p · 60+ FPS)",
+		"title": "НИЗКИЕ (1080p · 60+ FPS)",
 		"cpu": "Intel i3-8100 / Ryzen 3 2200G",
-		"gpu": "GTX 1050 / RX 560 (2 ГБ VRAM)",
-		"ram": "8 ГБ ОЗУ · 1.2 ГБ на диске",
-		"notes": "Масштаб 75%, без теней/постобработки, агрессивный FOV-стриминг (9.5 км)."
+		"gpu": "GTX 1050 / RX 560 (2–4 ГБ VRAM)",
+		"ram": "8 ГБ ОЗУ · 1.4 ГБ SSD",
+		"notes": "Масштаб 80%, тени 1K, FXAA, стандартная вода, FOV-стриминг 12 км."
 	},
 	"medium": {
 		"title": "СРЕДНИЕ (1080p · 60–90 FPS)",
 		"cpu": "Intel i5-10400 / Ryzen 5 3600",
 		"gpu": "GTX 1660 / RTX 2060 (6 ГБ VRAM)",
-		"ram": "16 ГБ ОЗУ · 1.2 ГБ на диске",
-		"notes": "Нативные 100%, тени 2K, Bloom + SSAO, 2× MSAA, FOV-стриминг (18 км)."
+		"ram": "16 ГБ ОЗУ · 1.4 ГБ SSD",
+		"notes": "Нативные 100%, TAA, AgX, тени 2K, 3D-вода с берегом, SSAO + Bloom."
 	},
 	"high": {
-		"title": "ВЫСОКИЕ (1080p/1440p · 60–100 FPS)",
+		"title": "ВЫСОКИЕ ★ (1080p/1440p · 70–110 FPS)",
 		"cpu": "Intel i5-12400 / Ryzen 5 5600X",
 		"gpu": "RTX 3060 / RX 6700 XT (8+ ГБ VRAM)",
-		"ram": "16 ГБ ОЗУ · 1.2 ГБ на диске",
-		"notes": "Тени 4K (4 каскада), SSR + SSIL, 4× MSAA, детальный рельеф (26 км)."
+		"ram": "16 ГБ ОЗУ · 1.4 ГБ SSD",
+		"notes": "FSR 2.2 AA, AgX Кино, тени 4K, 16× AF, SSR + SSIL, вода Кино."
 	},
-	"ultra": {
-		"title": "УЛЬТРА + RT (1080p/1440p · 60+ FPS)",
+	"movie": {
+		"title": "КИНО + RT (1080p/1440p · 60–90 FPS)",
 		"cpu": "Intel i7-12700 / Ryzen 7 5800X",
 		"gpu": "RTX 4060 / RTX 5060 / RX 7700 XT (8–12 ГБ VRAM)",
 		"ram": "16–32 ГБ ОЗУ · Vulkan 1.3",
-		"notes": "Трассировка лучей (SDFGI + RT-отражения), объёмный туман, тени 4K, 36 км."
+		"notes": "Трассировка SDFGI + RT-отражения, тени 8K, объёмный туман, FSR 2.2 AA, 38 км."
 	},
 }
 
@@ -193,10 +228,21 @@ func load_settings(path: String = CONFIG_PATH) -> void:
 			difficulty = "medium"
 
 		quality_preset = String(cfg.get_value("graphics", "quality_preset", quality_preset))
-		shadow_quality = clampi(int(cfg.get_value("graphics", "shadow_quality", shadow_quality)), 0, 3)
+		if quality_preset == "ultra": quality_preset = "movie"
+		shadow_quality = clampi(int(cfg.get_value("graphics", "shadow_quality", shadow_quality)), 0, 4)
 		terrain_detail = clampi(int(cfg.get_value("graphics", "terrain_detail", terrain_detail)), 0, 2)
-		draw_distance = clampf(float(cfg.get_value("graphics", "draw_distance", draw_distance)), 12000.0, 38000.0)
-		render_scale = clampf(float(cfg.get_value("graphics", "render_scale", render_scale)), 0.65, 1.0)
+		water_quality = clampi(int(cfg.get_value("graphics", "water_quality", water_quality)), 0, 3)
+		draw_distance = clampf(float(cfg.get_value("graphics", "draw_distance", draw_distance)), 28000.0, 96000.0)
+		render_scale = clampf(float(cfg.get_value("graphics", "render_scale", render_scale)), 0.50, 1.0)
+		aa_mode = String(cfg.get_value("graphics", "aa_mode", aa_mode))
+		fsr_sharpness = clampf(float(cfg.get_value("graphics", "fsr_sharpness", fsr_sharpness)), 0.0, 2.0)
+		anisotropy = clampi(int(cfg.get_value("graphics", "anisotropy", anisotropy)), 0, 4)
+		tonemap_mode = String(cfg.get_value("graphics", "tonemap_mode", tonemap_mode))
+		if tonemap_mode not in ["agx", "aces", "linear"]: tonemap_mode = "agx"
+		exposure_bias = clampf(float(cfg.get_value("graphics", "exposure_bias", exposure_bias)), 0.75, 1.35)
+		contrast_val = clampf(float(cfg.get_value("graphics", "contrast_val", contrast_val)), 0.90, 1.30)
+		saturation_val = clampf(float(cfg.get_value("graphics", "saturation_val", saturation_val)), 0.75, 1.35)
+		debanding_enabled = bool(cfg.get_value("graphics", "debanding_enabled", debanding_enabled))
 		fog_enabled = bool(cfg.get_value("graphics", "fog_enabled", fog_enabled))
 		bloom_enabled = bool(cfg.get_value("graphics", "bloom_enabled", bloom_enabled))
 		ssao_enabled = bool(cfg.get_value("graphics", "ssao_enabled", ssao_enabled))
@@ -210,9 +256,7 @@ func load_settings(path: String = CONFIG_PATH) -> void:
 		window_mode = String(cfg.get_value("graphics", "window_mode", window_mode))
 		vsync_enabled = bool(cfg.get_value("graphics", "vsync_enabled", vsync_enabled))
 		fps_limit = clampi(int(cfg.get_value("graphics", "fps_limit", fps_limit)), 0, 300)
-		weather = String(cfg.get_value("graphics", "weather", weather))
-		if weather not in ["clear", "sunset", "storm"]:
-			weather = "clear"
+		weather = "clear" # Locked to blazing sunny high-noon desert daylight
 
 		vol_master = clampf(float(cfg.get_value("audio", "master", vol_master)), 0.0, 1.0)
 		vol_engine = clampf(float(cfg.get_value("audio", "engine", vol_engine)), 0.0, 1.0)
@@ -257,8 +301,17 @@ func save_settings(path: String = CONFIG_PATH) -> int:
 	cfg.set_value("graphics", "quality_preset", quality_preset)
 	cfg.set_value("graphics", "shadow_quality", shadow_quality)
 	cfg.set_value("graphics", "terrain_detail", terrain_detail)
+	cfg.set_value("graphics", "water_quality", water_quality)
 	cfg.set_value("graphics", "draw_distance", draw_distance)
 	cfg.set_value("graphics", "render_scale", render_scale)
+	cfg.set_value("graphics", "aa_mode", aa_mode)
+	cfg.set_value("graphics", "fsr_sharpness", fsr_sharpness)
+	cfg.set_value("graphics", "anisotropy", anisotropy)
+	cfg.set_value("graphics", "tonemap_mode", tonemap_mode)
+	cfg.set_value("graphics", "exposure_bias", exposure_bias)
+	cfg.set_value("graphics", "contrast_val", contrast_val)
+	cfg.set_value("graphics", "saturation_val", saturation_val)
+	cfg.set_value("graphics", "debanding_enabled", debanding_enabled)
 	cfg.set_value("graphics", "fog_enabled", fog_enabled)
 	cfg.set_value("graphics", "bloom_enabled", bloom_enabled)
 	cfg.set_value("graphics", "ssao_enabled", ssao_enabled)
@@ -305,70 +358,51 @@ func apply_input_map() -> void:
 
 
 func apply_quality_preset(preset: String) -> void:
-	quality_preset = preset
-	match preset:
+	quality_preset = "movie" if preset == "ultra" else preset
+	match quality_preset:
+		"ulq":
+			shadow_quality = 0; terrain_detail = 0; water_quality = 0
+			draw_distance = 32000.0; render_scale = 0.65
+			aa_mode = "off"; anisotropy = 1; tonemap_mode = "linear"
+			debanding_enabled = false; fog_enabled = true; bloom_enabled = false
+			ssao_enabled = false; ssil_enabled = false; ssr_enabled = false
+			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 0
 		"low":
-			# Maximum FPS mode: 75% render scale, zero shadows/post-FX, aggressive FOV culling
-			shadow_quality = 0
-			terrain_detail = 0
-			draw_distance = 14000.0
-			render_scale = 0.75
-			fog_enabled = true
-			bloom_enabled = false
-			ssao_enabled = false
-			ssil_enabled = false
-			ssr_enabled = false
-			volumetric_fog = false
-			ray_tracing_enabled = false
-			msaa_level = 0
+			shadow_quality = 1; terrain_detail = 0; water_quality = 1
+			draw_distance = 45000.0; render_scale = 0.80
+			aa_mode = "fxaa"; anisotropy = 2; tonemap_mode = "aces"
+			debanding_enabled = false; fog_enabled = true; bloom_enabled = false
+			ssao_enabled = false; ssil_enabled = false; ssr_enabled = false
+			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 0
 		"medium":
-			# Balanced native 100%: crisp 2K shadows, Bloom + SSAO, 2x MSAA
-			shadow_quality = 2
-			terrain_detail = 1
-			draw_distance = 24000.0
-			render_scale = 1.0
-			fog_enabled = true
-			bloom_enabled = true
-			ssao_enabled = true
-			ssil_enabled = false
-			ssr_enabled = false
-			volumetric_fog = false
-			ray_tracing_enabled = false
-			msaa_level = 1
+			shadow_quality = 2; terrain_detail = 1; water_quality = 2
+			draw_distance = 60000.0; render_scale = 1.0
+			aa_mode = "taa"; anisotropy = 3; tonemap_mode = "agx"
+			debanding_enabled = true; fog_enabled = true; bloom_enabled = true
+			ssao_enabled = true; ssil_enabled = false; ssr_enabled = false
+			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 0
 		"high":
-			# High fidelity: 4K shadows, SSR reflections + SSIL bounce, 4x MSAA
-			shadow_quality = 3
-			terrain_detail = 2
-			draw_distance = 30000.0
-			render_scale = 1.0
-			fog_enabled = true
-			bloom_enabled = true
-			ssao_enabled = true
-			ssil_enabled = true
-			ssr_enabled = true
-			volumetric_fog = false
-			ray_tracing_enabled = false
-			msaa_level = 2
-		"ultra":
-			# Cinema + Ray Tracing: SDFGI real-time GI + RT reflections + Volumetric Fog + 4K shadows
-			shadow_quality = 3
-			terrain_detail = 2
-			draw_distance = 36000.0
-			render_scale = 1.0
-			fog_enabled = true
-			bloom_enabled = true
-			ssao_enabled = true
-			ssil_enabled = true
-			ssr_enabled = true
-			volumetric_fog = true
-			ray_tracing_enabled = true
-			msaa_level = 2
+			shadow_quality = 3; terrain_detail = 2; water_quality = 3
+			draw_distance = 76000.0; render_scale = 1.0
+			aa_mode = "fsr2_native"; anisotropy = 4; tonemap_mode = "agx"
+			debanding_enabled = true; fog_enabled = true; bloom_enabled = true
+			ssao_enabled = true; ssil_enabled = false; ssr_enabled = true
+			volumetric_fog = false; ray_tracing_enabled = false; msaa_level = 0
+		_:
+			quality_preset = "movie"
+			shadow_quality = 4; terrain_detail = 2; water_quality = 3
+			draw_distance = 92000.0; render_scale = 1.0
+			aa_mode = "fsr2_native"; anisotropy = 4; tonemap_mode = "agx"
+			debanding_enabled = true; fog_enabled = true; bloom_enabled = true
+			ssao_enabled = true; ssil_enabled = false; ssr_enabled = true
+			volumetric_fog = true; ray_tracing_enabled = true; msaa_level = 0
 
 
 func get_sysreq_text(preset: String = "") -> String:
 	var k := preset if preset != "" else quality_preset
-	var req: Dictionary = SYSTEM_REQUIREMENTS.get(k, SYSTEM_REQUIREMENTS["medium"])
-	return "%s\n• CPU: %s  |  GPU: %s\n• %s\n• %s" % [
+	if k == "ultra": k = "movie"
+	var req: Dictionary = SYSTEM_REQUIREMENTS.get(k, SYSTEM_REQUIREMENTS["high"])
+	return "%s\nCPU: %s  |  GPU: %s\n%s\n%s" % [
 		String(req["title"]), String(req["cpu"]), String(req["gpu"]),
 		String(req["ram"]), String(req["notes"])
 	]
@@ -461,18 +495,64 @@ func _set_bus_linear(bname: String, lin: float) -> void:
 func apply_display(viewport: Viewport) -> void:
 	Engine.max_fps = fps_limit
 	if viewport != null:
-		viewport.scaling_3d_scale = clampf(render_scale, 0.65, 1.0)
-		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if render_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+		viewport.use_debanding = debanding_enabled
+		viewport.fsr_sharpness = clampf(fsr_sharpness, 0.0, 2.0)
+		viewport.anisotropic_filtering_level = clampi(anisotropy, 0, 4) as Viewport.AnisotropicFiltering
 		match quality_preset:
-			"low": viewport.mesh_lod_threshold = 4.0
-			"medium": viewport.mesh_lod_threshold = 1.5
-			"high": viewport.mesh_lod_threshold = 1.0
-			_: viewport.mesh_lod_threshold = 0.5
-		match msaa_level:
-			0: viewport.msaa_3d = Viewport.MSAA_DISABLED
-			1: viewport.msaa_3d = Viewport.MSAA_2X
-			_: viewport.msaa_3d = Viewport.MSAA_4X
-		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if msaa_level > 0 else Viewport.SCREEN_SPACE_AA_DISABLED
+			"ulq": viewport.mesh_lod_threshold = 5.0
+			"low": viewport.mesh_lod_threshold = 3.2
+			"medium": viewport.mesh_lod_threshold = 1.4
+			"high": viewport.mesh_lod_threshold = 0.85
+			_: viewport.mesh_lod_threshold = 0.45
+
+		# Apply Godot 4.7.2 FSR 2.2 / TAA / MSAA / FXAA (eliminates flickering specular dots!)
+		viewport.msaa_3d = Viewport.MSAA_DISABLED
+		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+		viewport.use_taa = false
+		var eff_scale := clampf(render_scale, 0.50, 1.0)
+		match aa_mode:
+			"off":
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if eff_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+				viewport.scaling_3d_scale = eff_scale
+			"fxaa":
+				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if eff_scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+				viewport.scaling_3d_scale = eff_scale
+			"taa":
+				viewport.use_taa = true
+				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+				viewport.scaling_3d_scale = eff_scale
+			"fsr2_native":
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+				viewport.scaling_3d_scale = 1.0
+				render_scale = 1.0
+			"fsr2_quality":
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+				viewport.scaling_3d_scale = 0.67
+				render_scale = 0.67
+			"fsr2_balanced":
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+				viewport.scaling_3d_scale = 0.59
+				render_scale = 0.59
+			"fsr2_perf":
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+				viewport.scaling_3d_scale = 0.50
+				render_scale = 0.50
+			"msaa2":
+				viewport.msaa_3d = Viewport.MSAA_2X
+				viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+				viewport.scaling_3d_scale = eff_scale
+			"msaa4_taa":
+				viewport.msaa_3d = Viewport.MSAA_4X
+				viewport.use_taa = true
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+				viewport.scaling_3d_scale = eff_scale
+			_:
+				viewport.use_taa = true
+				viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+				viewport.scaling_3d_scale = eff_scale
 
 	# Never resize/switch fullscreen in headless mode or when user passes --windowed CLI tests
 	if DisplayServer.get_name() == "headless":
@@ -509,24 +589,49 @@ func apply_shadow_size(sun: DirectionalLight3D) -> void:
 	if sun == null:
 		return
 	sun.shadow_enabled = (shadow_quality > 0)
+	sun.shadow_opacity = 0.96
+	sun.shadow_bias = 0.016
+	sun.shadow_normal_bias = 0.92
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_fade_start = 0.84
+	sun.directional_shadow_pancake_size = 64.0
 	match shadow_quality:
 		0:
 			sun.directional_shadow_max_distance = 0.0
 		1:
-			RenderingServer.directional_shadow_atlas_set_size(1024, true)
-			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			sun.directional_shadow_max_distance = 1400.0
-			sun.shadow_blur = 1.4
-		2:
 			RenderingServer.directional_shadow_atlas_set_size(2048, true)
-			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_max_distance = 2400.0
-			sun.shadow_blur = 1.2
-		_:
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_split_1 = 0.08
+			sun.directional_shadow_max_distance = 2600.0
+			sun.shadow_blur = 0.95
+		2:
 			RenderingServer.directional_shadow_atlas_set_size(4096, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_max_distance = 3400.0
-			sun.shadow_blur = 1.0
+			sun.directional_shadow_split_1 = 0.022
+			sun.directional_shadow_split_2 = 0.095
+			sun.directional_shadow_split_3 = 0.30
+			sun.directional_shadow_max_distance = 5200.0
+			sun.shadow_blur = 0.72
+		3:
+			RenderingServer.directional_shadow_atlas_set_size(4096, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			sun.directional_shadow_split_1 = 0.016
+			sun.directional_shadow_split_2 = 0.088
+			sun.directional_shadow_split_3 = 0.34
+			sun.directional_shadow_max_distance = 6200.0
+			sun.shadow_blur = 0.42
+		_:
+			RenderingServer.directional_shadow_atlas_set_size(8192, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			sun.directional_shadow_split_1 = 0.012
+			sun.directional_shadow_split_2 = 0.068
+			sun.directional_shadow_split_3 = 0.28
+			sun.directional_shadow_max_distance = 9800.0
+			sun.shadow_blur = 0.36
 
 
 func find_conflicts(target_action: String, keycode: int) -> Array:

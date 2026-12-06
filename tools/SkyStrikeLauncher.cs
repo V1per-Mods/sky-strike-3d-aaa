@@ -4,11 +4,11 @@ using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Sky Strike 3D - AAA")]
-[assembly: AssemblyProduct("Sky Strike 3D - AAA")]
-[assembly: AssemblyDescription("Sky Strike 3D - AAA Vulkan Flight Combat Simulator")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyTitle("Sky Strike 3D — 2.0")]
+[assembly: AssemblyProduct("Sky Strike 3D — 2.0")]
+[assembly: AssemblyDescription("Sky Strike 3D — 2.0 Vulkan Flight & Air-Defense Combat Simulator")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 static class Program
 {
@@ -18,7 +18,7 @@ static class Program
         try
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string engineExe = Path.Combine(baseDir, "engine", "Godot_v4.3-stable_win64.exe");
+            string engineExe = Path.Combine(baseDir, "engine", "Godot_v4.7.2-stable_win64.exe");
             string projectDir = Path.Combine(baseDir, "project");
             string projectFile = Path.Combine(projectDir, "project.godot");
 
@@ -26,9 +26,9 @@ static class Program
             {
                 MessageBox.Show(
                     "Не найдены файлы движка или проекта!\n\n" +
-                    "Убедитесь, что папки 'engine' и 'project' лежат рядом с SkyStrike3D.exe.\n\n" +
+                    "Убедитесь, что папки 'engine' (Godot 4.7.2-stable) и 'project' лежат рядом с SkyStrike3D.exe.\n\n" +
                     "Путь: " + baseDir,
-                    "Sky Strike 3D — AAA",
+                    "Sky Strike 3D — 2.0",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error
                 );
@@ -58,8 +58,8 @@ static class Program
         catch (Exception ex)
         {
             MessageBox.Show(
-                "Ошибка запуска Sky Strike 3D:\n" + ex.Message,
-                "Sky Strike 3D — AAA",
+                "Ошибка запуска Sky Strike 3D — 2.0:\n" + ex.Message,
+                "Sky Strike 3D — 2.0",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error
             );

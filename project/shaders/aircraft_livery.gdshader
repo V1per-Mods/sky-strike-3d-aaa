@@ -31,6 +31,7 @@ uniform int faction_id = 0; // 0=RU Red Star, 1=US Star-and-Bar
 uniform int bort_num = 27;  // 2-digit stenciled tactical tail/nose number (01..99)
 uniform float paint_metallic = 0.22;
 uniform float paint_roughness = 0.42;
+uniform float weather_wetness = 0.0; // 0 = dry, 0.55..0.72 = storm rain-slick reflections
 uniform float is_wing = 0.0;
 uniform float wing_side = 0.0;
 
@@ -56,6 +57,13 @@ uniform sampler2D radome_normal : hint_normal, filter_linear_mipmap_anisotropic,
 
 instance uniform float damage_level = 0.0;
 instance uniform vec3 lpos_offset = vec3(0.0);
+// Localized War Thunder battle damage: exact impact spots (xyz=local pos, w=radius), zone severity, & structural rip-off planes!
+instance uniform vec4 dmg_hit0 = vec4(0.0);
+instance uniform vec4 dmg_hit1 = vec4(0.0);
+instance uniform vec4 dmg_hit2 = vec4(0.0);
+instance uniform vec4 dmg_hit3 = vec4(0.0);
+instance uniform vec4 dmg_zones = vec4(0.0); // x=wing_l, y=wing_r, z=tail, w=engine
+instance uniform vec4 tear_cuts = vec4(99.0, 99.0, 99.0, 0.0); // x=left cut |x|, y=right cut |x|, z=tail cut z, w=nose dmg
 
 varying vec3 v_lpos;
 varying vec3 v_lnorm;
@@ -330,16 +338,37 @@ void fragment() {
 	// 3. BASE PBR PROPERTIES + EDGE CHIPPING + GUN-PORT BLAST SOOT
 	// =========================================================================
 	float met = clamp(paint_metallic + panel_tone * 0.35 + tex_wear * 0.48, 0.0, 0.94);
-	float rgh = clamp(paint_roughness + (tex_rgh - 0.46) * 0.42 + tex_grime * 0.18, 0.12, 0.92);
-	float spec = 0.54;
-	float clearcoat_val = 0.10;
+	float rgh = clamp(paint_roughness + (tex_rgh - 0.46) * 0.40 + tex_grime * 0.18, 0.10, 0.92);
+	float spec = 0.62;
+	// Per-livery realistic satin aviation lacquer / bare-metal / Have-Glass V reflection profile!
+	float clearcoat_val = 0.24;
+	float clearcoat_rgh = 0.18;
+	if (camo_type == 4) {
+		clearcoat_val = 0.48;
+		clearcoat_rgh = 0.11;
+		rgh = max(0.10, rgh - 0.05);
+	} else if (camo_type == 3 || camo_type == 5) {
+		// Stealth Have-Glass V / titanium metallic grazing sheen
+		float ndv_g = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+		float hg_sheen = pow(1.0 - ndv_g, 3.0);
+		clearcoat_val = 0.36 + hg_sheen * 0.22;
+		clearcoat_rgh = 0.14;
+		met = clamp(met + hg_sheen * 0.18, 0.0, 0.92);
+	} else if (camo_type == 6) {
+		// VKS RF "Eggplant" satin lacquer
+		clearcoat_val = 0.34;
+		clearcoat_rgh = 0.15;
+	}
+	// Grime dulls clearcoat naturally
+	clearcoat_val *= clamp(1.0 - tex_grime * 0.72, 0.15, 1.0);
 	float normal_depth = 0.52;
 	vec3 nmap = pan_nor;
 	vec3 emis = vec3(0.0);
 
-	// Anti-glare panel is dead matte
-	rgh = mix(rgh, 0.88, ag_mask);
-	met = mix(met, 0.04, ag_mask);
+	// Anti-glare panel is dead matte (zero reflection glare for the pilot!)
+	rgh = mix(rgh, 0.90, ag_mask);
+	met = mix(met, 0.03, ag_mask);
+	clearcoat_val *= (1.0 - ag_mask);
 
 	// Bare aluminum paint erosion along forward leading edges & chipped panel edges
 	float lead_wear = smoothstep(-0.70, -0.94, ln.z) * smoothstep(1.2, 2.8, abs(lp.x));
@@ -374,7 +403,8 @@ void fragment() {
 			vec3 rad_c = mix(radome_col * (0.94 + 0.06 * vnoise(lp.xz * 2.0)), vec3(0.70, 0.73, 0.77), strip_m);
 			col = mix(col, rad_c, rad_m);
 			met = mix(met, mix(0.03, 0.78, strip_m), rad_m);
-			rgh = mix(rgh, mix(0.48, 0.24, strip_m), rad_m);
+			rgh = mix(rgh, mix(0.46, 0.20, strip_m), rad_m);
+			clearcoat_val = mix(clearcoat_val, 0.08, rad_m * (1.0 - strip_m));
 			nmap = mix(nmap, r_nor, rad_m);
 			normal_depth = mix(normal_depth, 0.36, rad_m);
 		}
@@ -416,40 +446,178 @@ void fragment() {
 			vec2 ti_uv = vec2(lp.x * 0.42, lp.z * 0.34);
 			vec3 ti_c = texture(ti_albedo, ti_uv).rgb;
 			vec3 ti_n = texture(ti_normal, ti_uv).rgb;
-			// Exhaust soot darkening near trailing lip
+			// Exhaust soot darkening near trailing lip + heat-tempered blue/straw iridescence!
 			float soot = smoothstep(exhaust_z + 1.0, exhaust_z + 2.4, lp.z) * 0.42;
-			ti_c *= (1.0 - soot);
+			float ndv_ti = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+			vec3 ti_irid = mix(vec3(0.62, 0.74, 0.96), vec3(0.98, 0.86, 0.64), smoothstep(0.15, 0.72, ndv_ti));
+			ti_c = mix(ti_c, ti_c * ti_irid * 1.12, 0.38 * (1.0 - soot)) * (1.0 - soot);
 			col = mix(col, ti_c, ex_m);
-			met = mix(met, 0.88 * (1.0 - soot * 0.6), ex_m);
-			rgh = mix(rgh, 0.22 + soot * 0.45, ex_m);
+			met = mix(met, 0.92 * (1.0 - soot * 0.55), ex_m);
+			rgh = mix(rgh, 0.16 + soot * 0.48, ex_m);
+			clearcoat_val = mix(clearcoat_val, 0.52 * (1.0 - soot), ex_m);
+			clearcoat_rgh = mix(clearcoat_rgh, 0.10, ex_m);
 			nmap = mix(nmap, ti_n, ex_m);
 			normal_depth = mix(normal_depth, 0.65, ex_m);
 		}
 	}
 
 	// =========================================================================
-	// 5. PER-INSTANCE DYNAMIC BATTLE DAMAGE SCORCH & EMBERS
+	// 5. LOCALIZED WAR THUNDER DAMAGE, STRUCTURAL RIP-OFF & RIM EMBERS
+	//    (ZERO whole-plane lava! Intact areas keep crisp factory/desert camo!)
 	// =========================================================================
-	if (damage_level > 0.02) {
-		float dnoise = fbm(lp.xz * 0.85 + vec2(4.2, -1.7));
-		float hole = smoothstep(0.82 - damage_level * 0.52, 0.90 - damage_level * 0.42, dnoise);
-		float burn_ring = smoothstep(0.68 - damage_level * 0.48, 0.82 - damage_level * 0.50, dnoise);
-		col = mix(col, vec3(0.08, 0.07, 0.07), burn_ring * 0.72 * damage_level);
-		col = mix(col, vec3(0.03, 0.03, 0.035), hole * 0.88);
-		rgh = mix(rgh, 0.90, burn_ring * 0.65 * damage_level);
-		met = mix(met, 0.10, burn_ring * 0.65 * damage_level);
-		if (damage_level > 0.65) {
-			float ember = hole * (damage_level - 0.65) * 2.5 * (0.7 + 0.3 * sin(TIME * 11.0 + lp.z * 3.0));
-			emis += vec3(1.0, 0.28, 0.04) * ember;
+	float tear_edge = 0.0;
+	float tear_scorch = 0.0;
+	float tear_metal = 0.0;
+	float jag = (fbm(lp.yz * 2.8 + vec2(lp.x * 1.4, 3.1)) - 0.5) * 0.52;
+
+	// Left main wing physical rip-off (lp.x < -tear_cuts.x, bounded ahead of horizontal tailplane!)
+	if (tear_cuts.x < 50.0 && lp.x < 0.0 && lp.z < exhaust_z - 1.35) {
+		float d_l = (-lp.x) - (tear_cuts.x + jag);
+		if (d_l > 0.0) {
+			discard;
+		}
+		float dist_in = -d_l;
+		tear_edge = max(tear_edge, smoothstep(0.32, 0.0, dist_in));
+		tear_metal = max(tear_metal, smoothstep(0.62, 0.14, dist_in));
+		tear_scorch = max(tear_scorch, smoothstep(1.65, 0.05, dist_in));
+	}
+	// Right main wing physical rip-off (lp.x > tear_cuts.y, bounded ahead of horizontal tailplane!)
+	if (tear_cuts.y < 50.0 && lp.x > 0.0 && lp.z < exhaust_z - 1.35) {
+		float d_r = lp.x - (tear_cuts.y + jag);
+		if (d_r > 0.0) {
+			discard;
+		}
+		float dist_in = -d_r;
+		tear_edge = max(tear_edge, smoothstep(0.32, 0.0, dist_in));
+		tear_metal = max(tear_metal, smoothstep(0.62, 0.14, dist_in));
+		tear_scorch = max(tear_scorch, smoothstep(1.65, 0.05, dist_in));
+	}
+	// Vertical fin / tailplane physical rip-off (preserves central rear engine bay!)
+	if (tear_cuts.z < 50.0 && is_wing < 0.5) {
+		float tail_region = step(0.42, lp.y) + step(1.75, abs(lp.x));
+		if (tail_region > 0.5) {
+			float d_t = lp.z - (tear_cuts.z + jag * 0.9);
+			if (d_t > 0.0) {
+				discard;
+			}
+			float dist_in = -d_t;
+			tear_edge = max(tear_edge, smoothstep(0.35, 0.0, dist_in));
+			tear_metal = max(tear_metal, smoothstep(0.68, 0.16, dist_in));
+			tear_scorch = max(tear_scorch, smoothstep(1.75, 0.05, dist_in));
 		}
 	}
 
+	// Exact impact-crater spheres (dmg_hit0..3) with airflow soot streaks blowing aft (+Z)!
+	float hit_core = 0.0;
+	float hit_rim = 0.0;
+	float hit_soot = 0.0;
+	float hit_n = fbm(lp.xz * 2.15 + vec2(lp.y * 1.9, -2.7));
+	vec4 hits[4];
+	hits[0] = dmg_hit0; hits[1] = dmg_hit1; hits[2] = dmg_hit2; hits[3] = dmg_hit3;
+	for (int hi = 0; hi < 4; hi++) {
+		float hr = hits[hi].w;
+		if (hr > 0.05) {
+			vec3 dp = lp - hits[hi].xyz;
+			// Slightly elongate soot trail downstream (+Z) from airflow!
+			float aft = max(0.0, dp.z);
+			float d_crater = length(vec3(dp.x, dp.y * 1.15, dp.z * 0.85)) + (hit_n - 0.5) * hr * 0.58;
+			float d_streak = length(vec3(dp.x * 1.25, dp.y * 1.55, max(0.0, -dp.z) * 1.8 + aft * 0.34)) + (hit_n - 0.5) * hr * 0.65;
+			hit_core = max(hit_core, smoothstep(hr * 0.52, hr * 0.18, d_crater));
+			hit_rim = max(hit_rim, smoothstep(hr * 0.72, hr * 0.36, d_crater) * (1.0 - smoothstep(hr * 0.34, hr * 0.12, d_crater)));
+			hit_soot = max(hit_soot, smoothstep(hr * 1.38, hr * 0.25, d_streak) * clamp(hr * 0.65, 0.45, 1.0));
+		}
+	}
+
+	// Subtle per-zone localized soot (ONLY on actually damaged wing/tail/engine/nose — untouched zones = 0!)
+	float z_soot = 0.0;
+	float z_ember = 0.0;
+	if (dmg_zones.x > 0.08 && lp.x < -1.1) {
+		float m_wl = smoothstep(-1.1, -2.6, lp.x) * dmg_zones.x;
+		z_soot = max(z_soot, m_wl * smoothstep(0.42, 0.78, hit_n) * 0.68);
+	}
+	if (dmg_zones.y > 0.08 && lp.x > 1.1) {
+		float m_wr = smoothstep(1.1, 2.6, lp.x) * dmg_zones.y;
+		z_soot = max(z_soot, m_wr * smoothstep(0.42, 0.78, hit_n) * 0.68);
+	}
+	if (dmg_zones.z > 0.08 && lp.z > 2.4 && (lp.y > 0.25 || abs(lp.x) > 1.5)) {
+		float m_tl = smoothstep(2.4, 4.4, lp.z) * dmg_zones.z;
+		z_soot = max(z_soot, m_tl * smoothstep(0.42, 0.76, hit_n) * 0.72);
+	}
+	if (dmg_zones.w > 0.08 && lp.z > exhaust_z - 2.6 && abs(lp.x) < exhaust_x_max + 0.5) {
+		float m_eg = smoothstep(exhaust_z - 2.6, exhaust_z + 0.6, lp.z) * dmg_zones.w;
+		z_soot = max(z_soot, m_eg * smoothstep(0.32, 0.74, hit_n) * 0.85);
+		if (dmg_zones.w > 0.48) {
+			z_ember = max(z_ember, m_eg * (dmg_zones.w - 0.48) * 1.45 * smoothstep(0.58, 0.84, hit_n));
+		}
+	}
+	if (tear_cuts.w > 0.08 && lp.z < canopy_z0) {
+		float m_ns = smoothstep(canopy_z0, radome_z, lp.z) * tear_cuts.w;
+		z_soot = max(z_soot, m_ns * smoothstep(0.42, 0.78, hit_n) * 0.65);
+	}
+
+	float total_soot = clamp(max(max(hit_soot, tear_scorch), z_soot), 0.0, 1.0);
+	float bare_alu = clamp(max(tear_metal * (1.0 - tear_edge), hit_rim * 0.72) * smoothstep(0.32, 0.70, hit_n), 0.0, 1.0);
+	if (total_soot > 0.01 || hit_core > 0.01 || tear_edge > 0.01) {
+		// Charred matte black/brownish combat soot & blast scorch
+		col = mix(col, vec3(0.065, 0.058, 0.055), total_soot * 0.86);
+		// Ragged torn bright bare aluminum/titanium inner ribs near edge
+		col = mix(col, vec3(0.54, 0.56, 0.58), bare_alu * 0.82);
+		// Deep dark impact hole center
+		col = mix(col, vec3(0.022, 0.018, 0.018), hit_core * 0.94);
+		rgh = mix(rgh, 0.94, clamp(total_soot + hit_core, 0.0, 1.0) * 0.85);
+		rgh = mix(rgh, 0.28, bare_alu * 0.85);
+		met = mix(met, 0.08, total_soot * 0.75);
+		met = mix(met, 0.90, bare_alu * 0.85);
+		clearcoat_val *= (1.0 - clamp(total_soot + hit_core, 0.0, 1.0));
+
+		// Glowing molten orange-red embers STRICTLY along the impacted rim, ripped tear face & burning engine vents!
+		float flicker = 0.72 + 0.28 * sin(TIME * 14.0 + lp.x * 5.2 + lp.z * 4.1);
+		float hot_mask = clamp(
+			tear_edge * (0.95 + 0.55 * hit_n)
+			+ hit_rim * smoothstep(0.36, 0.74, hit_n) * 1.15
+			+ hit_core * smoothstep(0.62, 0.88, hit_n) * 0.85
+			+ z_ember,
+			0.0, 1.5
+		);
+		vec3 ember_col = mix(vec3(1.15, 0.18, 0.02), vec3(2.4, 0.72, 0.12), clamp(hot_mask - 0.35, 0.0, 1.0));
+		emis += ember_col * hot_mask * flicker * (0.65 + 0.35 * clamp(damage_level, 0.0, 1.0));
+	}
+
+	// Arid desert dust & fine blown sand weathering on belly, wheel-well skirts, seams & intakes
+	float dust_up = smoothstep(0.55, -0.35, ln.y);
+	float dust_n = fbm(lp.xz * 1.15 + vec2(lp.y * 0.7, 2.4));
+	float dust_belly = clamp(dust_up * (0.14 + 0.14 * dust_n) + smoothstep(0.18, 0.92, dust_n) * 0.055, 0.0, 0.24);
+	// Slightly lighter warm sun-bleached top dust film across desert airframes
+	vec3 desert_sand_film = vec3(0.76, 0.64, 0.46);
+	col = mix(col, desert_sand_film, dust_belly * (1.0 - met * 0.55));
+	rgh = mix(rgh, 0.86, dust_belly * 0.72);
+	clearcoat_val *= (1.0 - dust_belly * 0.65);
+
+	// Subtle combat-deployed fastener micro-oxidation & access-hatch grime (barely noticeable up close!)
+	float ox_n = fbm(lp.xz * 4.8 + vec2(lp.y * 3.2, -7.1));
+	float ox_m = smoothstep(0.79, 0.91, ox_n) * (0.16 + dust_up * 0.24) * smoothstep(radome_z + 0.6, radome_z + 2.0, lp.z);
+	col = mix(col, vec3(0.36, 0.20, 0.11), ox_m * 0.26);
+	rgh = mix(rgh, 0.88, ox_m * 0.35);
+
+	// Rain-slick glossy aircraft reflections during storm weather
+	if (weather_wetness > 0.01) {
+		float wet_top = smoothstep(-0.20, 0.45, ln.y) * weather_wetness;
+		col *= (1.0 - wet_top * 0.12);
+		rgh = mix(rgh, max(0.08, rgh * 0.48), wet_top);
+		clearcoat_val = mix(clearcoat_val, 0.90, wet_top);
+		clearcoat_rgh = mix(clearcoat_rgh, 0.035, wet_top);
+		spec = mix(spec, 0.92, wet_top);
+	}
+
+	// Screen-space specular anti-aliasing suppresses jagged shimmering on sharp creases & rivets
+	float geom_aa = clamp(length(fwidth(NORMAL)) * 0.16, 0.0, 0.18);
+
 	ALBEDO = clamp(col, vec3(0.025), vec3(0.98));
 	METALLIC = clamp(met, 0.0, 1.0);
-	ROUGHNESS = clamp(rgh, 0.03, 0.96);
+	ROUGHNESS = clamp(rgh + geom_aa, 0.04, 0.96);
 	SPECULAR = spec;
-	CLEARCOAT = clearcoat_val;
-	CLEARCOAT_ROUGHNESS = 0.06;
+	CLEARCOAT = clamp(clearcoat_val, 0.0, 1.0);
+	CLEARCOAT_ROUGHNESS = clamp(clearcoat_rgh + geom_aa * 0.5, 0.025, 0.45);
 	NORMAL_MAP = nmap;
 	NORMAL_MAP_DEPTH = normal_depth;
 	EMISSION = emis;

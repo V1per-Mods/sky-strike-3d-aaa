@@ -364,7 +364,7 @@ static func step_player_flight(
 	var spd := maxf(25.0, j.vel.length())
 	j.speed = spd
 	var alt := maxf(0.0, j.pos.y)
-	var rho := clampf(exp(-alt / 13500.0), 0.42, 1.02)
+	var rho := clampf(exp(-alt / 9800.0), 0.24, 1.02)
 
 	var low_auth := clampf((spd - min_s * 0.36) / maxf(1.0, corner_s - min_s * 0.36), 0.28, 1.0)
 	var hi_stiff := clampf(1.0 - maxf(0.0, (spd - max_s * 0.95) / max_s) * 0.30, 0.66, 1.0)
@@ -383,16 +383,18 @@ static func step_player_flight(
 	var man_pitch_mul := 1.0
 	var max_allowed_aoa := deg_to_rad(26.0)
 	if j.maneuver_mode:
-		var max_cobra_deg := float(j.spec.get("cobra_aoa", 104.0)) * clampf(1.0 - (j.mass_ratio - 1.0) * 0.20, 0.78, 1.0)
-		max_allowed_aoa = deg_to_rad(clampf(max_cobra_deg, 78.0, 114.0))
-		# Strongest Cobra pitch authority below M1.20; supersonic wave stiffness naturally resists Cobra above M1.25
-		var subsonic_f := clampf((1.32 - mach_now) / 0.38, 0.25, 1.0)
-		var tvc_m := 2.60 if has_tvc else 2.15
-		man_pitch_mul = lerpf(1.10, tvc_m, subsonic_f)
+		var max_cobra_deg := float(j.spec.get("cobra_aoa", 118.0)) * clampf(1.0 - (j.mass_ratio - 1.0) * 0.16, 0.84, 1.0)
+		max_allowed_aoa = deg_to_rad(clampf(max_cobra_deg, 86.0, 128.0))
+		# Aggressive Pugachev Cobra pitch snap (especially potent subsonic/transonic with TVC!)
+		var subsonic_f := clampf((1.38 - mach_now) / 0.42, 0.34, 1.0)
+		var tvc_m := 3.70 if has_tvc else 3.10
+		man_pitch_mul = lerpf(1.30, tvc_m, subsonic_f)
 
-	var max_pitch_rate := (base_turn * 0.88 * man_pitch_mul * settings.pitch_sens * auth) / j.inertia_pitch_mul
-	var max_roll_rate := (base_roll * settings.roll_sens * auth * lerpf(0.45, 1.0, avg_wing)) / j.inertia_roll_mul
-	var max_yaw_rate := ((0.86 if j.maneuver_mode else 0.64) * settings.yaw_sens * auth) / j.inertia_pitch_mul
+	var tail_auth := lerpf(0.32, 1.0, j.sub_tail) * (0.42 if j.tail_torn else 1.0)
+	var wing_roll_auth := lerpf(0.36, 1.0, avg_wing) * (0.58 if (j.wing_l_torn or j.wing_r_torn) else 1.0)
+	var max_pitch_rate := (base_turn * 0.88 * man_pitch_mul * settings.pitch_sens * auth * lerpf(0.55, 1.0, tail_auth)) / j.inertia_pitch_mul
+	var max_roll_rate := (base_roll * settings.roll_sens * auth * wing_roll_auth) / j.inertia_roll_mul
+	var max_yaw_rate := ((0.86 if j.maneuver_mode else 0.64) * settings.yaw_sens * auth * tail_auth) / j.inertia_pitch_mul
 
 	var cmd_p := j.in_pitch * max_pitch_rate
 	var cmd_r := j.in_roll * max_roll_rate
@@ -413,26 +415,53 @@ static func step_player_flight(
 		if cur_aoa < -0.34 and cmd_p < 0.0:
 			cmd_p *= clampf(1.0 - (-0.34 - cur_aoa) / 0.16, 0.0, 1.0)
 	else:
-		# Soft physical ceiling around aircraft max Cobra AoA (~100-112 deg) so jet doesn't flip 360 backwards uncontrollably
-		if cur_aoa > max_allowed_aoa - 0.12 and cmd_p > 0.0:
-			cmd_p *= clampf((max_allowed_aoa - cur_aoa) / 0.14, 0.0, 1.0)
-		# Natural nose-down weathervane restoring moment when stick is neutral/released during deep Cobra
+		# Aggressive Pugachev's Cobra pitch-over envelope (up to 112..126 deg past vertical!)
+		# Explosive initial aerodynamic instability kick between 16..76 deg so nose forcefully snaps up!
+		if raw_pitch > 0.30 and cur_aoa > 0.26 and cur_aoa < 1.38 and spd > 95.0:
+			var snap_bell := sin(clampf((cur_aoa - 0.26) / 1.12, 0.0, 1.0) * PI)
+			var kick := (1.18 if has_tvc else 0.94) * snap_bell * clampf(spd / 220.0, 0.55, 1.20)
+			cmd_p += raw_pitch * kick
+		# Crisp elastic cushion near aircraft max past-vertical Cobra limit (holds 115..125 deg cleanly with natural bob!)
+		if cur_aoa > max_allowed_aoa - 0.16 and cmd_p > 0.0:
+			cmd_p *= clampf((max_allowed_aoa - cur_aoa) / 0.18, 0.0, 1.0)
+		elif cur_aoa > max_allowed_aoa:
+			cmd_p -= clampf((cur_aoa - max_allowed_aoa) * 4.2, 0.0, 2.4)
+		# Extended dramatic deep-Cobra apex hang-time (~3.0..4.5 s!): faint restoring moment while poised past stall,
+		# ramping naturally as airspeed bleeds or after 2.9 s — OR snappy immediate push-through on manual pitch-down!
 		if cur_aoa > 0.52 and raw_pitch < 0.15:
-			var restore_k := 0.95 if raw_pitch < -0.1 else 0.62
-			cmd_p -= clampf((cur_aoa - 0.35) * restore_k, 0.0, 1.85)
-		if cur_aoa < -0.62 and cmd_p < 0.0:
-			cmd_p *= 0.25
+			var restore_k := 0.14
+			if raw_pitch < -0.15:
+				restore_k = 1.25 # instant crisp pilot push-through recovery!
+			else:
+				var deep_hang := clampf((cur_aoa - 0.80) / 0.85, 0.0, 1.0)
+				var time_ramp := clampf((j.cobra_hold_t - 2.9) / 2.2, 0.0, 1.0)
+				var low_spd_drop := clampf((96.0 - spd) / 55.0, 0.0, 1.0)
+				restore_k = lerpf(0.18, 0.06, deep_hang) + time_ramp * 0.46 + low_spd_drop * 0.26
+			cmd_p -= clampf((cur_aoa - 0.34) * restore_k, 0.0, 1.75)
+		if cur_aoa < -0.68 and cmd_p < 0.0:
+			cmd_p *= 0.22
 
-	# Strong asymmetric missile/bomb weight & wing-damage roll/yaw torques!
-	var wing_dmg_asym := (j.sub_wing_l - j.sub_wing_r) * 0.56
-	var raw_roll_bias := j.asym_roll_torque + wing_dmg_asym
-	var raw_yaw_bias := j.asym_yaw_torque + (j.sub_wing_l - j.sub_wing_r) * 0.16
+	# Realistic localized damage torques: wing lift asymmetry (violent roll if wing ripped off!),
+	# twin-engine asymmetric thrust yaw, and tail-fin dutch-roll wobble!
+	var torn_roll := (-1.45 if j.wing_l_torn else 0.0) + (1.45 if j.wing_r_torn else 0.0)
+	var wing_dmg_asym := (j.sub_wing_r - j.sub_wing_l) * -0.78 + torn_roll
+	var eng_yaw_asym := (j.sub_engine_l - j.sub_engine_r) * 0.42 * clampf(j.throttle, 0.1, 1.18)
+	var tail_wobble := 0.0
+	if j.sub_tail < 0.78 or j.tail_torn:
+		var tw_t := Time.get_ticks_msec() * 0.0085
+		var tw_amp := (1.0 - j.sub_tail) * 0.34 + (0.48 if j.tail_torn else 0.0)
+		tail_wobble = sin(tw_t * 2.1) * tw_amp
+	var raw_roll_bias := j.asym_roll_torque + wing_dmg_asym + tail_wobble * 0.35
+	var raw_yaw_bias := j.asym_yaw_torque + (j.sub_wing_r - j.sub_wing_l) * -0.22 + (-0.36 if j.wing_l_torn else (0.36 if j.wing_r_torn else 0.0)) + eng_yaw_asym + tail_wobble
+	# Damaged wings can only be partially auto-trimmed (torn wing demands active counter-stick!)
+	var has_torn_w := j.wing_l_torn or j.wing_r_torn
 	if settings.auto_trim and not j.maneuver_mode:
-		j.roll_trim = lerpf(j.roll_trim, -raw_roll_bias * 0.85, _exp_t(0.75, dt))
+		var trim_cap := 0.28 if has_torn_w else (0.55 if absf(j.sub_wing_l - j.sub_wing_r) > 0.22 else 0.85)
+		j.roll_trim = lerpf(j.roll_trim, -raw_roll_bias * trim_cap, _exp_t(0.75, dt))
 	else:
 		j.roll_trim = lerpf(j.roll_trim, 0.0, _exp_t(2.5, dt))
-	var net_roll_bias := (raw_roll_bias + j.roll_trim) * clampf(spd / corner_s, 0.35, 1.35)
-	var net_yaw_bias := raw_yaw_bias * clampf(spd / corner_s, 0.35, 1.35)
+	var net_roll_bias := (raw_roll_bias + j.roll_trim) * clampf(spd / corner_s, 0.35, 1.45)
+	var net_yaw_bias := raw_yaw_bias * clampf(spd / corner_s, 0.35, 1.45)
 
 	# FBW stabilization assist (DISABLED in Full-Real AND in Maneuver Mode so pilot holds balance manually!)
 	var assist := (settings.stabilize_assist if (settings.control_mode != "kb_full" and not j.maneuver_mode) else 0.0)
@@ -444,31 +473,44 @@ static func step_player_flight(
 		if absf(raw_yaw) < 0.05 and absf(j.forward().y) < 0.78:
 			cmd_y += clampf(-r_vec.y * 0.24 * assist, -0.22, 0.22)
 
-	# Angular acceleration & inertia response
-	var resp_p := (10.5 if j.maneuver_mode else (9.6 if using_mouse_aim else lerpf(4.2, 8.5, assist))) / j.inertia_pitch_mul
-	var resp_r := (5.8 if j.maneuver_mode else (10.8 if using_mouse_aim else lerpf(4.8, 9.8, assist))) / j.inertia_roll_mul
-	var resp_y := lerpf(4.2, 7.6, assist) / j.inertia_pitch_mul
+	# Angular acceleration & inertia response (sharper pitch bite in Cobra, heavier separated-flow damping!)
+	var resp_p := (14.5 if j.maneuver_mode else (9.6 if using_mouse_aim else lerpf(4.2, 8.5, assist))) / j.inertia_pitch_mul
+	var resp_r := (6.4 if j.maneuver_mode else (10.8 if using_mouse_aim else lerpf(4.8, 9.8, assist))) / j.inertia_roll_mul
+	var resp_y := (5.6 if j.maneuver_mode else lerpf(4.2, 7.6, assist)) / j.inertia_pitch_mul
 
 	j.ang_vel.x = lerpf(j.ang_vel.x, cmd_p, _exp_t(resp_p, dt))
 	j.ang_vel.z = lerpf(j.ang_vel.z, cmd_r + net_roll_bias, _exp_t(resp_r, dt))
 	j.ang_vel.y = lerpf(j.ang_vel.y, cmd_y + net_yaw_bias, _exp_t(resp_y, dt))
 
-	# Real Stall & Post-Stall Buffet (scales with Difficulty stall_forgive!)
+	# Real Stall & Organic Multi-Frequency Post-Stall Vortex Buffet (raw physical shake, never robotic rails!)
+	j.buffet_phase += dt
 	var agl := j.pos.y - maxf(0.0, WorldBuilder.terrain_height(j.pos.x, j.pos.z))
 	var eff_stall_spd := (min_s * (0.76 + (j.mass_ratio - 1.0) * 0.24) * (0.86 if j.gear_down else 1.0) / maxf(0.55, avg_wing)) / stall_forgive
 	var spd_stall := clampf((eff_stall_spd - spd) / maxf(1.0, eff_stall_spd * 0.36), 0.0, 1.0)
-	var aoa_stall := clampf((absf(j.aoa_rad) - (0.68 if j.maneuver_mode else 0.44)) / 0.42, 0.0, 1.0)
-	j.stall_factor = lerpf(j.stall_factor, maxf(spd_stall, aoa_stall * (0.62 if j.maneuver_mode else 0.78)), _exp_t(4.0, dt))
-	j.cobra_stall_risk = j.maneuver_mode and (spd < eff_stall_spd * 1.08 or (agl < 155.0 and absf(j.aoa_rad) > 0.65))
+	var aoa_stall := clampf((absf(j.aoa_rad) - (0.56 if j.maneuver_mode else 0.44)) / 0.44, 0.0, 1.0)
+	j.stall_factor = lerpf(j.stall_factor, maxf(spd_stall, aoa_stall * (0.92 if j.maneuver_mode else 0.78)), _exp_t(4.8, dt))
+	j.cobra_stall_risk = j.maneuver_mode and (spd < eff_stall_spd * 1.05 or (agl < 165.0 and absf(j.aoa_rad) > 0.65))
 
-	if j.stall_factor > 0.15:
-		var tm := Time.get_ticks_msec() * 0.017
-		# In Maneuver Mode high-AoA, wing rock & slight roll departure demand active manual balance (A/D + Q/E)!
-		var rock_amp := (0.40 if j.maneuver_mode else 0.20) / stall_forgive
-		j.ang_vel.z += sin(tm * 1.9) * rock_amp * j.stall_factor * dt * 8.0
-		if spd_stall > 0.22:
+	if j.stall_factor > 0.12:
+		var bp := j.buffet_phase
+		var q_buf := clampf(spd / 165.0, 0.38, 1.38)
+		if j.maneuver_mode and absf(j.aoa_rad) > 0.56:
+			# Authentic twin-LERX vortex-burst buffet: layered incommensurate frequencies across roll, yaw & pitch!
+			var deep_f := clampf((absf(j.aoa_rad) - 0.54) / 0.90, 0.0, 1.0) * q_buf
+			var burst_env := 0.68 + 0.32 * sin(bp * 4.3 + j.cobra_asym_seed)
+			var w_roll := (sin(bp * 9.7) * 0.54 + sin(bp * 16.3 + 1.4) * 0.30 + cos(bp * 27.1 + 0.6) * 0.16)
+			var w_yaw  := (cos(bp * 8.1 + 0.9) * 0.52 + sin(bp * 14.9 + 2.3) * 0.32 + sin(bp * 23.7) * 0.16)
+			var w_pit  := (sin(bp * 12.4 + 2.1) * 0.55 + cos(bp * 21.8 + 0.4) * 0.30 + sin(bp * 33.5) * 0.15)
+			var wing_drop := j.cobra_asym_seed * 0.22 * deep_f * clampf(j.cobra_hold_t * 0.45, 0.0, 1.0)
+			j.ang_vel.z += (w_roll * (0.98 / stall_forgive) * deep_f * burst_env + wing_drop) * dt * 11.5
+			j.ang_vel.y += (w_yaw  * (0.56 / stall_forgive) * deep_f * burst_env) * dt * 10.0
+			j.ang_vel.x += (w_pit  * (0.48 / stall_forgive) * deep_f * burst_env) * dt * 9.5
+		else:
+			var rock_amp := 0.24 / stall_forgive
+			j.ang_vel.z += (sin(bp * 11.5) * 0.7 + cos(bp * 19.2) * 0.3) * rock_amp * j.stall_factor * dt * 8.5
+		if spd_stall > 0.22 and not (j.maneuver_mode and j.cobra_hold_t < 3.2):
 			var down_in_up := Vector3.DOWN.dot(j.up_vec())
-			j.ang_vel.x += down_in_up * (0.65 / stall_forgive) * spd_stall * dt * 3.2
+			j.ang_vel.x += down_in_up * (0.62 / stall_forgive) * spd_stall * dt * 2.8
 
 	# Integrate true 3D Basis rotation (zero gimbal lock!)
 	var d_rot := Basis(Vector3.RIGHT, j.ang_vel.x * dt) * Basis(Vector3.UP, -j.ang_vel.y * dt) * Basis(Vector3.BACK, -j.ang_vel.z * dt)
@@ -482,25 +524,29 @@ static func step_player_flight(
 	var v_fwd := -lv.z
 	var v_rgt := lv.x
 	var v_up := lv.y
-	# Full atan2(-v_up, v_fwd) supports true 90..115 deg Pugachev's Cobra without clamping at 90!
+	# Full atan2(-v_up, v_fwd) supports true 90..128 deg past-vertical Pugachev's Cobra!
 	if spd > 15.0:
-		j.aoa_rad = clampf(atan2(-v_up, v_fwd), -2.15, 2.15)
-		j.sideslip_rad = clampf(atan2(v_rgt, maxf(18.0, sqrt(v_fwd * v_fwd + v_up * v_up))), -1.15, 1.15)
+		j.aoa_rad = clampf(atan2(-v_up, v_fwd), -2.30, 2.30)
+		j.sideslip_rad = clampf(atan2(v_rgt, maxf(18.0, sqrt(v_fwd * v_fwd + v_up * v_up))), -1.18, 1.18)
 	else:
 		j.aoa_rad = 0.0; j.sideslip_rad = 0.0
 
 	var abs_aoa := absf(j.aoa_rad)
 
-	# Update derived manual Cobra telemetry for HUD, camera, RWR notch & LERX!
-	if j.maneuver_mode and j.aoa_rad > 0.74: # > 42 deg manual pull!
+	# Update derived manual Cobra telemetry & apex hang timer for HUD, camera, RWR notch & LERX!
+	if j.maneuver_mode and j.aoa_rad > 0.70: # > 40 deg manual pull!
 		if j.cobra_phase == 0:
 			j.cobra_entry_vel_dir = j.vel.normalized() if spd > 10.0 else fwd
 			j.cobra_entry_right = right
 			j.cobra_entry_up = up
-		j.cobra_phase = 2 if j.aoa_rad >= 1.22 else 1 # >= 70 deg = deep Cobra wall!
+			j.cobra_hold_t = 0.0
+			j.cobra_asym_seed = -1.0 if (int(floor(j.buffet_phase * 17.0)) % 2 == 0) else 1.0
+		j.cobra_hold_t += dt
+		j.cobra_phase = 2 if j.aoa_rad >= 1.18 else 1 # >= 68 deg = deep Cobra wall!
 		j.manual_cobra_peak_aoa = maxf(j.manual_cobra_peak_aoa, rad_to_deg(j.aoa_rad))
 	else:
 		j.cobra_phase = 0
+		j.cobra_hold_t = maxf(0.0, j.cobra_hold_t - dt * 2.5)
 
 	# Realistic lift curve:
 	# - Normal Mode (FBW ON): crisp linear lift up to ~26 deg for tight sustained turns
@@ -537,7 +583,9 @@ static func step_player_flight(
 	var ref_top := max_s * wing_spd_mul
 	var drag_at_max := cd0 * ref_top * ref_top * 0.0082
 	var thr_factor := 0.06 if j.fuel <= 0.01 else (j.throttle if j.throttle <= 1.0 else lerpf(1.0, ab_mul * ab_mul, (j.throttle - 1.0) / 0.18))
-	var eng_health := lerpf(0.34, 1.0, j.sub_engine)
+	# Real high-AoA turbofan inlet recovery drop above 65 deg (keeps momentum flat-plate hanging instead of immediately zooming straight up!)
+	var inlet_rec := 1.0 if not (j.maneuver_mode and abs_aoa > 1.05) else lerpf(1.0, 0.42, clampf((abs_aoa - 1.05) / 0.85, 0.0, 1.0))
+	var eng_health := lerpf(0.34, 1.0, j.sub_engine) * inlet_rec
 	var thrust_acc := (drag_at_max * thr_factor * eng_health * (0.72 + 0.28 * rho)) / j.mass_ratio
 	var thrust_boost := clampf(thr_factor * 38.0 * eng_health / j.mass_ratio, 0.0, 72.0)
 
@@ -546,18 +594,20 @@ static func step_player_flight(
 	var brake_d := 0.052 if j.airbrake else 0.0
 	var wave_d := exp(-pow((mach_now - 1.02) / 0.14, 2.0)) * (0.004 if bool(j.spec.get("is_hypersonic", false)) else 0.009)
 	var sin_a := sin(clampf(abs_aoa, 0.0, PI * 0.5))
-	var cobra_wall_d := (0.28 * sin_a * sin_a) if (j.maneuver_mode and abs_aoa > 0.55) else 0.0
+	var cobra_wall_d := (0.36 * sin_a * sin_a) if (j.maneuver_mode and abs_aoa > 0.52) else 0.0
 	var induced_d := (sin_a * sin_a) * (0.145 + (j.mass_ratio - 1.0) * 0.06) + cobra_wall_d + absf(sin(j.sideslip_rad)) * 0.045
 	var payload_d := j.payload_drag * 0.026
-	var total_cd := cd0 + payload_d + gear_d + brake_d + wave_d + induced_d
+	# Extra parasitic drag from ragged bullet/missile holes and torn-off wing/tail cross-sections!
+	var dmg_drag := (1.0 - j.sub_wing_l) * 0.012 + (1.0 - j.sub_wing_r) * 0.012 + (1.0 - j.sub_tail) * 0.008 + (0.028 if j.wing_l_torn else 0.0) + (0.028 if j.wing_r_torn else 0.0) + (0.022 if j.tail_torn else 0.0)
+	var total_cd := cd0 + payload_d + gear_d + brake_d + wave_d + induced_d + dmg_drag
 	var drag_acc := (total_cd * spd * spd * 0.0082 * (0.70 + 0.30 * rho)) / j.mass_ratio
 	var drag_lin := (38.0 * (spd / maxf(1.0, ref_top * (ab_mul if j.afterburner else 1.0)))) * (1.0 + j.payload_drag * 0.45 + (0.65 if j.airbrake else 0.0) + (0.28 if j.gear_down else 0.0)) / j.mass_ratio
 
 	var vel_dir := j.vel.normalized() if spd > 1.0 else fwd
 	var total_acc := fwd * (thrust_acc + thrust_boost) - vel_dir * (drag_acc + drag_lin) + lift_accel + side_accel + trim_lift + grav_accel
-	# Extra flat-plate deceleration during manual deep Cobra (realistic rapid airspeed bleed!)
-	if j.maneuver_mode and abs_aoa > 0.65:
-		var bleed := clampf((abs_aoa - 0.55) / 1.15, 0.0, 1.0) * 0.68 * spd
+	# Heavy flat-plate aerodynamic airbrake deceleration during deep manual Cobra (preserves crisp glide momentum at apex!)
+	if j.maneuver_mode and abs_aoa > 0.60:
+		var bleed := clampf((abs_aoa - 0.50) / 1.15, 0.0, 1.0) * 0.52 * spd
 		total_acc -= vel_dir * bleed
 
 	j.vel += total_acc * dt
@@ -583,15 +633,20 @@ static func step_player_flight(
 	else:
 		j.g_blackout = lerpf(j.g_blackout, 0.0, _exp_t(2.6, dt))
 
-	# Crisp thin LERX condensation vapor in high-AoA turns & manual Cobra!
-	if vfx != null and abs_aoa > 0.28 and spd > 55.0:
+	# Dense swirling dual LERX & strake condensation vapor in high-AoA turns & aggressive Cobra!
+	if vfx != null and abs_aoa > 0.28 and spd > 52.0:
 		j.lerx_cd -= dt
 		if j.lerx_cd <= 0.0:
-			j.lerx_cd = 0.045 if j.cobra_phase != 0 else 0.055
-			var rv := right * (absf(j.wingtip_local.x) * 0.42)
-			var lsc := 0.50 if j.cobra_phase != 0 else 0.40
-			vfx.spawn_smoke(j.pos - fwd * 2.0 + up * 1.1 - rv, 3, lsc, 0.30, Vector3.ZERO, 0.80)
-			vfx.spawn_smoke(j.pos - fwd * 2.0 + up * 1.1 + rv, 3, lsc, 0.30, Vector3.ZERO, 0.80)
+			j.lerx_cd = 0.025 if j.cobra_phase == 2 else (0.036 if j.cobra_phase == 1 else 0.055)
+			var rv := right * (absf(j.wingtip_local.x) * 0.40)
+			var lsc := 0.72 if j.cobra_phase == 2 else (0.56 if j.cobra_phase == 1 else 0.40)
+			var ldur := 0.52 if j.cobra_phase != 0 else 0.30
+			vfx.spawn_smoke(j.pos - fwd * 1.6 + up * 1.1 - rv, 3, lsc, ldur, Vector3.ZERO, 0.95)
+			vfx.spawn_smoke(j.pos - fwd * 1.6 + up * 1.1 + rv, 3, lsc, ldur, Vector3.ZERO, 0.95)
+			if j.cobra_phase == 2:
+				var rv_in := right * (absf(j.wingtip_local.x) * 0.20)
+				vfx.spawn_smoke(j.pos + fwd * 1.2 + up * 1.4 - rv_in, 3, 0.58, 0.44, -up * 4.0, 0.90)
+				vfx.spawn_smoke(j.pos + fwd * 1.2 + up * 1.4 + rv_in, 3, 0.58, 0.44, -up * 4.0, 0.90)
 
 	j.pos += j.vel * dt
 	j.sync_euler_from_basis()
@@ -600,7 +655,7 @@ static func step_player_flight(
 
 static func _check_ground_and_bounds(j: AircraftSpecs.Jet, home: Vector3, rwy_y: float, res: Dictionary) -> Dictionary:
 	var surf_y := maxf(0.0, WorldBuilder.terrain_height(j.pos.x, j.pos.z))
-	var on_home_rwy := absf(j.pos.x - home.x) < 82.0 and absf(j.pos.z - home.z) < 1220.0
+	var on_home_rwy := absf(j.pos.x - home.x) < 86.0 and absf(j.pos.z - home.z) < 1510.0
 	var touch_y := rwy_y + 1.8 if on_home_rwy else surf_y + 3.5
 
 	if j.pos.y <= touch_y:
@@ -631,8 +686,25 @@ static func _check_ground_and_bounds(j: AircraftSpecs.Jet, home: Vector3, rwy_y:
 			res["dmg"] = 9999.0
 			return res
 
-	if j.pos.y > 7200.0:
-		j.pos.y = 7200.0
+	# Full swept 3D map structure collision (skyscrapers, buildings, refineries, HAS hangars, ATC tower, bridges!)
+	var p_from: Vector3 = j.prev_pos if j.prev_pos.distance_squared_to(j.pos) < 2500.0 * 2500.0 else j.pos
+	var scol := WorldBuilder.check_seg_collision(p_from, j.pos, 4.6)
+	if bool(scol["hit"]):
+		var y_top := float(scol["y_top"])
+		if j.pos.y >= y_top - 1.6 and j.vel.y > -20.0 and j.up_vec().y > 0.65:
+			j.pos.y = y_top + 6.5
+			j.vel.y = maxf(24.0, absf(j.vel.y) * 0.5 + 18.0)
+			res["event"] = "scrape"
+			res["dmg"] = 48.0
+			return res
+		else:
+			j.pos = Vector3(scol["pos"])
+			res["event"] = "crash"
+			res["dmg"] = 9999.0
+			return res
+
+	if j.pos.y > AircraftSpecs.CEILING_MAX_M:
+		j.pos.y = AircraftSpecs.CEILING_MAX_M
 		j.vel.y = minf(j.vel.y, 0.0)
 	var lim := AircraftSpecs.WORLD_LIMIT
 	if absf(j.pos.x) > lim:

@@ -10,11 +10,11 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Sky Strike 3D — AAA Installer")]
-[assembly: AssemblyProduct("Sky Strike 3D — AAA")]
-[assembly: AssemblyDescription("Автономный установщик Sky Strike 3D — AAA Vulkan Edition (v1.2.0)")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyTitle("Sky Strike 3D — 2.0 Installer")]
+[assembly: AssemblyProduct("Sky Strike 3D — 2.0")]
+[assembly: AssemblyDescription("Автономный установщик Sky Strike 3D — 2.0 Vulkan Edition (v2.0.0)")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 static class InstallerApp
 {
@@ -136,6 +136,9 @@ static class InstallEngine
     public static string FindSourceFolder()
     {
         string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        string sub1 = Path.Combine(baseDir, "SkyStrike3D");
+        if (Directory.Exists(Path.Combine(sub1, "engine")) && Directory.Exists(Path.Combine(sub1, "project")))
+            return sub1;
         string sub = Path.Combine(baseDir, "SkyStrike3D-AAA");
         if (Directory.Exists(Path.Combine(sub, "engine")) && Directory.Exists(Path.Combine(sub, "project")))
             return sub;
@@ -165,10 +168,11 @@ static class InstallEngine
         {
             done++;
             string fullName = entry.FullName.Replace('/', '\\');
-            string prefix = "SkyStrike3D-AAA\\";
-            string rel = fullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                ? fullName.Substring(prefix.Length)
-                : fullName;
+            string rel = fullName;
+            if (rel.StartsWith("SkyStrike3D\\", StringComparison.OrdinalIgnoreCase))
+                rel = rel.Substring("SkyStrike3D\\".Length);
+            else if (rel.StartsWith("SkyStrike3D-AAA\\", StringComparison.OrdinalIgnoreCase))
+                rel = rel.Substring("SkyStrike3D-AAA\\".Length);
 
             if (string.IsNullOrEmpty(rel) || rel.Equals("SkyStrike3D_Setup.exe", StringComparison.OrdinalIgnoreCase))
             {
@@ -176,7 +180,10 @@ static class InstallEngine
                 continue;
             }
 
-            string dstPath = Path.Combine(targetDir, rel);
+            string targetFull = Path.GetFullPath(targetDir).TrimEnd('\\') + "\\";
+            string dstPath = Path.GetFullPath(Path.Combine(targetDir, rel));
+            if (!dstPath.StartsWith(targetFull, StringComparison.OrdinalIgnoreCase))
+                continue;
             if (rel.EndsWith("\\"))
             {
                 Directory.CreateDirectory(dstPath);
@@ -269,15 +276,30 @@ static class InstallEngine
             }
         }
 
+        // If upgrading an older v1.x installation in-place, clean legacy Godot 4.3 executables
+        try
+        {
+            string engDir = Path.Combine(targetDir, "engine");
+            if (Directory.Exists(engDir))
+            {
+                foreach (string oldEng in Directory.GetFiles(engDir, "Godot_v4.3*.exe"))
+                {
+                    try { File.Delete(oldEng); } catch { }
+                }
+            }
+        }
+        catch { }
+
         // Write clean Uninstall script inside targetDir
         string uninstBat = Path.Combine(targetDir, "Uninstall_SkyStrike3D.bat");
         File.WriteAllText(uninstBat,
             "@echo off\r\n" +
             "chcp 65001 >nul\r\n" +
-            "title Удаление Sky Strike 3D — AAA\r\n" +
-            "echo Удаление ярлыков и записи реестра Sky Strike 3D — AAA...\r\n" +
+            "title Удаление Sky Strike 3D — 2.0\r\n" +
+            "echo Удаление ярлыков и записи реестра Sky Strike 3D — 2.0...\r\n" +
             "del /q \"%USERPROFILE%\\Desktop\\Sky Strike 3D.lnk\" 2>nul\r\n" +
             "rmdir /s /q \"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Sky Strike 3D\" 2>nul\r\n" +
+            "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SkyStrike3D\" /f >nul 2>&1\r\n" +
             "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SkyStrike3D-AAA\" /f >nul 2>&1\r\n" +
             "echo.\r\n" +
             "echo Ярлыки удалены! Чтобы полностью очистить диск, удалите папку:\r\n" +
@@ -294,7 +316,7 @@ static class InstallEngine
         {
             if (onProgress != null) onProgress(93, "Создание ярлыка на Рабочем столе...");
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            CreateShortcut(Path.Combine(desktop, "Sky Strike 3D.lnk"), exePath, targetDir, icoPath, "Sky Strike 3D — AAA Vulkan Edition");
+            CreateShortcut(Path.Combine(desktop, "Sky Strike 3D.lnk"), exePath, targetDir, icoPath, "Sky Strike 3D — 2.0 (Godot 4.7.2 Vulkan)");
         }
 
         if (startMenuShortcut && File.Exists(exePath))
@@ -302,7 +324,7 @@ static class InstallEngine
             if (onProgress != null) onProgress(96, "Создание ярлыков в меню «Пуск»...");
             string sm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Sky Strike 3D");
             Directory.CreateDirectory(sm);
-            CreateShortcut(Path.Combine(sm, "Sky Strike 3D.lnk"), exePath, targetDir, icoPath, "Sky Strike 3D — AAA Vulkan Edition");
+            CreateShortcut(Path.Combine(sm, "Sky Strike 3D.lnk"), exePath, targetDir, icoPath, "Sky Strike 3D — 2.0 (Godot 4.7.2 Vulkan)");
             string batPath = Path.Combine(targetDir, "PLAY_SKY_STRIKE_3D.bat");
             if (File.Exists(batPath))
                 CreateShortcut(Path.Combine(sm, "Sky Strike 3D (BAT запуск).lnk"), batPath, targetDir, icoPath, "Запуск через BAT");
@@ -314,17 +336,17 @@ static class InstallEngine
             try
             {
                 if (onProgress != null) onProgress(98, "Регистрация в списке программ Windows...");
-                using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\SkyStrike3D-AAA"))
+                using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\SkyStrike3D"))
                 {
                     if (key != null)
                     {
-                        key.SetValue("DisplayName", "Sky Strike 3D — AAA");
-                        key.SetValue("DisplayVersion", "1.2.0");
-                        key.SetValue("Publisher", "Sky Strike 3D Open-Source");
+                        key.SetValue("DisplayName", "Sky Strike 3D — 2.0");
+                        key.SetValue("DisplayVersion", "2.0.0");
+                        key.SetValue("Publisher", "V1per-Mods (Open-Source)");
                         key.SetValue("DisplayIcon", icoPath);
                         key.SetValue("InstallLocation", targetDir);
                         key.SetValue("UninstallString", "\"" + uninstBat + "\"");
-                        key.SetValue("EstimatedSize", 580000, RegistryValueKind.DWord);
+                        key.SetValue("EstimatedSize", 560000, RegistryValueKind.DWord);
                         key.SetValue("NoModify", 1, RegistryValueKind.DWord);
                         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                     }
@@ -370,7 +392,7 @@ class SetupForm : Form
 
     public SetupForm()
     {
-        Text = "Установка Sky Strike 3D — AAA (v1.2.0)";
+        Text = "Установка Sky Strike 3D — 2.0 (v2.0.0)";
         Size = new Size(575, 430);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -386,17 +408,17 @@ class SetupForm : Form
 
         var lblTitle = new Label
         {
-            Text = "✈  SKY STRIKE 3D — AAA",
+            Text = "✈  SKY STRIKE 3D — 2.0",
             Font = new Font("Segoe UI", 17.5f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(88, 214, 255),
+            ForeColor = Color.FromArgb(255, 206, 112),
             Location = new Point(22, 16),
             AutoSize = true
         };
         var lblSub = new Label
         {
-            Text = "Vulkan Flight Combat Simulator · 25 истребителей · Кобра · ПВО · Онлайн 1v1 / 7×7",
-            Font = new Font("Segoe UI", 8.8f),
-            ForeColor = Color.FromArgb(182, 208, 232),
+            Text = "Godot 4.7.2 Vulkan · 12 самолётов 1:1 · 16 ЗРК · Пустыня 84×84 км · Онлайн 1v1 / 6×6",
+            Font = new Font("Segoe UI", 8.6f),
+            ForeColor = Color.FromArgb(215, 224, 236),
             Location = new Point(24, 54),
             AutoSize = true
         };
@@ -409,8 +431,8 @@ class SetupForm : Form
         lblMode = new Label
         {
             Text = isSfx
-                ? string.Format("● Полный автономный установщик v1.2.0 ({0:0.0} МБ) · Требуется ~600 МБ на диске · Без прав админа", zL / (1024.0 * 1024.0))
-                : "● Установщик v1.2.0 · Требуется ~600 МБ на диске · Лицензия GNU GPL v3.0",
+                ? string.Format("● Полный автономный установщик v2.0.0 ({0:0.0} МБ) · Нужно ~600 МБ на диске · Без прав админа", zL / (1024.0 * 1024.0))
+                : "● Установщик v2.0.0 · Нужно ~600 МБ на диске · Лицензия GNU GPL v3.0",
             Font = new Font("Segoe UI", 8.3f),
             ForeColor = Color.FromArgb(135, 198, 235),
             Location = new Point(24, 104),
@@ -428,7 +450,7 @@ class SetupForm : Form
 
         txtPath = new TextBox
         {
-            Text = @"C:\Games\SkyStrike3D-AAA",
+            Text = @"C:\Games\SkyStrike3D",
             Location = new Point(24, 154),
             Size = new Size(418, 26),
             BackColor = Color.FromArgb(22, 33, 52),
@@ -451,12 +473,12 @@ class SetupForm : Form
         {
             using (var fbd = new FolderBrowserDialog())
             {
-                fbd.Description = "Выберите папку для установки Sky Strike 3D — AAA";
+                fbd.Description = "Выберите папку для установки Sky Strike 3D — 2.0";
                 fbd.SelectedPath = txtPath.Text;
                 if (fbd.ShowDialog() == DialogResult.OK)
-                    txtPath.Text = fbd.SelectedPath.EndsWith("SkyStrike3D-AAA", StringComparison.OrdinalIgnoreCase)
+                    txtPath.Text = fbd.SelectedPath.EndsWith("SkyStrike3D", StringComparison.OrdinalIgnoreCase)
                         ? fbd.SelectedPath
-                        : Path.Combine(fbd.SelectedPath, "SkyStrike3D-AAA");
+                        : Path.Combine(fbd.SelectedPath, "SkyStrike3D");
             }
         };
         Controls.Add(btnBrowse);

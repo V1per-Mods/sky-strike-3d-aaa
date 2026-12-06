@@ -55,15 +55,18 @@ func update(
 	var obj_max_dist: float = settings.draw_distance
 	var cloud_max_dist: float = settings.draw_distance * 0.85
 	match settings.quality_preset:
+		"ulq":
+			obj_max_dist = minf(obj_max_dist, 8000.0)
+			cloud_max_dist = minf(cloud_max_dist, 7000.0)
 		"low":
-			obj_max_dist = minf(obj_max_dist, 9500.0)
-			cloud_max_dist = minf(cloud_max_dist, 8500.0)
+			obj_max_dist = minf(obj_max_dist, 12000.0)
+			cloud_max_dist = minf(cloud_max_dist, 10500.0)
 		"medium":
-			obj_max_dist = minf(obj_max_dist, 18000.0)
-			cloud_max_dist = minf(cloud_max_dist, 18000.0)
+			obj_max_dist = minf(obj_max_dist, 19000.0)
+			cloud_max_dist = minf(cloud_max_dist, 19000.0)
 		"high":
-			obj_max_dist = minf(obj_max_dist, 26000.0)
-			cloud_max_dist = minf(cloud_max_dist, 25000.0)
+			obj_max_dist = minf(obj_max_dist, 28000.0)
+			cloud_max_dist = minf(cloud_max_dist, 26000.0)
 		_:
 			obj_max_dist = settings.draw_distance
 			cloud_max_dist = settings.draw_distance * 0.92
@@ -134,7 +137,7 @@ func update(
 		else:
 			culled_objects += 1
 
-	# 3. Stream hangar studio lights: active ONLY in menu / when camera sees hangar
+	# 3. Stream hangar studio lights & ReflectionProbe: active ONLY in menu / when camera sees hangar
 	if hangar_root != null and is_instance_valid(hangar_root):
 		var hangar_dist_sq := cam_pos.distance_squared_to(hangar_root.global_position)
 		var hangar_seen := in_menu or (hangar_dist_sq < 240.0 * 240.0 and _sphere_in_frustum(planes, hangar_root.global_position, 65.0))
@@ -146,6 +149,8 @@ func update(
 					active_lights += 1
 				else:
 					culled_lights += 1
+			elif ch is ReflectionProbe:
+				(ch as ReflectionProbe).visible = hangar_seen and (settings.quality_preset != "low")
 
 
 func format_status() -> String:

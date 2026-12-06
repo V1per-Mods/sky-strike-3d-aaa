@@ -26,11 +26,12 @@ var bullet_mat_std: StandardMaterial3D
 var bullet_mat_aa: StandardMaterial3D
 var flare_mat: StandardMaterial3D
 var chaff_mat: StandardMaterial3D
-var smoke_mat_white: StandardMaterial3D
-var smoke_mat_dark: StandardMaterial3D
-var smoke_mat_vortex: StandardMaterial3D
-var smoke_mat_lerx: StandardMaterial3D
-var smoke_mat_dust: StandardMaterial3D
+var smoke_mat_white: Material
+var smoke_mat_dark: Material
+var smoke_mat_vortex: Material
+var smoke_mat_lerx: Material
+var smoke_mat_dust: Material
+var smoke_mat_fire: Material
 var flak_soot_mat: StandardMaterial3D
 var debris_mat: StandardMaterial3D
 var spark_mat: StandardMaterial3D
@@ -95,40 +96,49 @@ func init_shared_assets() -> void:
 
 	spark_mesh = BoxMesh.new(); spark_mesh.size = Vector3(0.60, 0.60, 4.8)
 	debris_mesh = BoxMesh.new(); debris_mesh.size = Vector3(5.2, 0.65, 3.6)
-	expl_mesh = SphereMesh.new(); expl_mesh.radius = 15.0; expl_mesh.height = 30.0; expl_mesh.radial_segments = 14; expl_mesh.rings = 8
+	expl_mesh = SphereMesh.new(); expl_mesh.radius = 12.0; expl_mesh.height = 24.0; expl_mesh.radial_segments = 24; expl_mesh.rings = 14
 
 	crater_mesh = CylinderMesh.new()
 	crater_mesh.top_radius = 24.0; crater_mesh.bottom_radius = 28.0; crater_mesh.height = 1.6; crater_mesh.radial_segments = 16
 
-	smoke_mat_white = StandardMaterial3D.new()
-	smoke_mat_white.albedo_color = Color(0.95, 0.96, 0.99, 0.56)
-	smoke_mat_white.roughness = 1.0
-	smoke_mat_white.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smoke_mat_white.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var smoke_sh: Shader = load("res://shaders/smoke_soft.gdshader")
+	var sm_w := ShaderMaterial.new(); sm_w.shader = smoke_sh
+	sm_w.set_shader_parameter("puff_color", Color(0.94, 0.95, 0.98, 0.52))
+	sm_w.set_shader_parameter("softness", 2.2)
+	sm_w.set_shader_parameter("sun_shade", 0.24)
+	smoke_mat_white = sm_w
 
-	smoke_mat_dark = StandardMaterial3D.new()
-	smoke_mat_dark.albedo_color = Color(0.10, 0.10, 0.12, 0.78)
-	smoke_mat_dark.roughness = 1.0
-	smoke_mat_dark.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smoke_mat_dark.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var sm_d := ShaderMaterial.new(); sm_d.shader = smoke_sh
+	sm_d.set_shader_parameter("puff_color", Color(0.065, 0.060, 0.062, 0.88))
+	sm_d.set_shader_parameter("softness", 1.75)
+	sm_d.set_shader_parameter("sun_shade", 0.34)
+	smoke_mat_dark = sm_d
 
-	smoke_mat_vortex = StandardMaterial3D.new()
-	smoke_mat_vortex.albedo_color = Color(0.90, 0.94, 0.99, 0.28)
-	smoke_mat_vortex.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smoke_mat_vortex.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smoke_mat_vortex.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var sm_v := ShaderMaterial.new(); sm_v.shader = smoke_sh
+	sm_v.set_shader_parameter("puff_color", Color(0.92, 0.95, 0.99, 0.22))
+	sm_v.set_shader_parameter("softness", 3.2)
+	sm_v.set_shader_parameter("sun_shade", 0.08)
+	smoke_mat_vortex = sm_v
 
-	smoke_mat_lerx = StandardMaterial3D.new()
-	smoke_mat_lerx.albedo_color = Color(0.94, 0.97, 1.0, 0.13)
-	smoke_mat_lerx.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smoke_mat_lerx.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smoke_mat_lerx.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var sm_l := ShaderMaterial.new(); sm_l.shader = smoke_sh
+	sm_l.set_shader_parameter("puff_color", Color(0.95, 0.97, 1.0, 0.14))
+	sm_l.set_shader_parameter("softness", 3.4)
+	sm_l.set_shader_parameter("sun_shade", 0.06)
+	smoke_mat_lerx = sm_l
 
-	smoke_mat_dust = StandardMaterial3D.new()
-	smoke_mat_dust.albedo_color = Color(0.46, 0.40, 0.31, 0.58)
-	smoke_mat_dust.roughness = 1.0
-	smoke_mat_dust.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smoke_mat_dust.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var sm_du := ShaderMaterial.new(); sm_du.shader = smoke_sh
+	sm_du.set_shader_parameter("puff_color", Color(0.84, 0.68, 0.45, 0.78))
+	sm_du.set_shader_parameter("softness", 2.15)
+	sm_du.set_shader_parameter("sun_shade", 0.36)
+	sm_du.set_shader_parameter("turb_strength", 0.92)
+	smoke_mat_dust = sm_du
+
+	var sm_fi := ShaderMaterial.new(); sm_fi.shader = smoke_sh
+	sm_fi.set_shader_parameter("puff_color", Color(1.0, 0.44, 0.07, 0.94))
+	sm_fi.set_shader_parameter("softness", 2.35)
+	sm_fi.set_shader_parameter("sun_shade", 0.08)
+	sm_fi.set_shader_parameter("emit_mul", 3.6)
+	smoke_mat_fire = sm_fi
 
 	flak_soot_mat = StandardMaterial3D.new()
 	flak_soot_mat.albedo_color = Color(0.08, 0.08, 0.09, 0.86)
@@ -224,30 +234,32 @@ func build_pools(world_root: Node3D, detail_level: int = 1) -> void:
 			"soot": fsoot, "soot_mat": fsmat, "life": 0.0, "max_life": 2.4, "sc": 1.0
 		})
 
-	# Pooled Multi-Stage Explosions (core flash + fireball + shockwave torus)
+	# Pooled Multi-Stage Volumetric Explosions (soft Fresnel turbulent fire — ZERO hard bubbles!)
+	var smoke_sh_ex: Shader = load("res://shaders/smoke_soft.gdshader")
 	for _i in range(ex_cnt):
 		var eroot := Node3D.new(); eroot.visible = false; world_root.add_child(eroot)
 		var flash := MeshInstance3D.new(); flash.mesh = expl_mesh
-		var flmat := StandardMaterial3D.new()
-		flmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		flmat.albedo_color = Color(1.0, 0.96, 0.80, 1.0)
-		flmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var flmat := ShaderMaterial.new(); flmat.shader = smoke_sh_ex
+		flmat.set_shader_parameter("puff_color", Color(1.0, 0.94, 0.72, 0.95))
+		flmat.set_shader_parameter("softness", 3.0)
+		flmat.set_shader_parameter("emit_mul", 4.5)
 		flash.material_override = flmat; flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		eroot.add_child(flash)
 
 		var ball := MeshInstance3D.new(); ball.mesh = expl_mesh
-		var bmat := StandardMaterial3D.new()
-		bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		bmat.albedo_color = Color(1.0, 0.48, 0.12, 0.94)
-		bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var bmat := ShaderMaterial.new(); bmat.shader = smoke_sh_ex
+		bmat.set_shader_parameter("puff_color", Color(1.0, 0.42, 0.06, 0.95))
+		bmat.set_shader_parameter("softness", 2.55)
+		bmat.set_shader_parameter("emit_mul", 3.2)
 		ball.material_override = bmat; ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		eroot.add_child(ball)
 
 		var sw := MeshInstance3D.new(); sw.mesh = shock_mesh
 		var swmat := StandardMaterial3D.new()
 		swmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		swmat.albedo_color = Color(1.0, 0.88, 0.65, 0.72)
+		swmat.albedo_color = Color(0.86, 0.74, 0.54, 0.36)
 		swmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		swmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		sw.material_override = swmat; sw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		eroot.add_child(sw)
 
@@ -339,6 +351,7 @@ func spawn_smoke(pos: Vector3, style: int = 0, sc: float = 1.0, life_s: float = 
 		2: m.material_override = smoke_mat_vortex
 		3: m.material_override = smoke_mat_lerx
 		4: m.material_override = smoke_mat_dust
+		5: m.material_override = smoke_mat_fire
 		_: m.material_override = smoke_mat_white
 	m.position = pos
 	m.scale = Vector3.ONE * sc
@@ -380,36 +393,55 @@ func spawn_flak_burst(pos: Vector3, sc: float = 1.0) -> void:
 
 
 func spawn_explosion(pos: Vector3, sc: float = 1.0, with_shockwave: bool = false, ground_crater: bool = false, with_smoke_column: bool = false) -> void:
+	var over_water := ground_crater and WorldBuilder.is_over_water(pos.x, pos.z)
 	if not expl_pool.is_empty():
 		var ex: Dictionary = expl_pool[expl_idx]
 		expl_idx = (expl_idx + 1) % expl_pool.size()
 		var r: Node3D = ex["root"]
 		r.position = pos; r.visible = true
-		ex["flash"].visible = true; ex["flash"].scale = Vector3.ONE * sc * 0.9
-		ex["flash_mat"].albedo_color = Color(1.0, 0.98, 0.85, 1.0)
-		ex["ball"].scale = Vector3.ONE * sc * 0.75
-		ex["ball_mat"].albedo_color = Color(1.0, 0.50, 0.12, 0.95)
+		ex["flash"].visible = true; ex["flash"].scale = Vector3.ONE * sc * (0.45 if over_water else 0.72)
+		(ex["flash_mat"] as ShaderMaterial).set_shader_parameter("puff_color", Color(0.92, 0.97, 1.0, 0.85) if over_water else Color(1.0, 0.95, 0.76, 0.96))
+		(ex["flash_mat"] as ShaderMaterial).set_shader_parameter("emit_mul", 1.1 if over_water else 4.6)
+		ex["ball"].scale = Vector3.ONE * sc * (0.48 if over_water else 0.68)
+		(ex["ball_mat"] as ShaderMaterial).set_shader_parameter("puff_color", Color(0.84, 0.93, 0.96, 0.78) if over_water else Color(1.0, 0.42, 0.07, 0.96))
+		(ex["ball_mat"] as ShaderMaterial).set_shader_parameter("emit_mul", 1.0 if over_water else 3.4)
 		ex["sw"].visible = with_shockwave
-		ex["sw"].scale = Vector3(0.5, 0.6, 0.5)
-		ex["sw_mat"].albedo_color = Color(1.0, 0.88, 0.65, 0.72)
+		ex["sw"].scale = Vector3(0.45, 0.35, 0.45)
+		ex["sw_mat"].albedo_color = Color(0.88, 0.96, 1.0, 0.36) if over_water else Color(0.84, 0.72, 0.52, 0.36)
 		ex["has_sw"] = with_shockwave
-		ex["life"] = 1.35; ex["max_life"] = 1.35; ex["base_sc"] = sc; ex["active"] = true
+		ex["over_water"] = over_water
+		ex["life"] = 1.45; ex["max_life"] = 1.45; ex["base_sc"] = sc; ex["active"] = true
 
-	# Multi-stage smoke & fire cloud bursts
-	var puff_n := 6 if with_shockwave else 3
-	for _k in range(puff_n):
-		var off := Vector3(randf_range(-16.0, 16.0), randf_range(4.0, 22.0), randf_range(-16.0, 16.0)) * sc
-		var rise := Vector3(randf_range(-12.0, 12.0), randf_range(18.0, 42.0), randf_range(-12.0, 12.0))
-		spawn_smoke(pos + off, 1, randf_range(2.2, 3.8) * sc, randf_range(2.4, 4.2), rise, 2.2)
-	if ground_crater:
-		for _d in range(3):
-			var doff := Vector3(randf_range(-24.0, 24.0), 4.0, randf_range(-24.0, 24.0))
-			spawn_smoke(pos + doff, 4, 3.2 * sc, 2.6, Vector3(0, 14.0, 0), 2.6)
-		spawn_crater(pos, sc)
-	if with_smoke_column:
-		smoke_columns.append({"pos": pos + Vector3(0.0, 6.0, 0.0), "cd": 0.0, "life": 48.0, "sc": clampf(sc, 1.0, 2.8)})
-		if smoke_columns.size() > 18:
-			smoke_columns.pop_front()
+	if over_water:
+		# Towering white river/sea geyser splash column!
+		for k in range(8):
+			var w_off := Vector3(randf_range(-14.0, 14.0), float(k) * 7.5 * sc, randf_range(-14.0, 14.0))
+			var w_vel := Vector3(randf_range(-18.0, 18.0), randf_range(38.0, 82.0) * minf(sc, 2.2), randf_range(-18.0, 18.0))
+			spawn_smoke(pos + w_off, 0, randf_range(2.2, 4.2) * sc, randf_range(1.8, 3.4), w_vel, 2.4)
+	else:
+		# Multi-stage cinematic War Thunder desert fireball + incandescent flame puffs + black mushroom cloud!
+		var fire_n := 6 if with_shockwave else 3
+		for _f in range(fire_n):
+			var foff := Vector3(randf_range(-11.0, 11.0), randf_range(2.0, 18.0), randf_range(-11.0, 11.0)) * sc
+			var fvel := Vector3(randf_range(-14.0, 14.0), randf_range(18.0, 44.0), randf_range(-14.0, 14.0))
+			spawn_smoke(pos + foff, 5, randf_range(1.5, 2.8) * sc, randf_range(0.65, 1.35), fvel, 1.9)
+		var puff_n := 9 if with_shockwave else 4
+		for _k in range(puff_n):
+			var off := Vector3(randf_range(-18.0, 18.0), randf_range(6.0, 30.0), randf_range(-18.0, 18.0)) * sc
+			var rise := Vector3(randf_range(-14.0, 14.0), randf_range(22.0, 56.0), randf_range(-14.0, 14.0))
+			spawn_smoke(pos + off, 1, randf_range(2.6, 4.8) * sc, randf_range(3.2, 5.8), rise, 2.5)
+		if ground_crater:
+			# Wide rolling golden desert sand/dust blast ring!
+			for di in range(8):
+				var ang := (float(di) / 8.0) * TAU + randf_range(-0.2, 0.2)
+				var doff := Vector3(cos(ang) * 20.0, 4.5, sin(ang) * 20.0) * sc
+				var dvel := Vector3(cos(ang) * 34.0, randf_range(12.0, 26.0), sin(ang) * 34.0) * minf(sc, 2.0)
+				spawn_smoke(pos + doff, 4, randf_range(3.0, 4.6) * sc, randf_range(3.0, 4.8), dvel, 2.8)
+			spawn_crater(pos, sc * 1.25)
+		if with_smoke_column:
+			smoke_columns.append({"pos": pos + Vector3(0.0, 6.0, 0.0), "cd": 0.0, "life": 68.0, "sc": clampf(sc, 1.2, 3.2)})
+			if smoke_columns.size() > 24:
+				smoke_columns.pop_front()
 
 	# Dynamic flash light
 	if not expl_lights.is_empty():
@@ -545,16 +577,19 @@ func step_visual_fx(dt: float, cam_pos: Vector3) -> void:
 			continue
 		var p := 1.0 - float(ex["life"]) / float(ex["max_life"])
 		var bsc: float = float(ex["base_sc"])
-		var fa := clampf(1.0 - p * 4.5, 0.0, 1.0)
+		var ow_w := bool(ex.get("over_water", false))
+		var fa := clampf(1.0 - p * 4.8, 0.0, 1.0)
 		ex["flash"].visible = fa > 0.02
-		ex["flash"].scale = Vector3.ONE * bsc * (0.9 + p * 3.8)
-		ex["flash_mat"].albedo_color.a = fa
-		ex["ball"].scale = Vector3.ONE * bsc * (0.8 + pow(p, 0.65) * 4.6)
-		ex["ball_mat"].albedo_color = Color(1.0, lerpf(0.58, 0.16, p), lerpf(0.14, 0.03, p), clampf((1.0 - p) * 0.94, 0.0, 1.0))
+		ex["flash"].scale = Vector3.ONE * bsc * (0.55 + p * 1.55)
+		(ex["flash_mat"] as ShaderMaterial).set_shader_parameter("puff_color", Color(0.92, 0.97, 1.0, fa * 0.8) if ow_w else Color(1.0, 0.95, 0.76, fa))
+		ex["ball"].scale = Vector3.ONE * bsc * (0.55 + pow(p, 0.55) * 1.55)
+		var b_col := Color(0.86, 0.94, 0.97, clampf((1.0 - p) * 0.70, 0.0, 1.0)) if ow_w else Color(1.0, lerpf(0.52, 0.14, p), lerpf(0.10, 0.02, p), clampf((1.0 - p) * 0.96, 0.0, 1.0))
+		(ex["ball_mat"] as ShaderMaterial).set_shader_parameter("puff_color", b_col)
+		(ex["ball_mat"] as ShaderMaterial).set_shader_parameter("emit_mul", 1.0 if ow_w else lerpf(3.6, 0.6, p))
 		if bool(ex["has_sw"]):
-			var sw_sc := lerpf(0.6, 5.8 * bsc, pow(p, 0.72))
-			ex["sw"].scale = Vector3(sw_sc, 0.65, sw_sc)
-			ex["sw_mat"].albedo_color.a = clampf((1.0 - p) * 0.74, 0.0, 1.0)
+			var sw_sc := lerpf(0.5, 4.4 * bsc, pow(p, 0.68))
+			ex["sw"].scale = Vector3(sw_sc, 0.30, sw_sc)
+			ex["sw_mat"].albedo_color.a = clampf((1.0 - p) * 0.34, 0.0, 0.38)
 
 	for ld in expl_lights:
 		if float(ld["life"]) > 0.0:

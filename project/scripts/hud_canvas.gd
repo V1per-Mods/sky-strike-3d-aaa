@@ -203,7 +203,7 @@ func _draw() -> void:
 		var is_ally: bool = (j.faction == p.faction)
 		var d_m := p.pos.distance_to(j.pos)
 		if not is_ally:
-			var vis_r := 17500.0 * rdr_mul * pow(AircraftSpecs.effective_rcs(j), 1.45)
+			var vis_r := 44000.0 * rdr_mul * pow(AircraftSpecs.effective_rcs(j), 1.35)
 			if d_m > vis_r: continue
 		if cam.is_position_behind(j.pos):
 			# Subtle off-screen chevron for locked enemy target!
@@ -264,11 +264,11 @@ func _draw() -> void:
 		var perp := Vector2(-dir_v.y, dir_v.x)
 		draw_colored_polygon(PackedVector2Array([ep + dir_v * 10.0, ep - dir_v * 6.0 + perp * 7.0, ep - dir_v * 6.0 - perp * 7.0]), mc)
 
-	# 13. Mini Aircraft Subsystem Damage & Pylon Loadout + CG Balance Diagram (above telemetry!)
-	_draw_aircraft_status_widget(Vector2(98.0, sz.y - 294.0), p, font)
+	# 13. Compact Mini Aircraft Subsystem & Pylon Diagram (tucked cleanly above slim telemetry!)
+	_draw_aircraft_status_widget(Vector2(92.0, sz.y - 208.0), p, font)
 
-	# 14. Bottom-Right Rotating 360° RWR / Radar Scope
-	_draw_rwr_scope(Vector2(sz.x - 102.0, sz.y - 102.0), 82.0, p, rdr_mul, font)
+	# 14. Compact Bottom-Right Rotating 360° RWR / Radar Scope
+	_draw_rwr_scope(Vector2(sz.x - 74.0, sz.y - 74.0), 60.0, p, rdr_mul, font)
 
 
 func _draw_pitch_ladder(cx: float, cy: float, p: AircraftSpecs.Jet, col: Color, font: Font) -> void:
@@ -299,10 +299,9 @@ func _draw_pitch_ladder(cx: float, cy: float, p: AircraftSpecs.Jet, col: Color, 
 func _draw_compass_tape(cx: float, y: float, p: AircraftSpecs.Jet, col: Color, font: Font) -> void:
 	var f := p.forward()
 	var hdg_deg := posmod(rad_to_deg(atan2(f.x, -f.z)), 360.0)
-	var w := 260.0
-	# Subtle dark glass backdrop pill for sharp daylight readability over bright sky
-	var pill := Rect2(cx - w * 0.5 - 12.0, y - 19.0, w + 24.0, 29.0)
-	draw_rect(pill, Color(0.02, 0.05, 0.10, 0.58), true)
+	var w := 200.0
+	var pill := Rect2(cx - w * 0.5 - 8.0, y - 16.0, w + 16.0, 23.0)
+	draw_rect(pill, Color(0.02, 0.04, 0.08, 0.44), true)
 	draw_rect(pill, Color(col.r, col.g, col.b, 0.32), false, 1.0)
 	draw_line(Vector2(cx - w * 0.5, y), Vector2(cx + w * 0.5, y), Color(col.r, col.g, col.b, 0.62), 1.4)
 	draw_colored_polygon(PackedVector2Array([Vector2(cx, y + 1), Vector2(cx - 5, y + 8), Vector2(cx + 5, y + 8)]), col)
@@ -331,35 +330,70 @@ func _draw_aircraft_status_widget(ctr: Vector2, p: AircraftSpecs.Jet, font: Font
 	draw_rect(bg, Color(0.02, 0.05, 0.10, 0.72), true)
 	draw_rect(bg, Color(0.28, 0.56, 0.80, 0.42), false, 1.2)
 
-	# Stylized top-down fighter silhouette colored by LIVE subsystem health!
+	# Stylized top-down War Thunder fighter damage silhouette (per-zone colors + SEVERED stubs + fire pulse!)
 	var c_fus := _sub_col(p.hp / maxf(1.0, p.max_hp))
+	var c_nose := _sub_col(p.sub_nose)
 	var c_wl := _sub_col(p.sub_wing_l)
 	var c_wr := _sub_col(p.sub_wing_r)
-	var c_eng := _sub_col(p.sub_engine)
-	var c_ctl := _sub_col(p.sub_controls)
+	var c_engl := _sub_col(p.sub_engine_l)
+	var c_engr := _sub_col(p.sub_engine_r)
+	var c_tail := _sub_col(minf(p.sub_tail, p.sub_controls))
+	var pulse := 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.014)
 
 	var oy := ctr.y - 4.0
-	# Fuselage
+	# Nose radome cone
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(ctr.x, oy - 30), Vector2(ctr.x + 6, oy - 12), Vector2(ctr.x + 7, oy + 16),
-		Vector2(ctr.x - 7, oy + 16), Vector2(ctr.x - 6, oy - 12)
+		Vector2(ctr.x, oy - 31), Vector2(ctr.x + 5.5, oy - 14), Vector2(ctr.x - 5.5, oy - 14)
+	]), c_nose)
+	# Center fuselage
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(ctr.x - 5.5, oy - 14), Vector2(ctr.x + 5.5, oy - 14), Vector2(ctr.x + 7, oy + 16), Vector2(ctr.x - 7, oy + 16)
 	]), c_fus)
-	# Left & Right swept wings
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(ctr.x - 6, oy - 8), Vector2(ctr.x - 42, oy + 8), Vector2(ctr.x - 40, oy + 14), Vector2(ctr.x - 7, oy + 8)
-	]), c_wl)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(ctr.x + 6, oy - 8), Vector2(ctr.x + 42, oy + 8), Vector2(ctr.x + 40, oy + 14), Vector2(ctr.x + 7, oy + 8)
-	]), c_wr)
-	# Tail horizontal stabilizers (hydraulics/controls health!)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(ctr.x - 6, oy + 15), Vector2(ctr.x - 20, oy + 23), Vector2(ctr.x - 18, oy + 26), Vector2(ctr.x - 6, oy + 22)
-	]), c_ctl)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(ctr.x + 6, oy + 15), Vector2(ctr.x + 20, oy + 23), Vector2(ctr.x + 18, oy + 26), Vector2(ctr.x + 6, oy + 22)
-	]), c_ctl)
-	# Engine core box
-	draw_rect(Rect2(ctr.x - 5, oy + 16, 10, 9), c_eng, true)
+	# Left wing (short jagged stub + dark red dashed outline when PHYSICALLY TORN OFF!)
+	if p.wing_l_torn:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(ctr.x - 6, oy - 8), Vector2(ctr.x - 17, oy - 2), Vector2(ctr.x - 15, oy + 9), Vector2(ctr.x - 7, oy + 8)
+		]), Color(0.28, 0.06, 0.05, 0.92))
+		draw_line(Vector2(ctr.x - 17, oy - 2), Vector2(ctr.x - 15, oy + 9), Color(1.0, 0.42, 0.08, pulse), 2.2)
+		draw_dashed_line(Vector2(ctr.x - 17, oy - 2), Vector2(ctr.x - 42, oy + 8), Color(0.85, 0.22, 0.18, 0.42), 1.2, 4.0)
+	else:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(ctr.x - 6, oy - 8), Vector2(ctr.x - 42, oy + 8), Vector2(ctr.x - 40, oy + 14), Vector2(ctr.x - 7, oy + 8)
+		]), c_wl)
+	# Right wing
+	if p.wing_r_torn:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(ctr.x + 6, oy - 8), Vector2(ctr.x + 17, oy - 2), Vector2(ctr.x + 15, oy + 9), Vector2(ctr.x + 7, oy + 8)
+		]), Color(0.28, 0.06, 0.05, 0.92))
+		draw_line(Vector2(ctr.x + 17, oy - 2), Vector2(ctr.x + 15, oy + 9), Color(1.0, 0.42, 0.08, pulse), 2.2)
+		draw_dashed_line(Vector2(ctr.x + 17, oy - 2), Vector2(ctr.x + 42, oy + 8), Color(0.85, 0.22, 0.18, 0.42), 1.2, 4.0)
+	else:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(ctr.x + 6, oy - 8), Vector2(ctr.x + 42, oy + 8), Vector2(ctr.x + 40, oy + 14), Vector2(ctr.x + 7, oy + 8)
+		]), c_wr)
+	# Tail horizontal stabilizers / vertical fin
+	if p.tail_torn:
+		draw_dashed_line(Vector2(ctr.x - 6, oy + 16), Vector2(ctr.x - 20, oy + 24), Color(0.95, 0.24, 0.18, 0.48), 1.2, 3.5)
+		draw_dashed_line(Vector2(ctr.x + 6, oy + 16), Vector2(ctr.x + 20, oy + 24), Color(0.95, 0.24, 0.18, 0.48), 1.2, 3.5)
+		draw_line(Vector2(ctr.x - 6, oy + 16), Vector2(ctr.x + 6, oy + 16), Color(1.0, 0.44, 0.08, pulse), 2.0)
+	else:
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(ctr.x - 6, oy + 15), Vector2(ctr.x - 20, oy + 23), Vector2(ctr.x - 18, oy + 26), Vector2(ctr.x - 6, oy + 22)
+		]), c_tail)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(ctr.x + 6, oy + 15), Vector2(ctr.x + 20, oy + 23), Vector2(ctr.x + 18, oy + 26), Vector2(ctr.x + 6, oy + 22)
+		]), c_tail)
+	# Twin L/R engine boxes (matches individual sub_engine_l / sub_engine_r health!)
+	draw_rect(Rect2(ctr.x - 6, oy + 16, 5.2, 9), c_engl, true)
+	draw_rect(Rect2(ctr.x + 0.8, oy + 16, 5.2, 9), c_engr, true)
+	# Live flashing fire indicator dot right on each burning local spot!
+	var hs_f := maxf(4.5, absf(p.wingtip_local.x))
+	for fsp in p.fire_spots:
+		var flp: Vector3 = fsp["local"]
+		var fx := ctr.x + clampf(flp.x / hs_f, -0.92, 0.92) * 38.0
+		var fy := oy + clampf(flp.z / 12.0, -0.85, 0.92) * 24.0
+		draw_circle(Vector2(fx, fy), 4.2 + pulse * 1.4, Color(1.0, 0.36, 0.04, 0.55 * pulse))
+		draw_circle(Vector2(fx, fy), 2.4, Color(1.0, 0.84, 0.22, 0.95))
 
 	# Pylon station dots showing EVERY carried/fired missile/bomb on left vs right wing!
 	var hs := maxf(4.5, absf(p.wingtip_local.x))
@@ -441,9 +475,15 @@ func _draw_sam_hud(sz: Vector2, cx: float, cy: float, font: Font) -> void:
 	var cam: Camera3D = game_ref.cam
 	var scol := Color(0.24, 0.98, 0.56) if sam_fac == "RU" else Color(0.28, 0.86, 1.0)
 
-	if game_ref.sam_zoom:
-		draw_rect(Rect2(cx - 260, cy - 180, 520, 360), Color(scol.r, scol.g, scol.b, 0.42), false, 2.0)
-		draw_string(font, Vector2(cx - 250, cy - 158), "ОПТИКА ЗРК 4×  |  %s" % ("РЛС АКТИВНА" if game_ref.sam_radar_on else "РЛС ВЫКЛ (ЗАСАДА)"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, scol)
+	var z_tier: int = int(game_ref.sam_zoom_tier)
+	var z_labels := ["1× ОБЗОР", "3× ПРИЦЕЛ", "6× ОПТИКА", "12× FLIR"]
+	var rad_m: float = float(game_ref.get_sam_radar_range_m())
+	var has_gun: bool = bool(game_ref.sam_spec.get("has_gun", false))
+	var gun_m: float = float(game_ref.sam_spec.get("gun_range", 0.0)) if has_gun else 0.0
+	if z_tier > 0 or game_ref.sam_zoom:
+		var ztxt: String = z_labels[clampi(z_tier if z_tier > 0 else 2, 0, 3)]
+		draw_rect(Rect2(cx - 280, cy - 190, 560, 380), Color(scol.r, scol.g, scol.b, 0.44), false, 2.0)
+		draw_string(font, Vector2(cx - 270, cy - 168), "%s  |  РЛС %.0f км (%s)" % [ztxt, rad_m / 1000.0, "АКТИВНА" if game_ref.sam_radar_on else "ЗАСАДА"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, scol)
 
 	draw_line(Vector2(cx - 34, cy), Vector2(cx - 10, cy), scol, 2.0)
 	draw_line(Vector2(cx + 10, cy), Vector2(cx + 34, cy), scol, 2.0)
@@ -452,66 +492,69 @@ func _draw_sam_hud(sz: Vector2, cx: float, cy: float, font: Font) -> void:
 	draw_circle(Vector2(cx, cy), 2.5, scol)
 
 	if game_ref.sam_wpn < 2:
-		var is_lk: bool = game_ref.locked_target != null and game_ref.lock_progress >= 0.75 and game_ref.sam_radar_on
+		var is_lk: bool = game_ref.locked_target != null and game_ref.lock_progress >= 0.72 and game_ref.sam_radar_on
 		var rc := Color(1.0, 0.24, 0.24, 0.94) if is_lk else Color(scol.r, scol.g, scol.b, 0.48)
-		draw_arc(Vector2(cx, cy), 125.0 if game_ref.sam_wpn == 0 else 140.0, 0.0, TAU, 44, rc, 2.4 if is_lk else 1.4)
+		draw_arc(Vector2(cx, cy), 132.0 if game_ref.sam_wpn == 0 else 148.0, 0.0, TAU, 44, rc, 2.4 if is_lk else 1.4)
 	else:
-		draw_arc(Vector2(cx, cy), 56.0, 0.0, TAU, 32, Color(1.0, 0.86, 0.24, 0.65), 1.6)
+		draw_arc(Vector2(cx, cy), 58.0, 0.0, TAU, 32, Color(1.0, 0.86, 0.24, 0.68), 1.6)
 
 	for j in game_ref.jets:
 		if j.state != "flying": continue
 		var is_ally: bool = (j.faction == sam_fac)
 		var d_m := sam_pos.distance_to(j.pos)
-		var low_m: bool = game_ref._is_low_masked(j)
+		var alt_j := maxf(0.0, j.pos.y - maxf(0.0, WorldBuilder.terrain_height(j.pos.x, j.pos.z)))
+		var low_m: bool = alt_j < 95.0
 		if not is_ally:
-			var vis_lim := 17500.0 * pow(AircraftSpecs.effective_rcs(j), 1.45) if game_ref.sam_radar_on else 6800.0
-			if low_m: vis_lim = 5200.0
+			var vis_lim := (rad_m * pow(AircraftSpecs.effective_rcs(j), 0.55)) if game_ref.sam_radar_on else 14000.0
+			if low_m: vis_lim = maxf(9500.0, gun_m * 1.8)
 			if d_m > vis_lim: continue
 		if cam.is_position_behind(j.pos): continue
 		var sp := cam.unproject_position(j.pos)
 		if sp.x < -30 or sp.x > sz.x + 30 or sp.y < -30 or sp.y > sz.y + 30: continue
-		var is_lk: bool = (j == game_ref.locked_target and game_ref.lock_progress >= 0.75 and game_ref.sam_radar_on)
+		var is_lk: bool = (j == game_ref.locked_target and game_ref.lock_progress >= 0.72 and game_ref.sam_radar_on)
 		var col := Color(0.25, 0.78, 1.0) if is_ally else (Color(1.0, 0.22, 0.22) if is_lk else (Color(1.0, 0.78, 0.22) if low_m else Color(1.0, 0.45, 0.38)))
 		if is_ally:
 			draw_rect(Rect2(sp.x - 8, sp.y - 8, 16, 16), col, false, 1.5)
 		else:
-			var r := 17.0 if is_lk else 12.0
+			var r := 18.0 if is_lk else 12.0
 			draw_polyline(PackedVector2Array([sp + Vector2(0, -r), sp + Vector2(r, 0), sp + Vector2(0, r), sp + Vector2(-r, 0), sp + Vector2(0, -r)]), col, 2.4 if is_lk else 1.6)
-			if d_m < 4600.0:
-				var lead_w: Vector3 = j.pos + j.vel * (d_m / 1750.0)
+			if has_gun and d_m < gun_m:
+				var lead_w: Vector3 = j.pos + j.vel * (d_m / 1850.0)
 				if not cam.is_position_behind(lead_w):
 					draw_arc(cam.unproject_position(lead_w), 10.0, 0.0, TAU, 20, Color(1.0, 0.92, 0.24, 0.92), 1.9)
-		var alt_m := int(maxf(0.0, j.pos.y - maxf(0.0, WorldBuilder.terrain_height(j.pos.x, j.pos.z))))
-		draw_string(font, sp + Vector2(-42, 24), "%s %.1fкм H:%dм" % [String(j.spec["name"]), d_m / 1000.0, alt_m], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+		var alt_m := int(alt_j)
+		draw_string(font, sp + Vector2(-46, 24), "%s %.1fкм H:%dм" % [String(j.spec["name"]), d_m / 1000.0, alt_m], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
 		if is_lk:
-			draw_string(font, sp + Vector2(-38, -20), "[ ЗАХВАТ ЗУР! ]", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.22, 0.22))
+			draw_string(font, sp + Vector2(-42, -20), "[ ЗАХВАТ ЗУР! ]", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.22, 0.22))
 		elif not is_ally and low_m:
-			draw_string(font, sp + Vector2(-56, -20), "НИЗКО <200м (БЕЙ ЗСУ [3]!)", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.82, 0.22))
+			draw_string(font, sp + Vector2(-56, -20), "НИЗКО <95м (БЕЙ ЗСУ [2]!)" if has_gun else "НИЗКО <95м (ПОМЕХИ ЗЕМЛИ)", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.82, 0.22))
 
-	var r_rad := 88.0
-	var r_ctr := Vector2(sz.x - r_rad - 20.0, sz.y - r_rad - 20.0)
-	draw_circle(r_ctr, r_rad, Color(0.01, 0.07, 0.05, 0.90))
+	var r_rad := 78.0
+	var r_ctr := Vector2(sz.x - r_rad - 14.0, sz.y - r_rad - 14.0)
+	draw_circle(r_ctr, r_rad, Color(0.01, 0.07, 0.05, 0.88))
 	for k in [0.33, 0.66, 1.0]:
-		draw_arc(r_ctr, r_rad * k, 0.0, TAU, 40, Color(0.22, 0.92, 0.52, 0.32), 1.2)
+		draw_arc(r_ctr, r_rad * k, 0.0, TAU, 44, Color(0.22, 0.92, 0.52, 0.34), 1.2)
 	draw_line(r_ctr + Vector2(-r_rad, 0), r_ctr + Vector2(r_rad, 0), Color(0.22, 0.92, 0.52, 0.24), 1.0)
 	draw_line(r_ctr + Vector2(0, -r_rad), r_ctr + Vector2(0, r_rad), Color(0.22, 0.92, 0.52, 0.24), 1.0)
+	draw_string(font, r_ctr + Vector2(-24, -r_rad + 12), "%.0f км" % (rad_m / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.45, 1.0, 0.68, 0.82))
 	if game_ref.sam_radar_on:
 		var sw_a: float = game_ref.sam_radar_sweep
 		draw_line(r_ctr, r_ctr + Vector2(sin(sw_a), -cos(sw_a)) * (r_rad - 2.0), Color(0.28, 1.0, 0.56, 0.85), 2.2)
 	var look_a: float = -game_ref.sam_yaw
-	draw_line(r_ctr, r_ctr + Vector2(sin(look_a), -cos(look_a)) * (r_rad * 0.85), Color(0.95, 0.95, 0.35, 0.55), 1.6)
-	var r_range := 16500.0
+	draw_line(r_ctr, r_ctr + Vector2(sin(look_a), -cos(look_a)) * (r_rad * 0.88), Color(0.95, 0.95, 0.35, 0.62), 1.8)
+	var r_range := maxf(26000.0, rad_m)
 	for j in game_ref.jets:
 		if j.state != "flying": continue
 		if j.faction != sam_fac:
-			if not game_ref.sam_radar_on or game_ref._is_low_masked(j): continue
-			if sam_pos.distance_to(j.pos) > 17500.0 * pow(AircraftSpecs.effective_rcs(j), 1.45): continue
+			var alt_r := maxf(0.0, j.pos.y - maxf(0.0, WorldBuilder.terrain_height(j.pos.x, j.pos.z)))
+			if not game_ref.sam_radar_on or alt_r < 95.0: continue
+			if sam_pos.distance_to(j.pos) > rad_m * pow(AircraftSpecs.effective_rcs(j), 0.55): continue
 		var v := Vector2((j.pos.x - sam_pos.x) / r_range, (j.pos.z - sam_pos.z) / r_range)
 		if v.length() > 1.0: v = v.normalized()
-		draw_circle(r_ctr + v * (r_rad - 6.0), 3.6, Color(0.28, 0.82, 1.0) if j.faction == sam_fac else Color(1.0, 0.25, 0.25))
+		draw_circle(r_ctr + v * (r_rad - 6.0), 3.8, Color(0.28, 0.82, 1.0) if j.faction == sam_fac else Color(1.0, 0.25, 0.25))
 	for m in game_ref.missiles:
 		var mp: Vector3 = m["pos"]
 		var v := Vector2((mp.x - sam_pos.x) / r_range, (mp.z - sam_pos.z) / r_range)
 		if v.length() > 1.0: v = v.normalized()
-		draw_circle(r_ctr + v * (r_rad - 6.0), 2.4, Color(1.0, 0.88, 0.20))
+		draw_circle(r_ctr + v * (r_rad - 6.0), 2.6, Color(1.0, 0.88, 0.20))
 	draw_circle(r_ctr, 4.0, Color(0.24, 1.0, 0.52))

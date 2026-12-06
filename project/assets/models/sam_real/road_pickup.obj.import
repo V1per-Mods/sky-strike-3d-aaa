@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://c680p36ynnsqc"
+path="res://.godot/imported/road_pickup.obj-58fe561e4dbfd818fe9f124d457ad089.mesh"
+
+[deps]
+
+files=["res://.godot/imported/road_pickup.obj-58fe561e4dbfd818fe9f124d457ad089.mesh"]
+
+source_file="res://assets/models/sam_real/road_pickup.obj"
+dest_files=["res://.godot/imported/road_pickup.obj-58fe561e4dbfd818fe9f124d457ad089.mesh", "res://.godot/imported/road_pickup.obj-58fe561e4dbfd818fe9f124d457ad089.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

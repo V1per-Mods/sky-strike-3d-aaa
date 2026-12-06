@@ -1,8 +1,11 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;
 
-// Pure textureless transparent tinted aircraft canopy glass!
-// Renders ONLY the glass window inside the metallic canopy frame (which stays opaque on the fuselage mesh).
+// Optical fighter bubble canopy glass:
+// - Pure dielectric glass (METALLIC = 0.04) so HDRI sky & sun reflections stay razor-sharp & untinted!
+// - Physical Schlick Fresnel (F0 = 0.06): crystal-clear pilot/HUD view head-on, vivid mirror reflection at grazing angles!
+// - Subtle thin-film anti-radar ITO coating sheen (authentic gold-amber stealth iridescence on F-22/F-35/Su-57)!
+
 uniform vec3 canopy_col : source_color = vec3(0.16, 0.28, 0.38);
 uniform float canopy_z0 = -6.3;
 uniform float canopy_z1 = -2.0;
@@ -38,18 +41,30 @@ void fragment() {
 		discard;
 	}
 
-	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-	float fresnel = pow(1.0 - ndv, 3.2);
+	vec3 n_view = normalize(NORMAL);
+	vec3 v_view = normalize(VIEW);
+	float ndv = clamp(dot(n_view, v_view), 0.0, 1.0);
+	// Physical Schlick Fresnel (no milky washout head-on!)
+	float fresnel = 0.06 + 0.94 * pow(1.0 - ndv, 4.2);
 
-	// Crisp pure tinted glass (zero textures, sharp sky reflections & clear Fresnel glint!)
-	vec3 tint = mix(canopy_col * 0.52, canopy_col * 1.65 + vec3(0.28, 0.30, 0.32), fresnel);
-	float alpha = clamp(mix(0.24, 0.78, fresnel), 0.20, 0.82);
+	// Detect gold/amber ITO stealth radar-reflective coating vs cool fighter polycarbonate tint
+	float is_gold = smoothstep(0.0, 0.14, canopy_col.r - canopy_col.b);
+	vec3 ito_cool = mix(vec3(0.10, 0.24, 0.34), vec3(0.28, 0.52, 0.68), fresnel);
+	vec3 ito_gold = mix(vec3(0.34, 0.24, 0.08), vec3(0.88, 0.68, 0.24), fresnel);
+	vec3 film_col = mix(ito_cool, ito_gold, is_gold);
+
+	// Keep interior dark & clean so specular clearcoat reflection pops like real fighter glass
+	vec3 tint = mix(canopy_col * 0.34, film_col, clamp(fresnel * 0.78, 0.0, 0.85));
+	float alpha = clamp(mix(0.16, 0.74, fresnel) + is_gold * 0.08, 0.14, 0.80);
+
+	// Subtle geometric normal AA on steep canopy edges
+	float edge_aa = clamp(length(fwidth(n_view)) * 0.08, 0.0, 0.04);
 
 	ALBEDO = tint;
 	ALPHA = alpha;
-	METALLIC = 0.20 + fresnel * 0.38;
-	ROUGHNESS = 0.015;
+	METALLIC = 0.04 + is_gold * fresnel * 0.32;
+	ROUGHNESS = 0.008 + edge_aa;
 	SPECULAR = 1.0;
 	CLEARCOAT = 1.0;
-	CLEARCOAT_ROUGHNESS = 0.012;
+	CLEARCOAT_ROUGHNESS = 0.006 + edge_aa * 0.5;
 }
