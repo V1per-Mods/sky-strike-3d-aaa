@@ -1422,27 +1422,28 @@ static func build_world(
 	var cloud_mat := ShaderMaterial.new()
 	cloud_mat.shader = load("res://shaders/cloud_soft.gdshader")
 	var c_mesh := SphereMesh.new()
-	c_mesh.radius = 560.0; c_mesh.height = 230.0; c_mesh.radial_segments = 16; c_mesh.rings = 8
+	c_mesh.radius = 520.0; c_mesh.height = 240.0; c_mesh.radial_segments = 14; c_mesh.rings = 7
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 202690
-	var c_count := 8 if is_potato else (24 if settings.terrain_detail == 0 else 44)
+	var c_count := 8 if is_potato else (24 if settings.terrain_detail == 0 else 42)
 	for i in range(c_count):
 		var cg := Node3D.new()
-		var cpos := Vector3(rng.randf_range(-68000.0, 68000.0), rng.randf_range(5800.0, 9600.0), rng.randf_range(-62000.0, 62000.0))
+		var cpos := Vector3(rng.randf_range(-68000.0, 68000.0), rng.randf_range(2600.0, 6200.0), rng.randf_range(-62000.0, 62000.0))
 		cg.position = cpos
 		cloud_centers.append(cpos)
-		var puffs := rng.randi_range(2, 3)
+		var puffs := rng.randi_range(3, 4)
 		for k in range(puffs):
 			var cm := MeshInstance3D.new()
 			cm.mesh = c_mesh
 			cm.material_override = cloud_mat
 			cm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cm.visibility_range_end = 34000.0
 			var ang := (float(k) / float(puffs)) * TAU + rng.randf_range(-0.35, 0.35)
-			var rad := 0.0 if k == 0 else rng.randf_range(520.0, 880.0)
-			cm.position = Vector3(cos(ang) * rad, rng.randf_range(-30.0, 70.0), sin(ang) * rad)
-			var sx := rng.randf_range(2.6, 4.2) if k == 0 else rng.randf_range(1.6, 3.0)
-			var sy := rng.randf_range(0.70, 1.15)
-			cm.scale = Vector3(sx, sy, rng.randf_range(2.0, 3.5))
+			var rad := 0.0 if k == 0 else rng.randf_range(440.0, 780.0)
+			cm.position = Vector3(cos(ang) * rad, rng.randf_range(-35.0, 85.0), sin(ang) * rad)
+			var sx := rng.randf_range(2.4, 3.8) if k == 0 else rng.randf_range(1.6, 2.8)
+			var sy := rng.randf_range(0.75, 1.25)
+			cm.scale = Vector3(sx, sy, rng.randf_range(1.9, 3.2))
 			cg.add_child(cm)
 		world_root.add_child(cg)
 		cloud_nodes.append(cg)
@@ -3312,7 +3313,7 @@ static func apply_environment(
 
 	var env := Environment.new()
 	var sky := Sky.new()
-	sky.radiance_size = Sky.RADIANCE_SIZE_128 if is_ulq else (Sky.RADIANCE_SIZE_256 if not is_rt else Sky.RADIANCE_SIZE_512)
+	sky.radiance_size = Sky.RADIANCE_SIZE_128 if not is_rt else Sky.RADIANCE_SIZE_256
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 
 	var sky_mat := ShaderMaterial.new()
@@ -3351,23 +3352,24 @@ static func apply_environment(
 
 	env.glow_enabled = settings.bloom_enabled
 	env.glow_normalized = true
-	env.glow_intensity = 0.34 if is_rt else 0.28
-	env.glow_bloom = 0.025
-	env.glow_hdr_threshold = 1.65
+	env.glow_intensity = 0.48 if is_rt else 0.42
+	env.glow_bloom = 0.09
+	env.glow_hdr_threshold = 1.25
 
-	# Grounded high-noon ambient occlusion under buildings, wings, pylons & vehicles
+	# Fast half-res SSAO + crisp War Thunder Sky/Metal/Water SSR reflections!
+	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, true, 0.5, 2, 35.0, 100.0)
 	env.ssao_enabled = settings.ssao_enabled
-	env.ssao_radius = 3.6 if is_rt else 3.0
-	env.ssao_intensity = 1.85 if is_rt else 1.55
-	env.ssao_power = 1.6
-	env.ssil_enabled = settings.ssil_enabled
-	env.ssil_intensity = 0.72 if is_rt else 0.55
+	env.ssao_radius = 3.2 if is_rt else 2.6
+	env.ssao_intensity = 1.65 if is_rt else 1.40
+	env.ssao_power = 1.5
+	env.ssil_enabled = settings.ssil_enabled and is_rt
+	env.ssil_intensity = 0.62
 
-	env.ssr_enabled = settings.ssr_enabled or is_rt
-	env.ssr_max_steps = 44 if is_rt else 32
-	env.ssr_fade_in = 0.12
-	env.ssr_fade_out = 2.4
-	env.ssr_depth_tolerance = 0.85
+	env.ssr_enabled = (not is_low) or settings.ssr_enabled or is_rt
+	env.ssr_max_steps = 26 if is_rt else 18
+	env.ssr_fade_in = 0.14
+	env.ssr_fade_out = 1.8
+	env.ssr_depth_tolerance = 0.72
 
 	env.sdfgi_enabled = is_rt
 	if is_rt:

@@ -82,22 +82,46 @@ func _draw_urban_hud(sz: Vector2, cx: float, cy: float, font: Font) -> void:
 		var hc_col := Color(1.0, 0.30, 0.22, clampf(hc_t * 2.0, 0.0, 1.0)) if "HEADSHOT" in hc_txt or "КРИТ" in hc_txt else Color(0.95, 0.85, 0.40, clampf(hc_t * 2.0, 0.0, 1.0))
 		_draw_txt_sh(font, Vector2(cx - 65, cy + 28), hc_txt, 11, hc_col, HORIZONTAL_ALIGNMENT_CENTER, 130.0)
 
-	# Bottom-left Infantry Weapon & Ballistics Card
+	# Blood / Damage screen vignette when player takes fire!
+	var df := float(usum.get("dmg_flash", 0.0))
+	if df > 0.0:
+		var ba := clampf(df * 0.85, 0.0, 0.42)
+		var bcol := Color(0.78, 0.04, 0.04, ba)
+		draw_rect(Rect2(0, 0, sz.x, 34), bcol, true)
+		draw_rect(Rect2(0, sz.y - 34, sz.x, 34), bcol, true)
+		draw_rect(Rect2(0, 34, 34, sz.y - 68), bcol, true)
+		draw_rect(Rect2(sz.x - 34, 34, 34, sz.y - 68), bcol, true)
+
+	# Compact top-right Killfeed (player-like callsigns!)
+	var kf: Array = usum.get("killfeed", [])
+	for kfi in range(kf.size()):
+		var kfd: Dictionary = kf[kfi]
+		var ky := 68.0 + float(kfi) * 20.0
+		var kcol := Color(0.42, 0.96, 0.62, 0.95) if bool(kfd.get("ally_kill", true)) else Color(1.0, 0.38, 0.30, 0.95)
+		var hs_s := " [HS]" if bool(kfd.get("hs", false)) else ""
+		_draw_txt_sh(font, Vector2(sz.x - 290.0, ky), "%s [%s]%s  ▸  %s" % [String(kfd["killer"]), String(kfd["wpn"]), hs_s, String(kfd["victim"])], 10, kcol, HORIZONTAL_ALIGNMENT_RIGHT, 268.0)
+
+	# Bottom-left Infantry Weapon, HP & Ballistics Card
 	if not is_tank and not pu.is_empty():
-		var card_r := Rect2(22.0, sz.y - 98.0, 245.0, 74.0)
+		var card_r := Rect2(22.0, sz.y - 114.0, 255.0, 90.0)
 		draw_rect(card_r, BG_SCOPE, true)
 		draw_rect(card_r, STEEL_LINE, false, 1.3)
+		_draw_brackets(card_r, AMBER_ACC, 7.0, 1.5)
 		var sp_w: Dictionary = pu.get("spec", {})
 		var w_slot := int(usum.get("wpn_slot", 0))
 		var w_lbl := String(sp_w.get("weapon_name", "M4 / АКМ")) if w_slot == 0 else String(sp_w.get("at_name", "РПГ-7"))
 		var mode_lbl := "ОДИН." if bool(usum.get("semi", false)) else "АВТО"
 		var stance_lbl := "ПРИСЕД" if bool(usum.get("crouch", false)) else ("СПРИНТ" if bool(usum.get("sprint", false)) else "СТОЯ")
-		_draw_txt_sh(font, Vector2(32.0, sz.y - 76.0), w_lbl, 11, AMBER_ACC)
-		_draw_txt_sh(font, Vector2(32.0, sz.y - 54.0), "ПАТРОНЫ: %d / %d  ·  %s" % [int(pu.get("mag", 0)), int(pu.get("max_mag", 30)), mode_lbl], 11, Color(0.92, 0.95, 0.92))
-		_draw_txt_sh(font, Vector2(32.0, sz.y - 34.0), "%s  ·  [B] РЕЖИМ  [C] ПРИСЕД  [R] ПЕРЕЗАР." % stance_lbl, 9, Color(0.72, 0.78, 0.82))
+		var hp_v := int(round(float(pu.get("hp", 100.0))))
+		var mhp_v := maxi(1, int(round(float(pu.get("max_hp", 100.0)))))
+		var hp_frac := clampf(float(hp_v) / float(mhp_v), 0.0, 1.0)
+		_draw_txt_sh(font, Vector2(32.0, sz.y - 94.0), "HP %d / %d  ·  %s" % [hp_v, mhp_v, w_lbl], 10, Color(0.36, 0.96, 0.56) if hp_frac > 0.4 else Color(1.0, 0.34, 0.28))
+		draw_rect(Rect2(32.0, sz.y - 88.0, 232.0 * hp_frac, 4.0), Color(0.28, 0.90, 0.52) if hp_frac > 0.4 else Color(0.96, 0.28, 0.24), true)
+		_draw_txt_sh(font, Vector2(32.0, sz.y - 62.0), "ПАТРОНЫ: %d / %d  ·  %s" % [int(pu.get("mag", 0)), int(pu.get("max_mag", 30)), mode_lbl], 11, Color(0.92, 0.95, 0.92))
+		_draw_txt_sh(font, Vector2(32.0, sz.y - 40.0), "%s  ·  [SPACE] ПРЫЖОК  [B] РЕЖИМ  [C] ПРИСЕД" % stance_lbl, 9, Color(0.72, 0.78, 0.82))
 		var rld := float(pu.get("reload_t", 0.0))
 		if rld > 0.0:
-			draw_rect(Rect2(32.0, sz.y - 29.0, 220.0 * clampf(1.0 - rld / 2.3, 0.0, 1.0), 3.0), AMBER_ACC, true)
+			draw_rect(Rect2(32.0, sz.y - 31.0, 232.0 * clampf(1.0 - rld / 2.3, 0.0, 1.0), 3.0), AMBER_ACC, true)
 
 	# 3D IFF markers over live city tanks, infantry & overhead jets!
 	if cam != null and not pu.is_empty():
@@ -113,7 +137,7 @@ func _draw_urban_hud(sz: Vector2, cx: float, cy: float, font: Font) -> void:
 			var r := 7.0 if String(u["kind"]) == "tank" else 4.5
 			draw_rect(Rect2(sp2.x - r, sp2.y - r, r * 2.0, r * 2.0), mc, false, 1.6)
 			if d < 420.0:
-				_draw_txt_sh(font, sp2 + Vector2(-28, -r - 4), "%s %.0fм" % [String(u["spec"]["name"]).left(10), d], 9, mc)
+				_draw_txt_sh(font, sp2 + Vector2(-28, -r - 4), "%s %.0fм" % [String(u.get("callsign", u["spec"]["name"])).left(12), d], 9, mc)
 		# Overhead friendly/enemy aircraft markers!
 		for j in game_ref.jets:
 			if j.state != "flying" or cam.is_position_behind(j.pos): continue

@@ -3091,17 +3091,17 @@ func build_storm_shadow_node(deployed: bool = false) -> Dictionary:
 			var kn := (k + 1) % 6
 			var p00: Vector3 = r0[k]; var p01: Vector3 = r0[kn]
 			var p10: Vector3 = r1[k]; var p11: Vector3 = r1[kn]
-			st.add_vertex(p00); st.add_vertex(p10); st.add_vertex(p11)
-			st.add_vertex(p00); st.add_vertex(p11); st.add_vertex(p01)
-	# Nose & tail caps
+			st.add_vertex(p00); st.add_vertex(p01); st.add_vertex(p11)
+			st.add_vertex(p00); st.add_vertex(p11); st.add_vertex(p10)
+	# Nose (-Z) & tail (+Z) caps with outward-facing winding
 	var n_c := Vector3(0.0, -0.04, -2.56)
 	for k in range(6):
 		var kn := (k + 1) % 6
-		st.add_vertex(n_c); st.add_vertex(rings[0][kn]); st.add_vertex(rings[0][k])
+		st.add_vertex(n_c); st.add_vertex(rings[0][k]); st.add_vertex(rings[0][kn])
 	var t_c := Vector3(0.0, 0.0, 2.56)
 	for k in range(6):
 		var kn := (k + 1) % 6
-		st.add_vertex(t_c); st.add_vertex(rings[rings.size() - 1][k]); st.add_vertex(rings[rings.size() - 1][kn])
+		st.add_vertex(t_c); st.add_vertex(rings[rings.size() - 1][kn]); st.add_vertex(rings[rings.size() - 1][k])
 	st.generate_normals()
 	var hull_mi := MeshInstance3D.new()
 	hull_mi.mesh = st.commit(); hull_mi.material_override = body_mat

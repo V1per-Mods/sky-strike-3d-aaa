@@ -723,12 +723,12 @@ func _build_hangar_stage() -> void:
 	# Local HDR ReflectionProbe capturing the REAL military airbase, tarmac & sky onto the parked jet!
 	hangar_refl_probe = ReflectionProbe.new()
 	hangar_refl_probe.name = "HangarReflectionProbe"
+	hangar_refl_probe.intensity = 1.35
+	hangar_refl_probe.max_distance = 180.0
+	hangar_refl_probe.box_projection = true
 	hangar_refl_probe.position = Vector3(0.0, 6.0, 0.0)
 	hangar_refl_probe.size = Vector3(96.0, 56.0, 96.0)
-	hangar_refl_probe.box_projection = true
 	hangar_refl_probe.enable_shadows = false
-	hangar_refl_probe.intensity = 1.0
-	hangar_refl_probe.max_distance = 120.0
 	hangar_refl_probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
 	hangar_refl_probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	hangar_root.add_child(hangar_refl_probe)

@@ -143,17 +143,17 @@ var lbl_load_tip: Label = null
 var loading_overlay: Control = null
 
 # AAA Obsidian-Glass + Tungsten-Gold / Tactical-Cyan Palette
-const COL_AMBER := Color(0.99, 0.78, 0.24)
-const COL_AMBER_SOFT := Color(0.36, 0.86, 1.00)
+const COL_AMBER := Color(0.93, 0.70, 0.22)
+const COL_AMBER_SOFT := Color(0.64, 0.74, 0.82)
 const COL_STEEL_TXT := Color(0.96, 0.98, 1.00)
 const COL_MUTED_TXT := Color(0.74, 0.83, 0.92)
 const COL_DIM_TXT := Color(0.54, 0.66, 0.78)
-const COL_BASALT_BG := Color(0.045, 0.065, 0.095, 0.90)
-const COL_RECESS_BG := Color(0.032, 0.048, 0.072, 0.92)
-const COL_BRONZE_BD := Color(0.32, 0.66, 0.92, 0.56)
+const COL_BASALT_BG := Color(0.062, 0.072, 0.088, 0.90)
+const COL_RECESS_BG := Color(0.042, 0.050, 0.062, 0.94)
+const COL_BRONZE_BD := Color(0.30, 0.35, 0.42, 0.62)
 
 
-static func make_box(bg: Color, border: Color, rad: int = 4, pad: int = 8, bw: int = 1) -> StyleBoxFlat:
+static func make_box(bg: Color, border: Color, rad: int = 7, pad: int = 8, bw: int = 1) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
 	s.border_color = border
@@ -161,8 +161,8 @@ static func make_box(bg: Color, border: Color, rad: int = 4, pad: int = 8, bw: i
 	s.set_corner_radius_all(rad)
 	s.set_content_margin_all(pad)
 	if rad >= 4:
-		s.shadow_color = Color(0.0, 0.0, 0.0, 0.36)
-		s.shadow_size = 6
+		s.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+		s.shadow_size = 8
 	return s
 
 
@@ -223,7 +223,7 @@ func _make_section_hdr(parent: VBoxContainer, title_txt: String, top_gap: int = 
 
 func _make_card_box(parent: Control, left_accent: Color = Color(0, 0, 0, 0), pad: int = 10) -> VBoxContainer:
 	var pc := PanelContainer.new()
-	var sb := make_box(COL_RECESS_BG, Color(0.34, 0.28, 0.20, 0.62), 0, pad, 1)
+	var sb := make_box(COL_RECESS_BG, Color(0.28, 0.33, 0.40, 0.62), 6, pad, 1)
 	if left_accent.a > 0.01:
 		sb.border_width_left = 3
 		sb.border_color = left_accent
@@ -247,7 +247,7 @@ func _make_spec_row(parent: VBoxContainer, title_txt: String, fill_col: Color) -
 	bar.show_percentage = false
 	bar.custom_minimum_size = Vector2(0, 6)
 	bar.add_theme_stylebox_override("background", make_box(Color(0.02, 0.017, 0.014, 0.96), Color(0.32, 0.27, 0.20, 0.65), 0, 0, 1))
-	bar.add_theme_stylebox_override("fill", make_box(fill_col, Color(0, 0, 0, 0), 0, 0, 0))
+	bar.add_theme_stylebox_override("fill", make_box(fill_col, Color(0, 0, 0, 0), 3, 0, 0))
 	parent.add_child(bar)
 	return bar
 
@@ -264,9 +264,9 @@ func _make_slider_row(parent: VBoxContainer, label_txt: String, min_v: float, ma
 	var sl := HSlider.new()
 	sl.min_value = min_v; sl.max_value = max_v; sl.step = step_v
 	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sl.add_theme_stylebox_override("slider", make_box(Color(0.02, 0.017, 0.014, 0.96), Color(0.36, 0.30, 0.22, 0.80), 0, 2, 1))
-	sl.add_theme_stylebox_override("grabber_area", make_box(Color(0.88, 0.62, 0.18, 0.94), Color(0, 0, 0, 0), 0, 0, 0))
-	sl.add_theme_stylebox_override("grabber_area_highlight", make_box(Color(1.0, 0.78, 0.28, 1.0), Color(0, 0, 0, 0), 0, 0, 0))
+	sl.add_theme_stylebox_override("slider", make_box(Color(0.02, 0.017, 0.014, 0.96), Color(0.32, 0.37, 0.44, 0.80), 4, 2, 1))
+	sl.add_theme_stylebox_override("grabber_area", make_box(Color(0.88, 0.62, 0.18, 0.94), Color(0, 0, 0, 0), 3, 0, 0))
+	sl.add_theme_stylebox_override("grabber_area_highlight", make_box(Color(1.0, 0.78, 0.28, 1.0), Color(0, 0, 0, 0), 3, 0, 0))
 	var lv := Label.new()
 	lv.custom_minimum_size = Vector2(54, 0)
 	lv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -287,8 +287,8 @@ func _make_opt_row(parent: VBoxContainer, txt: String, items: Array, lbl_w: int 
 	_style_btn(ob, style_btn_norm, style_btn_hov, style_btn_press)
 	var pop := ob.get_popup()
 	if pop != null:
-		pop.add_theme_stylebox_override("panel", make_box(Color(0.036, 0.031, 0.025, 0.99), Color(0.92, 0.67, 0.20, 0.80), 0, 4, 1))
-		pop.add_theme_stylebox_override("hover", make_box(Color(0.18, 0.13, 0.055, 1.0), Color(0.96, 0.72, 0.24, 0.98), 0, 4, 1))
+		pop.add_theme_stylebox_override("panel", make_box(Color(0.036, 0.031, 0.025, 0.99), Color(0.42, 0.48, 0.56, 0.80), 6, 4, 1))
+		pop.add_theme_stylebox_override("hover", make_box(Color(0.18, 0.13, 0.055, 1.0), Color(0.93, 0.70, 0.22, 0.98), 6, 4, 1))
 	for it in items: ob.add_item(String(it))
 	hb.add_child(l); hb.add_child(ob); parent.add_child(hb)
 	return ob
@@ -358,32 +358,32 @@ func build_all(game) -> void:
 	style_focus_empty = StyleBoxEmpty.new()
 	_build_checkbox_icons()
 
-	style_card_norm = make_box(Color(0.11, 0.175, 0.27, 0.88), Color(0.32, 0.60, 0.86, 0.58), 4, 6, 1)
+	style_card_norm = make_box(Color(0.09, 0.105, 0.125, 0.90), Color(0.28, 0.33, 0.40, 0.60), 7, 6, 1)
 	style_card_norm.content_margin_left = 9
-	style_card_hov = make_box(Color(0.16, 0.26, 0.39, 0.95), Color(0.42, 0.82, 1.0, 0.92), 4, 6, 1)
+	style_card_hov = make_box(Color(0.14, 0.16, 0.19, 0.96), Color(0.58, 0.66, 0.75, 0.88), 7, 6, 1)
 	style_card_hov.border_width_left = 3; style_card_hov.content_margin_left = 7
-	style_card_sel = make_box(Color(0.14, 0.30, 0.46, 0.97), Color(1.0, 0.82, 0.26, 1.0), 4, 6, 1)
+	style_card_sel = make_box(Color(0.16, 0.14, 0.08, 0.97), Color(0.93, 0.70, 0.22, 1.0), 7, 6, 1)
 	style_card_sel.border_width_left = 3; style_card_sel.content_margin_left = 7
-	style_card_press = make_box(Color(0.20, 0.38, 0.56, 1.0), Color(1.0, 0.88, 0.38, 1.0), 4, 6, 1)
+	style_card_press = make_box(Color(0.22, 0.19, 0.10, 1.0), Color(0.98, 0.78, 0.28, 1.0), 7, 6, 1)
 	style_card_press.border_width_left = 3; style_card_press.content_margin_left = 7
 
 	# Horizontal War Thunder bottom carousel cards (crisp sunlit sky-blue + gold active bar!)
-	style_car_norm = make_box(Color(0.095, 0.155, 0.24, 0.88), Color(0.30, 0.58, 0.84, 0.56), 4, 8, 1)
+	style_car_norm = make_box(Color(0.082, 0.095, 0.112, 0.90), Color(0.28, 0.33, 0.40, 0.58), 8, 8, 1)
 	style_car_norm.border_width_top = 2
-	style_car_hov = make_box(Color(0.15, 0.25, 0.38, 0.96), Color(0.45, 0.84, 1.0, 0.92), 4, 8, 1)
+	style_car_hov = make_box(Color(0.13, 0.15, 0.18, 0.96), Color(0.58, 0.66, 0.76, 0.88), 8, 8, 1)
 	style_car_hov.border_width_top = 3
-	style_car_sel = make_box(Color(0.14, 0.31, 0.48, 0.98), Color(1.0, 0.82, 0.26, 1.0), 4, 8, 1)
+	style_car_sel = make_box(Color(0.16, 0.14, 0.08, 0.98), Color(0.93, 0.70, 0.22, 1.0), 8, 8, 1)
 	style_car_sel.border_width_top = 4; style_car_sel.border_width_bottom = 2
 
-	style_tab_norm = make_box(Color(0.09, 0.145, 0.225, 0.84), Color(0.28, 0.54, 0.78, 0.46), 4, 5, 1)
-	style_tab_hov = make_box(Color(0.15, 0.25, 0.38, 0.95), Color(0.42, 0.82, 1.0, 0.88), 4, 5, 1)
+	style_tab_norm = make_box(Color(0.085, 0.098, 0.115, 0.86), Color(0.28, 0.32, 0.38, 0.50), 6, 5, 1)
+	style_tab_hov = make_box(Color(0.14, 0.16, 0.19, 0.96), Color(0.58, 0.66, 0.75, 0.85), 6, 5, 1)
 	style_tab_hov.border_width_bottom = 2
-	style_tab_act = make_box(Color(0.14, 0.30, 0.46, 0.98), Color(1.0, 0.82, 0.26, 1.0), 4, 5, 1)
+	style_tab_act = make_box(Color(0.16, 0.14, 0.08, 0.98), Color(0.93, 0.70, 0.22, 1.0), 6, 5, 1)
 	style_tab_act.border_width_bottom = 3
 
-	style_btn_norm = make_box(Color(0.12, 0.19, 0.29, 0.92), Color(0.34, 0.62, 0.88, 0.70), 4, 5, 1)
-	style_btn_hov = make_box(Color(0.18, 0.29, 0.43, 0.98), Color(0.50, 0.86, 1.0, 0.96), 4, 5, 1)
-	style_btn_press = make_box(Color(0.16, 0.34, 0.50, 1.0), Color(1.0, 0.84, 0.30, 1.0), 4, 5, 1)
+	style_btn_norm = make_box(Color(0.105, 0.120, 0.142, 0.94), Color(0.32, 0.37, 0.44, 0.72), 6, 5, 1)
+	style_btn_hov = make_box(Color(0.16, 0.18, 0.21, 0.98), Color(0.62, 0.70, 0.80, 0.92), 6, 5, 1)
+	style_btn_press = make_box(Color(0.20, 0.17, 0.09, 1.0), Color(0.93, 0.70, 0.22, 1.0), 6, 5, 1)
 
 	style_input = make_box(Color(0.055, 0.095, 0.155, 0.95), Color(0.32, 0.60, 0.86, 0.72), 4, 6, 1)
 	style_input_focus = make_box(Color(0.08, 0.14, 0.23, 0.99), Color(1.0, 0.82, 0.26, 0.98), 4, 6, 1)
@@ -496,7 +496,7 @@ func build_all(game) -> void:
 	game.lbl_jet_hp.add_theme_color_override("font_color", COL_STEEL_TXT); tvb.add_child(game.lbl_jet_hp)
 	var bar_hp := ProgressBar.new(); bar_hp.max_value = 100.0; bar_hp.show_percentage = false; bar_hp.custom_minimum_size = Vector2(0, 5)
 	bar_hp.add_theme_stylebox_override("background", make_box(Color(0.018, 0.015, 0.012, 0.92), Color(0.32, 0.27, 0.20, 0.65), 0, 0, 1))
-	game.bar_hp_fill = make_box(Color(0.24, 0.90, 0.46), Color(0, 0, 0, 0), 0, 0, 0)
+	game.bar_hp_fill = make_box(Color(0.24, 0.90, 0.46), Color(0, 0, 0, 0), 3, 0, 0)
 	bar_hp.add_theme_stylebox_override("fill", game.bar_hp_fill)
 	tvb.add_child(bar_hp); game.bar_hp = bar_hp
 
@@ -507,7 +507,7 @@ func build_all(game) -> void:
 
 	var bar_thr := ProgressBar.new(); bar_thr.max_value = 118.0; bar_thr.show_percentage = false; bar_thr.custom_minimum_size = Vector2(0, 5)
 	bar_thr.add_theme_stylebox_override("background", make_box(Color(0.018, 0.015, 0.012, 0.92), Color(0.32, 0.27, 0.20, 0.65), 0, 0, 1))
-	game.bar_throttle_fill = make_box(Color(0.94, 0.68, 0.20), Color(0, 0, 0, 0), 0, 0, 0)
+	game.bar_throttle_fill = make_box(Color(0.94, 0.68, 0.20), Color(0, 0, 0, 0), 3, 0, 0)
 	bar_thr.add_theme_stylebox_override("fill", game.bar_throttle_fill)
 	tvb.add_child(bar_thr); game.bar_throttle = bar_thr
 
@@ -551,16 +551,16 @@ func build_all(game) -> void:
 	ui_layer.add_child(menu_panel)
 	game.menu_panel = menu_panel
 
-	var glass_sb := make_box(COL_BASALT_BG, COL_BRONZE_BD, 5, 10, 1)
-	var header_sb := make_box(Color(0.075, 0.125, 0.20, 0.92), Color(0.36, 0.76, 0.98, 0.90), 0, 6, 1)
+	var glass_sb := make_box(COL_BASALT_BG, COL_BRONZE_BD, 9, 10, 1)
+	var header_sb := make_box(Color(0.055, 0.064, 0.078, 0.95), Color(0.32, 0.37, 0.44, 0.85), 0, 6, 1)
 	header_sb.border_width_top = 0; header_sb.border_width_left = 0; header_sb.border_width_right = 0; header_sb.border_width_bottom = 2
 
 	# Lively Radiant Vermilion-Gold Primary Battle Launch Button
-	var start_sb := make_box(Color(0.82, 0.24, 0.12, 0.98), Color(1.00, 0.82, 0.28, 0.98), 5, 8, 1)
+	var start_sb := make_box(Color(0.68, 0.19, 0.11, 0.98), Color(0.93, 0.70, 0.22, 0.96), 7, 8, 1)
 	start_sb.border_width_top = 2; start_sb.border_width_bottom = 2
-	var start_hov := make_box(Color(0.94, 0.30, 0.16, 1.0), Color(1.0, 0.90, 0.42, 1.0), 5, 8, 1)
+	var start_hov := make_box(Color(0.80, 0.24, 0.14, 1.0), Color(1.0, 0.84, 0.36, 1.0), 7, 8, 1)
 	start_hov.border_width_top = 2; start_hov.border_width_bottom = 2
-	var start_press := make_box(Color(0.66, 0.18, 0.10, 1.0), Color(0.98, 0.74, 0.22, 1.0), 5, 8, 1)
+	var start_press := make_box(Color(0.54, 0.14, 0.08, 1.0), Color(0.90, 0.66, 0.20, 1.0), 7, 8, 1)
 	start_press.border_width_top = 2; start_press.border_width_bottom = 2
 
 	var green_sb := make_box(Color(0.10, 0.44, 0.28, 0.96), Color(0.32, 0.92, 0.62, 0.94), 5, 7, 1)
@@ -866,7 +866,7 @@ func build_all(game) -> void:
 	game.bar_spec_hp = _make_spec_row(rvb, "ПРОЧНОСТЬ / БРОНЯ", Color(0.84, 0.36, 0.20))
 
 	var wpn_box := PanelContainer.new()
-	var wpn_sb := make_box(COL_RECESS_BG, Color(0.34, 0.28, 0.20, 0.62), 0, 8, 1)
+	var wpn_sb := make_box(COL_RECESS_BG, Color(0.28, 0.33, 0.40, 0.62), 6, 8, 1)
 	wpn_sb.border_width_left = 2
 	wpn_box.add_theme_stylebox_override("panel", wpn_sb)
 	wpn_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -958,16 +958,16 @@ func build_all(game) -> void:
 
 	# Separate Sandbox Mode row (peaceful free flight across 180x180 km, zero enemies!)
 	var sb_row := HBoxContainer.new(); sb_row.add_theme_constant_override("separation", 4)
-	var sb_norm := make_box(Color(0.08, 0.24, 0.32, 0.94), Color(0.32, 0.78, 0.94, 0.88), 0, 5, 1)
+	var sb_norm := make_box(Color(0.11, 0.14, 0.17, 0.94), Color(0.38, 0.45, 0.54, 0.88), 6, 5, 1)
 	sb_norm.border_width_left = 3
-	var sb_hov := make_box(Color(0.12, 0.34, 0.45, 1.0), Color(0.52, 0.90, 1.0, 1.0), 0, 5, 1)
+	var sb_hov := make_box(Color(0.16, 0.20, 0.25, 1.0), Color(0.72, 0.78, 0.86, 1.0), 6, 5, 1)
 	sb_hov.border_width_left = 3
 	game.btn_start_sandbox = Button.new(); game.btn_start_sandbox.text = "☀ ПЕСОЧНИЦА"
 	game.btn_start_sandbox.custom_minimum_size = Vector2(126, 29)
 	game.btn_start_sandbox.add_theme_font_size_override("font_size", 10)
 	_style_btn(game.btn_start_sandbox, sb_norm, sb_hov, sb_hov, Color(0.92, 0.98, 1.0))
 	game.btn_start_sandbox.pressed.connect(func(): game.start_sandbox())
-	game.btn_sandbox_spawn = Button.new(); game.btn_sandbox_spawn.text = "📍 ВПП (Аэродром)"
+	game.btn_sandbox_spawn = Button.new(); game.btn_sandbox_spawn.text = "ВПП (Аэродром)"
 	game.btn_sandbox_spawn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	game.btn_sandbox_spawn.custom_minimum_size = Vector2(0, 29)
 	game.btn_sandbox_spawn.clip_text = true
@@ -981,7 +981,7 @@ func build_all(game) -> void:
 	var gop := PanelContainer.new()
 	gop.set_anchors_preset(Control.PRESET_CENTER)
 	gop.offset_left = -330; gop.offset_right = 330; gop.offset_top = -138; gop.offset_bottom = 138
-	var go_sb := make_box(Color(0.036, 0.030, 0.024, 0.97), Color(0.95, 0.70, 0.22, 0.92), 0, 18, 1)
+	var go_sb := make_box(Color(0.058, 0.068, 0.084, 0.96), Color(0.93, 0.70, 0.22, 0.90), 10, 18, 1)
 	go_sb.border_width_top = 3; go_sb.border_width_bottom = 3
 	gop.add_theme_stylebox_override("panel", go_sb); gop.visible = false
 	ui_layer.add_child(gop)
@@ -1020,7 +1020,7 @@ func build_all(game) -> void:
 	var ejp := PanelContainer.new()
 	ejp.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	ejp.offset_left = -320; ejp.offset_right = 320; ejp.offset_top = -215; ejp.offset_bottom = -30
-	var ej_sb := make_box(Color(0.036, 0.032, 0.026, 0.94), Color(0.95, 0.72, 0.24, 0.92), 0, 16, 1)
+	var ej_sb := make_box(Color(0.058, 0.068, 0.084, 0.95), Color(0.93, 0.70, 0.22, 0.90), 10, 16, 1)
 	ej_sb.border_width_top = 3; ej_sb.border_width_bottom = 2
 	ejp.add_theme_stylebox_override("panel", ej_sb); ejp.visible = false
 	ui_layer.add_child(ejp)
@@ -1115,7 +1115,7 @@ func _build_tab_graphics(game, parent: MarginContainer) -> void:
 	_make_section_hdr(disp_vb, "МОНИТОР, РАЗРЕШЕНИЕ И РЕАЛЬНЫЕ ПИКСЕЛИ", 0)
 
 	var live_box := PanelContainer.new()
-	live_box.add_theme_stylebox_override("panel", make_box(Color(0.06, 0.048, 0.024, 0.96), Color(0.95, 0.70, 0.22, 0.70), 0, 7, 1))
+	live_box.add_theme_stylebox_override("panel", make_box(Color(0.06, 0.048, 0.024, 0.96), Color(0.93, 0.70, 0.22, 0.70), 6, 7, 1))
 	lbl_disp_live = Label.new(); lbl_disp_live.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl_disp_live.add_theme_font_size_override("font_size", 10)
 	lbl_disp_live.add_theme_color_override("font_color", Color(1.0, 0.88, 0.50))
@@ -1131,8 +1131,8 @@ func _build_tab_graphics(game, parent: MarginContainer) -> void:
 	_style_btn(opt_res, style_btn_norm, style_btn_hov, style_btn_press)
 	var rpop := opt_res.get_popup()
 	if rpop != null:
-		rpop.add_theme_stylebox_override("panel", make_box(Color(0.036, 0.031, 0.025, 0.99), Color(0.92, 0.67, 0.20, 0.80), 0, 4, 1))
-		rpop.add_theme_stylebox_override("hover", make_box(Color(0.18, 0.13, 0.055, 1.0), Color(0.96, 0.72, 0.24, 0.98), 0, 4, 1))
+		rpop.add_theme_stylebox_override("panel", make_box(Color(0.036, 0.031, 0.025, 0.99), Color(0.42, 0.48, 0.56, 0.80), 6, 4, 1))
+		rpop.add_theme_stylebox_override("hover", make_box(Color(0.18, 0.13, 0.055, 1.0), Color(0.93, 0.70, 0.22, 0.98), 6, 4, 1))
 	opt_res.item_selected.connect(func(i: int):
 		if i >= 0 and i < _res_keys.size():
 			game.settings.resolution = _res_keys[i]
@@ -1455,7 +1455,7 @@ func _build_tab_online(game, parent: MarginContainer, start_sb: StyleBoxFlat, st
 	conn_vb.add_child(game.btn_net_start)
 
 	var st_box := PanelContainer.new()
-	var ssb := make_box(Color(0.022, 0.020, 0.016, 0.96), Color(0.95, 0.70, 0.22, 0.60), 0, 7, 1)
+	var ssb := make_box(Color(0.022, 0.020, 0.016, 0.96), Color(0.32, 0.37, 0.44, 0.65), 6, 7, 1)
 	ssb.border_width_left = 3; st_box.add_theme_stylebox_override("panel", ssb)
 	game.lbl_net_status = Label.new(); game.lbl_net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	game.lbl_net_status.add_theme_font_size_override("font_size", 10)
@@ -1484,7 +1484,7 @@ func _build_tab_online(game, parent: MarginContainer, start_sb: StyleBoxFlat, st
 	# --- RIGHT COLUMN: Tactical Radio Log & Lobby Chat ---
 	var chat_pc := PanelContainer.new(); chat_pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chat_pc.size_flags_vertical = Control.SIZE_EXPAND_FILL; chat_pc.size_flags_stretch_ratio = 0.85
-	var ch_sb := make_box(COL_RECESS_BG, Color(0.42, 0.34, 0.22, 0.70), 0, 10, 1)
+	var ch_sb := make_box(COL_RECESS_BG, Color(0.30, 0.35, 0.42, 0.70), 6, 10, 1)
 	ch_sb.border_width_top = 2; chat_pc.add_theme_stylebox_override("panel", ch_sb)
 	cols.add_child(chat_pc)
 

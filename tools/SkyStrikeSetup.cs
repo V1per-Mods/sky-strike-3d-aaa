@@ -10,9 +10,9 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Sky Strike 3D — 2.3 New New Installer")]
-[assembly: AssemblyProduct("Sky Strike 3D — 2.3 New New")]
-[assembly: AssemblyDescription("Автономный установщик Sky Strike 3D — 2.3 New New Vulkan Edition")]
+[assembly: AssemblyTitle("Sky Strike 3D — 2.3.5 New Installer")]
+[assembly: AssemblyProduct("Sky Strike 3D — 2.3.5 New")]
+[assembly: AssemblyDescription("Автономный установщик Sky Strike 3D — 2.3.5 New Vulkan Edition")]
 [assembly: AssemblyVersion("2.3.0.0")]
 [assembly: AssemblyFileVersion("2.3.0.0")]
 
@@ -295,8 +295,8 @@ static class InstallEngine
         File.WriteAllText(uninstBat,
             "@echo off\r\n" +
             "chcp 65001 >nul\r\n" +
-            "title Удаление Sky Strike 3D — 2.3 New\r\n" +
-            "echo Удаление ярлыков и записи реестра Sky Strike 3D — 2.3 New...\r\n" +
+            "title Удаление Sky Strike 3D — 2.3.5\r\n" +
+            "echo Удаление ярлыков и записи реестра Sky Strike 3D — 2.3.5...\r\n" +
             "del /q \"%USERPROFILE%\\Desktop\\Sky Strike 3D.lnk\" 2>nul\r\n" +
             "rmdir /s /q \"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Sky Strike 3D\" 2>nul\r\n" +
             "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SkyStrike3D\" /f >nul 2>&1\r\n" +
@@ -316,7 +316,7 @@ static class InstallEngine
         {
             if (onProgress != null) onProgress(93, "Создание ярлыка на Рабочем столе...");
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            CreateShortcut(Path.Combine(desktop, "Sky Strike 3D.lnk"), exePath, targetDir, icoPath, "Sky Strike 3D — 2.3 New (Godot 4.7.2 Vulkan)");
+            CreateShortcut(Path.Combine(desktop, "Sky Strike 3D.lnk"), exePath, targetDir, icoPath, "Sky Strike 3D — 2.3.5 (Godot 4.7.2 Vulkan)");
         }
 
         if (startMenuShortcut && File.Exists(exePath))
@@ -324,7 +324,7 @@ static class InstallEngine
             if (onProgress != null) onProgress(96, "Создание ярлыков в меню «Пуск»...");
             string sm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Sky Strike 3D");
             Directory.CreateDirectory(sm);
-            CreateShortcut(Path.Combine(sm, "Sky Strike 3D.lnk"), exePath, targetDir, icoPath, "Sky Strike 3D — 2.3 New (Godot 4.7.2 Vulkan)");
+            CreateShortcut(Path.Combine(sm, "Sky Strike 3D.lnk"), exePath, targetDir, icoPath, "Sky Strike 3D — 2.3.5 (Godot 4.7.2 Vulkan)");
             string batPath = Path.Combine(targetDir, "PLAY_SKY_STRIKE_3D.bat");
             if (File.Exists(batPath))
                 CreateShortcut(Path.Combine(sm, "Sky Strike 3D (BAT запуск).lnk"), batPath, targetDir, icoPath, "Запуск через BAT");
@@ -340,8 +340,8 @@ static class InstallEngine
                 {
                     if (key != null)
                     {
-                        key.SetValue("DisplayName", "Sky Strike 3D — 2.3 New New");
-                        key.SetValue("DisplayVersion", "2.3 New");
+                        key.SetValue("DisplayName", "Sky Strike 3D — 2.3.5 New");
+                        key.SetValue("DisplayVersion", "2.3.5");
                         key.SetValue("Publisher", "V1per-Mods (Open-Source)");
                         key.SetValue("DisplayIcon", icoPath);
                         key.SetValue("InstallLocation", targetDir);
@@ -392,7 +392,7 @@ class SetupForm : Form
 
     public SetupForm()
     {
-        Text = "Установка Sky Strike 3D — 2.3 New New";
+        Text = "Установка Sky Strike 3D — 2.3.5 New";
         Size = new Size(575, 430);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -431,8 +431,8 @@ class SetupForm : Form
         lblMode = new Label
         {
             Text = isSfx
-                ? string.Format("● Полный автономный установщик 2.3 New ({0:0.0} МБ) · Нужно ~750 МБ на диске · Без прав админа", zL / (1024.0 * 1024.0))
-                : "● Установщик 2.3 New · Нужно ~750 МБ на диске · Лицензия GNU GPL v3.0",
+                ? string.Format("● Полный автономный установщик 2.3.5 ({0:0.0} МБ) · Нужно ~750 МБ на диске · Без прав админа", zL / (1024.0 * 1024.0))
+                : "● Установщик 2.3.5 · Нужно ~750 МБ на диске · Лицензия GNU GPL v3.0",
             Font = new Font("Segoe UI", 8.3f),
             ForeColor = Color.FromArgb(135, 198, 235),
             Location = new Point(24, 104),
@@ -473,7 +473,7 @@ class SetupForm : Form
         {
             using (var fbd = new FolderBrowserDialog())
             {
-                fbd.Description = "Выберите папку для установки Sky Strike 3D — 2.3 New";
+                fbd.Description = "Выберите папку для установки Sky Strike 3D — 2.3.5";
                 fbd.SelectedPath = txtPath.Text;
                 if (fbd.ShowDialog() == DialogResult.OK)
                     txtPath.Text = fbd.SelectedPath.EndsWith("SkyStrike3D", StringComparison.OrdinalIgnoreCase)

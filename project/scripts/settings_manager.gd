@@ -694,11 +694,11 @@ func apply_display(viewport: Viewport) -> void:
 		viewport.fsr_sharpness = clampf(fsr_sharpness, 0.0, 2.0)
 		viewport.anisotropic_filtering_level = clampi(anisotropy, 0, 4) as Viewport.AnisotropicFiltering
 		match quality_preset:
-			"ulq": viewport.mesh_lod_threshold = 5.0
-			"low": viewport.mesh_lod_threshold = 3.2
-			"medium": viewport.mesh_lod_threshold = 1.4
-			"high": viewport.mesh_lod_threshold = 0.85
-			_: viewport.mesh_lod_threshold = 0.45
+			"ulq": viewport.mesh_lod_threshold = 6.0
+			"low": viewport.mesh_lod_threshold = 4.6
+			"medium": viewport.mesh_lod_threshold = 3.0
+			"high": viewport.mesh_lod_threshold = 2.1
+			_: viewport.mesh_lod_threshold = 1.1
 
 		# Compute ACTUAL Vulkan 3D pixel scale from chosen resolution x manual render_scale in ALL modes!
 		var base_win := msz
@@ -826,11 +826,11 @@ func apply_shadow_size(sun: DirectionalLight3D) -> void:
 		return
 	sun.shadow_enabled = (shadow_quality > 0)
 	sun.shadow_opacity = 0.96
-	sun.shadow_bias = 0.016
-	sun.shadow_normal_bias = 0.92
-	sun.directional_shadow_blend_splits = (shadow_quality >= 3)
+	sun.shadow_bias = 0.018
+	sun.shadow_normal_bias = 0.95
+	sun.directional_shadow_blend_splits = false
 	sun.directional_shadow_fade_start = 0.82
-	sun.directional_shadow_pancake_size = 56.0
+	sun.directional_shadow_pancake_size = 48.0
 	match shadow_quality:
 		0:
 			sun.directional_shadow_max_distance = 0.0
@@ -838,35 +838,31 @@ func apply_shadow_size(sun: DirectionalLight3D) -> void:
 			RenderingServer.directional_shadow_atlas_set_size(1024, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			sun.directional_shadow_split_1 = 0.12
-			sun.directional_shadow_max_distance = 1800.0
-			sun.shadow_blur = 0.90
+			sun.directional_shadow_split_1 = 0.14
+			sun.directional_shadow_max_distance = 1350.0
+			sun.shadow_blur = 0.85
 		2:
 			RenderingServer.directional_shadow_atlas_set_size(2048, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
-			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_split_1 = 0.028
-			sun.directional_shadow_split_2 = 0.115
-			sun.directional_shadow_split_3 = 0.34
-			sun.directional_shadow_max_distance = 3200.0
-			sun.shadow_blur = 0.88
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_split_1 = 0.12
+			sun.directional_shadow_max_distance = 2000.0
+			sun.shadow_blur = 0.82
 		3:
+			RenderingServer.directional_shadow_atlas_set_size(2048, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_split_1 = 0.10
+			sun.directional_shadow_max_distance = 2600.0
+			sun.shadow_blur = 0.72
+		_:
 			RenderingServer.directional_shadow_atlas_set_size(4096, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_split_1 = 0.022
-			sun.directional_shadow_split_2 = 0.105
-			sun.directional_shadow_split_3 = 0.36
-			sun.directional_shadow_max_distance = 4400.0
-			sun.shadow_blur = 0.74
-		_:
-			RenderingServer.directional_shadow_atlas_set_size(8192, true)
-			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
-			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_split_1 = 0.016
-			sun.directional_shadow_split_2 = 0.082
-			sun.directional_shadow_split_3 = 0.30
-			sun.directional_shadow_max_distance = 6800.0
+			sun.directional_shadow_split_1 = 0.025
+			sun.directional_shadow_split_2 = 0.11
+			sun.directional_shadow_split_3 = 0.34
+			sun.directional_shadow_max_distance = 3600.0
 			sun.shadow_blur = 0.62
 
 

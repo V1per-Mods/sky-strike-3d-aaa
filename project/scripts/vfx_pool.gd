@@ -551,8 +551,13 @@ func step_visual_fx(dt: float, cam_pos: Vector3) -> void:
 		else:
 			var prog := 1.0 - float(sp["life"]) / float(sp["max_life"])
 			var n: MeshInstance3D = sp["node"]
-			n.position += (sp["vel"] as Vector3) * dt
+			var v_sp: Vector3 = sp["vel"]
+			v_sp *= maxf(0.0, 1.0 - 0.85 * dt)
+			v_sp.y += 1.8 * dt
+			sp["vel"] = v_sp
+			n.position += v_sp * dt
 			n.scale = Vector3.ONE * float(sp["base_sc"]) * (1.0 + prog * float(sp["grow"]))
+			n.visible = (n.position.distance_squared_to(cam_pos) < 16000.0 * 16000.0)
 
 	for fk in flak_pool:
 		if not fk["active"]: continue

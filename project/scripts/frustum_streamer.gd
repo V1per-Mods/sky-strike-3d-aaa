@@ -8,7 +8,7 @@ extends RefCounted
 # ============================================================================
 
 var enabled: bool = true
-var update_interval: float = 0.033  # ~30 Hz frustum pass (zero CPU overhead)
+var update_interval: float = 0.05  # 20 Hz frustum pass (zero CPU overhead)
 var _accum: float = 0.0
 
 # Live telemetry for UI / diagnostics
@@ -65,8 +65,8 @@ func update(
 			obj_max_dist = minf(obj_max_dist, 19000.0)
 			cloud_max_dist = minf(cloud_max_dist, 19000.0)
 		"high":
-			obj_max_dist = minf(obj_max_dist, 28000.0)
-			cloud_max_dist = minf(cloud_max_dist, 26000.0)
+			obj_max_dist = minf(obj_max_dist, 24000.0)
+			cloud_max_dist = minf(cloud_max_dist, 24000.0)
 		_:
 			obj_max_dist = settings.draw_distance
 			cloud_max_dist = settings.draw_distance * 0.92

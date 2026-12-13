@@ -119,6 +119,9 @@ const WEAPON_BALLISTICS := {
 	},
 }
 
+const US_CALLSIGNS := ["Kobra_UA", "Dnipro_77", "Volyn_04", "Barsik", "Taras_K", "Sokol_UA", "Grom_UA", "Azov_11", "Stalker_UA", "Valkyr_9"]
+const RU_CALLSIGNS := ["Bizon_RU", "Taiga_07", "Sokol_99", "Vostok_52", "Korsar", "Shaman_74", "Berkut_RU", "Sever_18", "Kasper_61", "Voron_33"]
+
 static func find_tank_spec(faction: String, tid: String) -> Dictionary:
 	var arr: Array = TANK_ROSTER.get(faction, TANK_ROSTER["US"])
 	for d in arr:
@@ -183,9 +186,11 @@ var player_unit: Dictionary = {}
 var viewmodel_root: Node3D = null
 var vm_rifle: Node3D = null
 var vm_rpg: Node3D = null
+var vm_rpg_warhead: Node3D = null
 var vm_muzzle_flash: MeshInstance3D = null
 var vm_muzzle_t: float = 0.0
 var vm_recoil: float = 0.0
+var vm_equip_t: float = 0.0
 var vm_bob_t: float = 0.0
 var vm_sway_t: float = 0.0
 var ads_t: float = 0.0
@@ -194,6 +199,13 @@ var player_weapon_slot: int = 0
 var fire_mode_semi: bool = false
 var _semi_prev_down: bool = false
 var _b_prev_down: bool = false
+var _space_prev_down: bool = false
+var player_vel_y: float = 0.0
+var player_grounded: bool = true
+var player_dmg_flash: float = 0.0
+var killfeed: Array = []
+var _cs_idx_us: int = 0
+var _cs_idx_ru: int = 0
 var spread_bloom: float = 0.0
 var recoil_kick_p: float = 0.0
 var recoil_kick_y: float = 0.0
@@ -442,7 +454,79 @@ func _apply_soldier_mat_recursive(node: Node, smat: Material) -> void:
 	for ch in node.get_children():
 		_apply_soldier_mat_recursive(ch, smat)
 
-# ---------- Build 1:1 Rigged 3D Infantry Soldier (Skeleton3D + Bone-Attached M4/AKM) ----------
+func _build_rpg7_visual() -> Dictionary:
+	var r := Node3D.new()
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color(0.46, 0.25, 0.12); wood_mat.roughness = 0.62; wood_mat.metallic = 0.08
+	var olive_mat := StandardMaterial3D.new()
+	olive_mat.albedo_color = Color(0.24, 0.30, 0.18); olive_mat.roughness = 0.56; olive_mat.metallic = 0.22
+	var lens_mat := StandardMaterial3D.new()
+	lens_mat.albedo_color = Color(0.08, 0.24, 0.28); lens_mat.roughness = 0.10; lens_mat.metallic = 0.88
+
+	# Main steel launch tube (-Z front .. +Z rear)
+	var tube := MeshInstance3D.new(); tube.mesh = cyl_mesh; tube.material_override = mat_dark_steel
+	tube.scale = Vector3(0.044, 0.96, 0.044); tube.rotation_degrees.x = 90.0
+	tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	r.add_child(tube)
+
+	# Laminated wood center heat-shield wrap
+	var wood := MeshInstance3D.new(); wood.mesh = cyl_mesh; wood.material_override = wood_mat
+	wood.scale = Vector3(0.058, 0.34, 0.058); wood.rotation_degrees.x = 90.0
+	wood.position = Vector3(0.0, 0.0, 0.04)
+	wood.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	r.add_child(wood)
+
+	# Flared rear Venturi exhaust bell (+Z)
+	var bell := MeshInstance3D.new()
+	var bm := CylinderMesh.new(); bm.top_radius = 0.022; bm.bottom_radius = 0.046; bm.height = 0.16; bm.radial_segments = 12
+	bell.mesh = bm; bell.material_override = mat_dark_steel; bell.rotation_degrees.x = 90.0
+	bell.position = Vector3(0.0, 0.0, 0.52)
+	bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	r.add_child(bell)
+
+	# Front pistol grip + rear secondary grip + PGO-7 optical sight
+	var grip := MeshInstance3D.new(); grip.mesh = box_mesh; grip.material_override = wood_mat
+	grip.scale = Vector3(0.032, 0.12, 0.044); grip.position = Vector3(0.0, -0.075, -0.18)
+	grip.rotation_degrees.x = 14.0; grip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	r.add_child(grip)
+	var rgrip := MeshInstance3D.new(); rgrip.mesh = box_mesh; rgrip.material_override = mat_dark_steel
+	rgrip.scale = Vector3(0.028, 0.10, 0.038); rgrip.position = Vector3(0.0, -0.068, 0.06)
+	rgrip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	r.add_child(rgrip)
+	var sight := MeshInstance3D.new(); sight.mesh = box_mesh; sight.material_override = mat_dark_steel
+	sight.scale = Vector3(0.036, 0.072, 0.14); sight.position = Vector3(-0.044, 0.045, -0.06)
+	sight.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	r.add_child(sight)
+	var lens := MeshInstance3D.new(); lens.mesh = cyl_mesh; lens.material_override = lens_mat
+	lens.scale = Vector3(0.028, 0.02, 0.028); lens.rotation_degrees.x = 90.0
+	lens.position = Vector3(-0.044, 0.062, -0.13)
+	lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	r.add_child(lens)
+
+	# Loaded PG-7VL 85mm HEAT Warhead protruding from front (-Z)
+	var wh := Node3D.new(); wh.position = Vector3(0.0, 0.0, -0.48); r.add_child(wh)
+	var stem := MeshInstance3D.new(); stem.mesh = cyl_mesh; stem.material_override = mat_dark_steel
+	stem.scale = Vector3(0.036, 0.14, 0.036); stem.rotation_degrees.x = 90.0; stem.position = Vector3(0.0, 0.0, -0.04)
+	stem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wh.add_child(stem)
+	var bulb := MeshInstance3D.new()
+	var b_m := CylinderMesh.new(); b_m.top_radius = 0.056; b_m.bottom_radius = 0.026; b_m.height = 0.14; b_m.radial_segments = 14
+	bulb.mesh = b_m; bulb.material_override = olive_mat; bulb.rotation_degrees.x = -90.0
+	bulb.position = Vector3(0.0, 0.0, -0.16); bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wh.add_child(bulb)
+	var cone := MeshInstance3D.new()
+	var c_m := CylinderMesh.new(); c_m.top_radius = 0.010; c_m.bottom_radius = 0.056; c_m.height = 0.18; c_m.radial_segments = 14
+	cone.mesh = c_m; cone.material_override = olive_mat; cone.rotation_degrees.x = -90.0
+	cone.position = Vector3(0.0, 0.0, -0.32); cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wh.add_child(cone)
+	var tip := MeshInstance3D.new(); tip.mesh = cyl_mesh; tip.material_override = mat_dark_steel
+	tip.scale = Vector3(0.016, 0.06, 0.016); tip.rotation_degrees.x = 90.0
+	tip.position = Vector3(0.0, 0.0, -0.43); tip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wh.add_child(tip)
+	return {"root": r, "warhead": wh}
+
+
+# ---------- Build 1:1 Rigged 3D Infantry Soldier (Skeleton3D + M4/AKM/RPG-7) ----------
 func build_soldier_visual(spec: Dictionary, parent: Node3D) -> Dictionary:
 	init_assets()
 	var root := Node3D.new()
@@ -468,27 +552,36 @@ func build_soldier_visual(spec: Dictionary, parent: Node3D) -> Dictionary:
 			if anim.has_animation("Idle"):
 				anim.play("Idle")
 
-	# Attach real M4 (ВСУ) or AKM (ВС РФ) cleanly at combat-ready shoulder/chest position (-Z forward!)
-	# (Note: Soldier.glb uses Mixamo 0.01cm armature scale, so mounting on root keeps true 1:1 weapon meters!)
+	# Grenadier (at_ammo >= 5) holds loaded RPG-7 on right shoulder; Assault holds M4 / AKM!
+	var is_at := (int(spec.get("at_ammo", 0)) >= 5 or String(spec.get("id", "")) in ["ua_at", "ru_at"])
 	var w_holder := Node3D.new()
-	w_holder.position = Vector3(0.18, 1.18, -0.30)
-	w_holder.rotation_degrees = Vector3(-4.0, 6.0, 0.0)
+	if is_at:
+		w_holder.position = Vector3(0.22, 1.40, -0.06)
+		w_holder.rotation_degrees = Vector3(3.0, 4.0, 0.0)
+	else:
+		w_holder.position = Vector3(0.18, 1.18, -0.30)
+		w_holder.rotation_degrees = Vector3(-4.0, 6.0, 0.0)
 	root.add_child(w_holder)
 
-	var w_mi := MeshInstance3D.new()
-	w_mi.mesh = m_rifle_m4 if String(spec.get("weapon_id", "m4")) == "m4" else m_rifle_akm
-	w_mi.scale = Vector3(1.0, 1.0, 1.0)
-	_enhance_weapon_mesh(w_mi)
-	w_holder.add_child(w_mi)
+	if is_at:
+		var rpg_d := _build_rpg7_visual()
+		w_holder.add_child(rpg_d["root"])
+	else:
+		var w_mi := MeshInstance3D.new()
+		w_mi.mesh = m_rifle_m4 if String(spec.get("weapon_id", "m4")) == "m4" else m_rifle_akm
+		_enhance_weapon_mesh(w_mi)
+		w_holder.add_child(w_mi)
 
-	var muz := Node3D.new(); muz.position = Vector3(0.0, 0.04, -0.46); w_holder.add_child(muz)
+	var muz := Node3D.new()
+	muz.position = Vector3(0.0, 0.0, -0.92 if is_at else -0.46)
+	w_holder.add_child(muz)
 	var mflash := MeshInstance3D.new(); mflash.mesh = sph_mesh; mflash.material_override = mat_muzzle
 	mflash.scale = Vector3(0.14, 0.14, 0.34); mflash.visible = false
 	muz.add_child(mflash)
 
 	return {"root": root, "anim": anim, "skeleton": skel, "weapon": w_holder, "muzzle": muz, "mflash": mflash}
 
-# ---------- 1st-Person Infantry Viewmodel (PBR M4 / AKM / RPG) ----------
+# ---------- 1st-Person Infantry Viewmodel (PBR M4 / AKM / Lower RPG-7 w/ Warhead) ----------
 func attach_infantry_viewmodel(cam: Camera3D, spec: Dictionary) -> void:
 	detach_infantry_viewmodel()
 	init_assets()
@@ -502,16 +595,13 @@ func attach_infantry_viewmodel(cam: Camera3D, spec: Dictionary) -> void:
 	r_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_enhance_weapon_mesh(r_mi)
 	vm_rifle.add_child(r_mi)
-	vm_rifle.position = Vector3(0.22, -0.22, -0.48)
+	vm_rifle.position = Vector3(0.20, -0.19, -0.44)
 	viewmodel_root.add_child(vm_rifle)
 
-	vm_rpg = Node3D.new()
-	var p_mi := MeshInstance3D.new()
-	p_mi.mesh = m_rpg
-	p_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_enhance_weapon_mesh(p_mi)
-	vm_rpg.add_child(p_mi)
-	vm_rpg.position = Vector3(0.26, -0.24, -0.44)
+	var rpg_d := _build_rpg7_visual()
+	vm_rpg = rpg_d["root"] as Node3D
+	vm_rpg_warhead = rpg_d["warhead"] as Node3D
+	vm_rpg.position = Vector3(0.24, -0.29, -0.44)
 	vm_rpg.visible = false
 	viewmodel_root.add_child(vm_rpg)
 
@@ -529,6 +619,7 @@ func detach_infantry_viewmodel() -> void:
 	viewmodel_root = null
 	vm_rifle = null
 	vm_rpg = null
+	vm_rpg_warhead = null
 	vm_muzzle_flash = null
 
 # ---------- Spawn Unified Combined-Arms Urban Skirmish ----------
@@ -551,6 +642,12 @@ func clear_battle() -> void:
 	is_sprinting = false
 	hitmarker_t = 0.0
 	hit_callout_t = 0.0
+	player_vel_y = 0.0
+	player_grounded = true
+	player_dmg_flash = 0.0
+	killfeed.clear()
+	_cs_idx_us = 0
+	_cs_idx_ru = 0
 
 func _find_open_street_pos(base_x: float, base_z: float, rad: float, rng: RandomNumberGenerator) -> Vector3:
 	for _t in range(28):
@@ -623,8 +720,17 @@ func _create_unit(game, kind: String, fac: String, spec: Dictionary, pos: Vector
 	node.position = pos
 	node.rotation.y = yaw
 	var max_hp := float(spec["hp"])
+	var csign := String(spec["name"]) if is_player else ""
+	if not is_player:
+		if fac == "US":
+			csign = US_CALLSIGNS[_cs_idx_us % US_CALLSIGNS.size()]
+			_cs_idx_us += 1
+		else:
+			csign = RU_CALLSIGNS[_cs_idx_ru % RU_CALLSIGNS.size()]
+			_cs_idx_ru += 1
 	var u := {
 		"kind": kind, "faction": fac, "spec": spec, "is_player": is_player,
+		"callsign": csign,
 		"node": node, "turret": vis.get("turret", null), "barrel": vis.get("barrel", null),
 		"rig": vis.get("rig", {}), "anim": vis.get("anim", null),
 		"muzzle": vis["muzzle"], "mflash": vis["mflash"],
@@ -634,6 +740,8 @@ func _create_unit(game, kind: String, fac: String, spec: Dictionary, pos: Vector
 		"mag": int(spec.get("mag", 30)), "max_mag": int(spec.get("mag", 30)),
 		"at_ammo": int(spec.get("at_ammo", 3)), "grenades": int(spec.get("grenades", 3)),
 		"smoke_ammo": 3, "ai_timer": randf_range(0.5, 2.2), "ai_goal": pos,
+		"ai_strafe_dir": 1.0 if randf() < 0.5 else -1.0, "ai_strafe_t": randf_range(0.8, 2.0),
+		"ai_burst": 0, "ai_burst_cd": randf_range(0.2, 0.8),
 		"ground_target": null,
 	}
 	if not is_player and game != null and game.ground_targets != null:
@@ -657,7 +765,10 @@ func cycle_tank_optics() -> void:
 	tank_optic_mode = (tank_optic_mode + 1) % 4
 
 func switch_infantry_weapon(slot: int) -> void:
-	player_weapon_slot = clampi(slot, 0, 1)
+	var nxt := clampi(slot, 0, 1)
+	if nxt != player_weapon_slot:
+		vm_equip_t = 0.28
+	player_weapon_slot = nxt
 	if vm_rifle != null: vm_rifle.visible = (player_weapon_slot == 0)
 	if vm_rpg != null: vm_rpg.visible = (player_weapon_slot == 1)
 
@@ -803,10 +914,15 @@ static func evaluate_tank_armor_hit(p0: Vector3, p1: Vector3, tank_pos: Vector3,
 		return {"hit": true, "t": tmin, "mul": 0.56, "tag": "ЛОБОВАЯ БРОНЯ"}
 	return {"hit": true, "t": tmin, "mul": 1.05, "tag": "ПРОБИТИЕ"}
 
-func apply_damage_to_unit(u: Dictionary, dmg: float, game, killer_is_player: bool = false) -> void:
+func apply_damage_to_unit(u: Dictionary, dmg: float, game, killer_is_player: bool = false, killer_name: String = "", wpn_name: String = "", is_hs: bool = false) -> void:
 	if not bool(u.get("alive", false)):
 		return
 	u["hp"] = maxf(0.0, float(u["hp"]) - dmg)
+	if bool(u["is_player"]):
+		player_dmg_flash = 0.48
+		recoil_kick_p = clampf(recoil_kick_p + 0.022, 0.0, 0.24)
+		if game != null and game.vfx != null:
+			game.vfx.spawn_smoke(Vector3(u["pos"]) + Vector3(0.0, 1.3, 0.0), 5, 0.35, 0.35, Vector3(0.0, 1.0, 0.0), 0.4)
 	var gt = u.get("ground_target", null)
 	if gt != null:
 		gt["hp"] = u["hp"]
@@ -816,6 +932,17 @@ func apply_damage_to_unit(u: Dictionary, dmg: float, game, killer_is_player: boo
 			gt["alive"] = false
 		if String(u["faction"]) == "US": active_kills_ru += 1
 		else: active_kills_us += 1
+		if killer_name != "":
+			killfeed.push_front({
+				"killer": killer_name,
+				"victim": String(u.get("callsign", u["spec"]["name"])),
+				"wpn": wpn_name if wpn_name != "" else "ОГОНЬ",
+				"hs": is_hs,
+				"ally_kill": (game != null and String(u["faction"]) != String(game.selected_faction)),
+				"ttl": 5.5,
+			})
+			if killfeed.size() > 4:
+				killfeed.resize(4)
 		var nd: Node3D = u["node"]
 		if nd != null and is_instance_valid(nd):
 			if String(u["kind"]) == "tank":
@@ -852,6 +979,11 @@ func step(dt: float, game) -> void:
 	var pl_role: String = String(game.game_role)
 	hitmarker_t = maxf(0.0, hitmarker_t - dt)
 	hit_callout_t = maxf(0.0, hit_callout_t - dt)
+	player_dmg_flash = maxf(0.0, player_dmg_flash - dt)
+	for ki in range(killfeed.size() - 1, -1, -1):
+		killfeed[ki]["ttl"] = float(killfeed[ki]["ttl"]) - dt
+		if float(killfeed[ki]["ttl"]) <= 0.0:
+			killfeed.remove_at(ki)
 
 	for u in units:
 		var gt = u.get("ground_target", null)
@@ -927,8 +1059,13 @@ func _step_player_tank(u: Dictionary, dt: float, game) -> void:
 	if tur != null:
 		tur.rotation.y = float(u["turret_yaw"])
 	var bar: Node3D = u.get("barrel", null)
+	var brec := move_toward(float(u.get("barrel_recoil", 0.0)), 0.0, dt * 1.45)
+	u["barrel_recoil"] = brec
 	if bar != null:
 		bar.rotation.x = float(u["gun_pitch"])
+		var bp_arr: Array = rig.get("barrel_pivot", [0.0, 0.30, -1.25])
+		bar.position.z = float(bp_arr[2]) + brec
+	nd.rotation.x = lerpf(nd.rotation.x, -brec * 0.08 + thr * 0.015, 1.0 - exp(-8.0 * dt))
 
 	var aim_yaw := float(u["yaw"]) + float(u["turret_yaw"])
 	var aim_dir := Vector3(-sin(aim_yaw) * cos(float(u["gun_pitch"])), sin(float(u["gun_pitch"])), -cos(aim_yaw) * cos(float(u["gun_pitch"]))).normalized()
@@ -936,6 +1073,7 @@ func _step_player_tank(u: Dictionary, dt: float, game) -> void:
 
 	if (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE)) and float(u["fire_cd"]) <= 0.0:
 		u["fire_cd"] = float(sp["reload_s"])
+		u["barrel_recoil"] = 0.42
 		_fire_projectile(u, muz_pos, aim_dir, "shell", float(sp["shell_spd"]), float(sp["shell_dmg"]), float(sp["splash_r"]), game, "apfsds")
 		if game.vfx != null:
 			game.vfx.spawn_explosion(muz_pos, 0.35)
@@ -981,7 +1119,24 @@ func _step_player_infantry(u: Dictionary, dt: float, game) -> void:
 		mv = mv.normalized() * spd
 		vm_bob_t += dt * (11.5 if is_sprinting else 7.4)
 	vm_sway_t += dt * 1.8
-	u["pos"] = _move_with_city_collision(Vector3(u["pos"]), mv * dt, 0.42)
+	var space_down := Input.is_key_pressed(KEY_SPACE)
+	if space_down and not _space_prev_down and player_grounded:
+		player_vel_y = 5.6
+		player_grounded = false
+		is_crouching = false
+	_space_prev_down = space_down
+
+	var next_p := _move_with_city_collision(Vector3(u["pos"]), mv * dt, 0.42)
+	var gy_floor: float = WorldBuilder.terrain_height(next_p.x, next_p.z)
+	if not player_grounded or player_vel_y > 0.01:
+		player_vel_y -= 16.0 * dt
+		var ny := float(u["pos"].y) + player_vel_y * dt
+		if ny <= gy_floor:
+			ny = gy_floor
+			player_vel_y = 0.0
+			player_grounded = true
+		next_p.y = ny
+	u["pos"] = next_p
 	u["yaw"] = cam_yaw
 	var nd: Node3D = u["node"]
 	nd.position = u["pos"]
@@ -1013,11 +1168,14 @@ func _step_player_infantry(u: Dictionary, dt: float, game) -> void:
 	var look_dir := Vector3(-sin(eff_yaw) * cos(eff_pitch), sin(eff_pitch), -cos(eff_yaw) * cos(eff_pitch)).normalized()
 	var cam: Camera3D = game.cam
 	if cam != null:
-		cam.fov = lerpf(70.0, 44.0, ads_t)
+		cam.near = 0.035
+		cam.far = 26000.0
+		var base_fov := 95.0 if is_sprinting else 88.0
+		cam.fov = lerpf(cam.fov, lerpf(base_fov, 56.0, ads_t), 1.0 - exp(-10.0 * dt))
 		cam.look_at_from_position(eye_pos, eye_pos + look_dir * 120.0, Vector3.UP)
 
-	# Fire [LMB / Space]
-	var trig_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE)
+	# Fire [LMB only — SPACE is Jump!]
+	var trig_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	var can_trig := trig_down and (not fire_mode_semi or not _semi_prev_down)
 	_semi_prev_down = trig_down
 	if can_trig and float(u["fire_cd"]) <= 0.0 and float(u["reload_t"]) <= 0.0 and not is_sprinting:
@@ -1057,21 +1215,34 @@ func _step_player_infantry(u: Dictionary, dt: float, game) -> void:
 		u["mg_cd"] = 1.5
 		_fire_projectile(u, eye_pos + look_dir * 0.8, (look_dir + Vector3(0.0, 0.28, 0.0)).normalized(), "grenade", 25.0, 165.0, 11.0, game, "grenade")
 
-	# Animate FPS 3D Viewmodel (breathing sway, walk/sprint bob, recoil, ADS alignment, reload tilt)
+	# Animate FPS 3D Viewmodel (unclipped near-plane, equip raise, tactical reload, strafe tilt, sprint cant, recoil)
 	vm_recoil = move_toward(vm_recoil, 0.0, dt * 0.58)
+	vm_equip_t = maxf(0.0, vm_equip_t - dt)
 	vm_muzzle_t = maxf(0.0, vm_muzzle_t - dt)
 	if vm_muzzle_flash != null:
 		vm_muzzle_flash.visible = vm_muzzle_t > 0.0
+	var equip_drop := -sin((vm_equip_t / 0.28) * PI * 0.5) * 0.20 if vm_equip_t > 0.0 else 0.0
+	var rld_rem := float(u["reload_t"])
+	var rld_p := clampf(1.0 - rld_rem / maxf(0.1, rld_dur), 0.0, 1.0) if rld_rem > 0.0 else 0.0
+	var r_drop := (-sin(rld_p * PI) * 0.16) if rld_rem > 0.0 else (-0.055 if is_sprinting else 0.0)
+	var r_roll := (sin(rld_p * PI) * 32.0) if rld_rem > 0.0 else 0.0
+	var strafe_roll := -str_i * 3.2 * (1.0 - ads_t * 0.7)
 	if vm_rifle != null:
-		var hip := Vector3(0.22, -0.22, -0.48)
-		var ads := Vector3(0.0, -0.145, -0.36)
-		var b_amp := (0.014 if moving else 0.0025) * (1.0 - ads_t * 0.80)
+		var hip := Vector3(0.20, -0.19, -0.44)
+		var ads := Vector3(0.0, -0.128, -0.32)
+		var b_amp := (0.013 if moving else 0.0022) * (1.0 - ads_t * 0.80)
 		var b_x := sin(vm_bob_t if moving else vm_sway_t) * b_amp
 		var b_y := absf(cos(vm_bob_t if moving else vm_sway_t * 0.7)) * b_amp
-		var r_drop := -0.16 if float(u["reload_t"]) > 0.0 else (-0.06 if is_sprinting else 0.0)
-		var sprint_yaw := 24.0 if is_sprinting else 0.0
-		vm_rifle.position = hip.lerp(ads, ads_t) + Vector3(b_x, -b_y + r_drop, vm_recoil)
-		vm_rifle.rotation_degrees = Vector3(vm_recoil * 72.0 + (r_drop * 110.0), sprint_yaw, -sprint_yaw * 0.4)
+		var sprint_yaw := 26.0 if is_sprinting else 0.0
+		vm_rifle.position = hip.lerp(ads, ads_t) + Vector3(b_x, -b_y + r_drop + equip_drop, vm_recoil)
+		vm_rifle.rotation_degrees = Vector3(vm_recoil * 72.0 + (r_drop * 95.0) + (equip_drop * 80.0), sprint_yaw, -sprint_yaw * 0.4 + r_roll + strafe_roll)
+	if vm_rpg != null:
+		var rpg_hip := Vector3(0.24, -0.29, -0.44)
+		var rpg_ads := Vector3(0.08, -0.22, -0.36)
+		vm_rpg.position = rpg_hip.lerp(rpg_ads, ads_t) + Vector3(0.0, r_drop + equip_drop, vm_recoil)
+		vm_rpg.rotation_degrees = Vector3(vm_recoil * 45.0 + (equip_drop * 70.0), 16.0 if is_sprinting else 0.0, strafe_roll)
+	if vm_rpg_warhead != null:
+		vm_rpg_warhead.visible = (int(u["at_ammo"]) > 0 and float(u["fire_cd"]) <= 0.45)
 
 func _step_ai_unit(u: Dictionary, dt: float, game) -> void:
 	var sp: Dictionary = u["spec"]
@@ -1094,15 +1265,33 @@ func _step_ai_unit(u: Dictionary, dt: float, game) -> void:
 		var ang := randf() * TAU
 		u["ai_goal"] = city_center + Vector3(cos(ang) * randf_range(40.0, 260.0), 0.0, sin(ang) * randf_range(40.0, 260.0))
 
-	var goal: Vector3 = Vector3(best_e["pos"]) if (not best_e.is_empty() and best_d > (140.0 if is_tank else 42.0)) else Vector3(u["ai_goal"])
+	var goal: Vector3 = Vector3(best_e["pos"]) if (not best_e.is_empty() and best_d > (140.0 if is_tank else 44.0)) else Vector3(u["ai_goal"])
 	var to_g := goal - my_pos; to_g.y = 0.0
 	var moved := false
-	if to_g.length() > (18.0 if is_tank else 5.0):
+	if not is_tank and not best_e.is_empty() and best_d <= 85.0:
+		# Player-like tactical combat strafing instead of running into melee & spinning!
+		moved = true
+		u["ai_strafe_t"] = float(u.get("ai_strafe_t", 1.5)) - dt
+		if float(u["ai_strafe_t"]) <= 0.0:
+			u["ai_strafe_t"] = randf_range(1.2, 2.4)
+			u["ai_strafe_dir"] = -float(u.get("ai_strafe_dir", 1.0))
+		var epos_m := Vector3(best_e["pos"])
+		var to_em := (epos_m - my_pos); to_em.y = 0.0
+		var e_yaw_m := atan2(-to_em.x, -to_em.z)
+		u["yaw"] = lerp_angle(float(u["yaw"]), e_yaw_m, minf(1.0, 9.0 * dt))
+		var fwd_m := Vector3(-sin(float(u["yaw"])), 0.0, -cos(float(u["yaw"])))
+		var right_m := Vector3(cos(float(u["yaw"])), 0.0, -sin(float(u["yaw"])))
+		var push_f := 0.35 if best_d > 38.0 else (-0.45 if best_d < 20.0 else 0.0)
+		var strafe_v := (fwd_m * push_f + right_m * float(u["ai_strafe_dir"]) * 0.78).normalized()
+		u["pos"] = _move_with_city_collision(my_pos, strafe_v * float(sp["spd"]) * 0.72 * dt, 0.42)
+		var nd_s: Node3D = u["node"]
+		nd_s.position = u["pos"]; nd_s.rotation.y = float(u["yaw"])
+	elif to_g.length() > (18.0 if is_tank else 5.0):
 		moved = true
 		var want_yaw := atan2(-to_g.x, -to_g.z)
 		var diff := wrapf(want_yaw - float(u["yaw"]), -PI, PI)
-		u["yaw"] = float(u["yaw"]) + clampf(diff, -1.6 * dt, 1.6 * dt)
-		var spd := (float(sp["max_spd"]) * 0.42) if is_tank else (float(sp["spd"]) * 0.72)
+		u["yaw"] = float(u["yaw"]) + clampf(diff, -2.4 * dt, 2.4 * dt)
+		var spd := (float(sp["max_spd"]) * 0.42) if is_tank else (float(sp["spd"]) * 0.80)
 		var fwd := Vector3(-sin(float(u["yaw"])), 0.0, -cos(float(u["yaw"])))
 		u["pos"] = _move_with_city_collision(my_pos, fwd * spd * dt, 3.45 if is_tank else 0.42)
 		var nd: Node3D = u["node"]
@@ -1110,12 +1299,13 @@ func _step_ai_unit(u: Dictionary, dt: float, game) -> void:
 
 	if not is_tank and u.get("anim", null) != null:
 		var anim: AnimationPlayer = u["anim"]
-		var tgt_anim := "Walk" if moved else "Idle"
+		var tgt_anim := ("Run" if best_d > 55.0 and anim.has_animation("Run") else "Walk") if moved else "Idle"
 		if anim.has_animation(tgt_anim) and anim.current_animation != tgt_anim:
 			anim.play(tgt_anim)
 
 	if not best_e.is_empty():
-		var epos := Vector3(best_e["pos"]) + Vector3(0.0, 1.35, 0.0)
+		var e_eye := 1.15 if (bool(best_e.get("is_player", false)) and is_crouching) else 1.45
+		var epos := Vector3(best_e["pos"]) + Vector3(0.0, e_eye, 0.0)
 		var to_e := epos - (Vector3(u["pos"]) + Vector3(0.0, 1.8 if is_tank else 1.4, 0.0))
 		var e_yaw := atan2(-to_e.x, -to_e.z)
 		if is_tank and u.get("turret", null) != null:
@@ -1130,16 +1320,25 @@ func _step_ai_unit(u: Dictionary, dt: float, game) -> void:
 					var dir := (epos - mpos + Vector3(0.0, best_d * 0.002, 0.0)).normalized()
 					_fire_projectile(u, mpos, dir, "shell", float(sp["shell_spd"]) * 0.85, float(sp["shell_dmg"]) * 0.45, float(sp["splash_r"]), game, "apfsds")
 		elif not is_tank:
-			u["yaw"] = e_yaw
-			(u["node"] as Node3D).rotation.y = e_yaw
-			if float(u["fire_cd"]) <= 0.0:
+			u["yaw"] = lerp_angle(float(u["yaw"]), e_yaw, minf(1.0, 10.0 * dt))
+			(u["node"] as Node3D).rotation.y = float(u["yaw"])
+			u["ai_burst_cd"] = maxf(0.0, float(u.get("ai_burst_cd", 0.0)) - dt)
+			if float(u["fire_cd"]) <= 0.0 and float(u["ai_burst_cd"]) <= 0.0:
 				var los_i: Dictionary = WorldBuilder.check_seg_collision(Vector3(u["pos"]) + Vector3(0.0, 1.4, 0.0), epos, 0.4)
 				if not bool(los_i.get("hit", false)):
-					u["fire_cd"] = randf_range(0.32, 0.68)
+					var b_rem := int(u.get("ai_burst", 0))
+					if b_rem <= 0:
+						b_rem = randi_range(3, 5)
+					b_rem -= 1
+					u["ai_burst"] = b_rem
+					if b_rem <= 0:
+						u["ai_burst_cd"] = randf_range(0.55, 1.15)
+					u["fire_cd"] = 0.105
 					var mpos_i: Vector3 = (u["muzzle"] as Node3D).global_position
-					var spr := Vector3(randf_range(-0.042, 0.042), randf_range(-0.032, 0.032), randf_range(-0.042, 0.042))
+					var spr := Vector3(randf_range(-0.017, 0.017), randf_range(-0.014, 0.014), randf_range(-0.017, 0.017))
 					var wkey := String(sp.get("weapon_id", "m4"))
-					_fire_projectile(u, mpos_i, (epos - mpos_i).normalized() + spr, "bullet", 680.0, float(sp["dmg"]) * 0.35, 0.0, game, wkey)
+					var wb_ai: Dictionary = WEAPON_BALLISTICS.get(wkey, WEAPON_BALLISTICS["m4"])
+					_fire_projectile(u, mpos_i, (epos - mpos_i).normalized() + spr, "bullet", float(wb_ai["muzzle_vel"]), float(sp["dmg"]) * 0.52, 0.0, game, wkey)
 
 func _step_projectiles(dt: float, game) -> void:
 	for i in range(projectiles.size() - 1, -1, -1):
@@ -1207,7 +1406,9 @@ func _step_projectiles(dt: float, game) -> void:
 		if not best_u.is_empty():
 			hit_done = true
 			hit_pos = p0.lerp(p1, best_t)
-			apply_damage_to_unit(best_u, float(pr["dmg"]) * best_mul, game, killer_pl)
+			var k_name := String(shooter.get("callsign", shooter.get("spec", {}).get("name", "БОЕЦ")))
+			var w_disp := "РПГ-7" if pkind == "rpg" else ("БОПС" if pkind == "shell" else ("M4" if wkey == "m4" else ("АКМ" if wkey == "akm" else "ПКТ")))
+			apply_damage_to_unit(best_u, float(pr["dmg"]) * best_mul, game, killer_pl, k_name, w_disp, best_hm == "headshot")
 			if killer_pl:
 				if hitmarker_kind != "kill":
 					hitmarker_t = 0.22; hitmarker_kind = best_hm
@@ -1257,4 +1458,5 @@ func get_hud_summary() -> Dictionary:
 		"crouch": is_crouching, "sprint": is_sprinting,
 		"hitmarker_t": hitmarker_t, "hitmarker_kind": hitmarker_kind,
 		"hit_callout_txt": hit_callout_txt, "hit_callout_t": hit_callout_t,
+		"dmg_flash": player_dmg_flash, "killfeed": killfeed,
 	}
