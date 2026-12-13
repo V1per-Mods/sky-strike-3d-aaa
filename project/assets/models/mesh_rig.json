@@ -5282,16 +5282,16 @@
     ],
     "engines": [
       [
-        -1.08,
-        -2.42,
-        12.55,
-        0.63
+        -1.11,
+        -3.71,
+        9.05,
+        0.46
       ],
       [
-        1.08,
-        -2.42,
-        12.55,
-        0.63
+        1.11,
+        -3.71,
+        9.05,
+        0.46
       ]
     ],
     "ir": [],
@@ -5318,9 +5318,9 @@
       "canopy_roof_y": -0.067,
       "canopy_floor_y": -1.966,
       "canopy_z_front_y_drop": 0.16,
-      "exhaust_z": 7.6,
-      "exhaust_y_max": 0.35,
-      "exhaust_x_max": 1.55,
+      "exhaust_z": 5.5,
+      "exhaust_y_max": -2.15,
+      "exhaust_x_max": 1.15,
       "roundel_x": 4.4,
       "roundel_z": 2.2
     }

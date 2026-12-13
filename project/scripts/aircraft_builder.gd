@@ -2111,6 +2111,7 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 	var is_hyper: bool = bool(spec.get("is_hypersonic", false))
 	var is_f22: bool = (ac_id == "f22")
 	var is_a10: bool = (ac_id == "a10c")
+	var is_yak130: bool = (ac_id == "yak130")
 	var is_f35: bool = (ac_id == "f35")
 	var ab_root := Node3D.new()
 	root.add_child(ab_root)
@@ -2141,13 +2142,19 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 			core_plug.rotation_degrees.x = -90.0 + 2.34
 			core_plug.scale = Vector3(er * 0.90, 4.75, er * 0.90)
 			core_plug.position = Vector3(ex, 0.835, 5.45)
+		elif is_yak130:
+			# Short, recessed internal AI-222-25 duct baffle strictly inside Yak-130 nacelle (zero side protrusion!)
+			core_plug.scale = Vector3(er * 0.80, 1.20, er * 0.80)
+			core_plug.position = Vector3(ex, ey + 0.05, ez - 0.75)
 		else:
 			core_plug.scale = Vector3(er * 0.94, core_len, er * 0.94)
 			core_plug.position = Vector3(ex, ey, ez - 0.45 - core_len * 0.5)
 		root.add_child(core_plug)
 
 		# Fixed outer titanium adapter collar overlapping the .obj rear nacelle lip cleanly
-		if is_f22:
+		if is_yak130:
+			pass # Yak-130 has molded fuselage engine fairings — zero external shroud/ring/ball protruding!
+		elif is_f22:
 			# Sleek, smooth, rounded-corner squircle Have-Glass transition fairing blending organically into F-22A skin!
 			var f22_shroud := MeshInstance3D.new()
 			f22_shroud.mesh = f22_squircle_shroud
@@ -2320,6 +2327,26 @@ func build_jet_assembly(spec: Dictionary, parent_node: Node3D, with_cockpit: boo
 				fb.rotation = Vector3(0.0, 0.0, fa - PI * 0.5)
 				fb.rotate_object_local(Vector3.UP, 0.42)
 				root.add_child(fb)
+		elif is_yak130:
+			# === SUBSONIC AI-222-25 RECESSED ROUND TAILPIPE (Yak-130, flush inside under-tailcone nacelles!) ===
+			var ycowl := MeshInstance3D.new()
+			ycowl.mesh = eng_unit_taper_noz; ycowl.material_override = noz_petal_mat
+			ycowl.rotation_degrees.x = -90.0
+			ycowl.scale = Vector3(er * 0.92, 0.52, er * 0.92)
+			ycowl.position = Vector3(0.0, 0.0, 0.28)
+			npiv.add_child(ycowl)
+			var yg := MeshInstance3D.new()
+			yg.mesh = eng_unit_cyl; yg.material_override = glow_mat
+			yg.rotation_degrees.x = -90.0
+			yg.scale = Vector3(er * 0.60, 0.12, er * 0.60)
+			yg.position = Vector3(0.0, 0.0, 0.34)
+			npiv.add_child(yg)
+			var yt := MeshInstance3D.new()
+			yt.mesh = eng_unit_cone; yt.material_override = noz_bronze_mat
+			yt.rotation_degrees.x = -90.0
+			yt.scale = Vector3(er * 0.46, er * 0.50, er * 0.46)
+			yt.position = Vector3(0.0, 0.0, 0.46)
+			npiv.add_child(yt)
 		else:
 			# === SUPERSONIC 16-PETAL CONVERGENT-DIVERGENT VARIABLE TURBOFAN NOZZLE ===
 			var noz_len := clampf(1.22 * (er / 0.72), 0.92, 1.32)
