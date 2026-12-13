@@ -4,7 +4,7 @@ extends RefCounted
 # ============================================================================
 # Zero-Allocation Pooled Combat VFX Manager
 # - Bullets & AA tracers (with prev_pos for swept segment hit detection!)
-# - Smoke / missile trails / wingtip vortices / LERX Cobra condensation
+# - Smoke / missile trails / wingtip vortices / LERX condensation
 # - Medium-altitude AA Flak airbursts (black soot + orange flash core)
 # - Multi-stage Explosions (white flash + fireball + shockwave + dynamic light)
 # - Persistent rising dark smoke plumes from destroyed AA/SAM/depots
@@ -340,7 +340,7 @@ func spawn_bullet(pos: Vector3, vel: Vector3, faction: String, dmg: float, life:
 
 
 func spawn_smoke(pos: Vector3, style: int = 0, sc: float = 1.0, life_s: float = 1.4, vel: Vector3 = Vector3.ZERO, grow: float = 1.85) -> void:
-	# style: 0=white motor, 1=dark damage/fire, 2=wingtip vortex, 3=LERX Cobra vapor, 4=ground dust
+	# style: 0=white motor, 1=dark damage/fire, 2=wingtip vortex, 3=LERX vapor, 4=ground dust
 	if smoke_pool.is_empty():
 		return
 	var sp: Dictionary = smoke_pool[smoke_idx]

@@ -6,7 +6,7 @@ extends Control
 # - Zero per-frame closure allocations (inlined rotation transforms)
 # - Shadow-backed crisp avionics typography over bright sunlit desert sand
 # - Framed digital SPD / ALT / HDG readouts flanking center sight
-# - Aggressive Tactical Amber (AoA OFF) & Combat Orange-Red (Cobra!) modes
+# - Dynamic Color Palette: Crisp NVG Emerald (Normal) & Caution Amber/Red (Stall/G)
 # - Machined L-shaped corner brackets, subsystem damage widget, RWR & SAM sweep
 # ============================================================================
 
@@ -17,7 +17,7 @@ const BG_DARK := Color(0.030, 0.036, 0.046, 0.80)
 const BG_SCOPE := Color(0.022, 0.029, 0.036, 0.88)
 const STEEL_LINE := Color(0.32, 0.37, 0.44, 0.65)
 const AMBER_ACC := Color(0.92, 0.68, 0.20, 0.94)
-const COBRA_RED := Color(1.0, 0.36, 0.10, 0.98)
+const HUD_RED := Color(1.0, 0.28, 0.18, 0.98)
 
 
 func _draw_urban_hud(sz: Vector2, cx: float, cy: float, font: Font) -> void:
@@ -51,8 +51,9 @@ func _draw_urban_hud(sz: Vector2, cx: float, cy: float, font: Font) -> void:
 		draw_arc(Vector2(cx, cy), 14.0, 0.0, TAU, 24, Color(0.95, 0.92, 0.72, 0.90), 1.5)
 		draw_circle(Vector2(cx, cy), 2.0, Color(1.0, 0.82, 0.22))
 	else:
-		# Tactical FPS crosshair (tightens cleanly during ADS!)
-		var gap := lerpf(10.0, 3.0, uc.ads_t)
+		# Tactical FPS dynamic crosshair (expands with recoil/bloom, tightens on ADS/crouch!)
+		var bloom_px := clampf(float(usum.get("spread_bloom", 0.0)) * 420.0, 0.0, 26.0)
+		var gap := lerpf(10.0, 2.5, uc.ads_t) + bloom_px
 		var ln := lerpf(10.0, 6.0, uc.ads_t)
 		var cc := Color(0.32, 0.98, 0.62, 0.92)
 		draw_line(Vector2(cx - gap - ln, cy), Vector2(cx - gap, cy), cc, 1.6)
@@ -60,6 +61,43 @@ func _draw_urban_hud(sz: Vector2, cx: float, cy: float, font: Font) -> void:
 		draw_line(Vector2(cx, cy - gap - ln), Vector2(cx, cy - gap), cc, 1.6)
 		draw_line(Vector2(cx, cy + gap), Vector2(cx, cy + gap + ln), cc, 1.6)
 		draw_circle(Vector2(cx, cy), 1.8, Color(1.0, 0.30, 0.22, 0.95) if uc.ads_t > 0.4 else cc)
+
+	# Hitmarker (X) + Ballistic Callout (HEADSHOT / ПРОБИТИЕ / РИКОШЕТ)
+	var hm_t := float(usum.get("hitmarker_t", 0.0))
+	if hm_t > 0.0:
+		var hm_k := String(usum.get("hitmarker_kind", "hit"))
+		var hm_col := Color(1.0, 0.95, 0.90, clampf(hm_t * 5.0, 0.0, 1.0))
+		if hm_k == "headshot" or hm_k == "kill":
+			hm_col = Color(1.0, 0.24, 0.18, clampf(hm_t * 5.0, 0.0, 1.0))
+		elif hm_k == "ricochet":
+			hm_col = Color(0.95, 0.78, 0.25, clampf(hm_t * 5.0, 0.0, 1.0))
+		var h0 := 6.0; var h1 := 14.0 if hm_k in ["headshot", "kill"] else 11.0
+		draw_line(Vector2(cx - h1, cy - h1), Vector2(cx - h0, cy - h0), hm_col, 2.2)
+		draw_line(Vector2(cx + h0, cy - h0), Vector2(cx + h1, cy - h1), hm_col, 2.2)
+		draw_line(Vector2(cx - h1, cy + h1), Vector2(cx - h0, cy + h0), hm_col, 2.2)
+		draw_line(Vector2(cx + h0, cy + h0), Vector2(cx + h1, cy + h1), hm_col, 2.2)
+	var hc_t := float(usum.get("hit_callout_t", 0.0))
+	if hc_t > 0.0:
+		var hc_txt := String(usum.get("hit_callout_txt", ""))
+		var hc_col := Color(1.0, 0.30, 0.22, clampf(hc_t * 2.0, 0.0, 1.0)) if "HEADSHOT" in hc_txt or "КРИТ" in hc_txt else Color(0.95, 0.85, 0.40, clampf(hc_t * 2.0, 0.0, 1.0))
+		_draw_txt_sh(font, Vector2(cx - 65, cy + 28), hc_txt, 11, hc_col, HORIZONTAL_ALIGNMENT_CENTER, 130.0)
+
+	# Bottom-left Infantry Weapon & Ballistics Card
+	if not is_tank and not pu.is_empty():
+		var card_r := Rect2(22.0, sz.y - 98.0, 245.0, 74.0)
+		draw_rect(card_r, BG_SCOPE, true)
+		draw_rect(card_r, STEEL_LINE, false, 1.3)
+		var sp_w: Dictionary = pu.get("spec", {})
+		var w_slot := int(usum.get("wpn_slot", 0))
+		var w_lbl := String(sp_w.get("weapon_name", "M4 / АКМ")) if w_slot == 0 else String(sp_w.get("at_name", "РПГ-7"))
+		var mode_lbl := "ОДИН." if bool(usum.get("semi", false)) else "АВТО"
+		var stance_lbl := "ПРИСЕД" if bool(usum.get("crouch", false)) else ("СПРИНТ" if bool(usum.get("sprint", false)) else "СТОЯ")
+		_draw_txt_sh(font, Vector2(32.0, sz.y - 76.0), w_lbl, 11, AMBER_ACC)
+		_draw_txt_sh(font, Vector2(32.0, sz.y - 54.0), "ПАТРОНЫ: %d / %d  ·  %s" % [int(pu.get("mag", 0)), int(pu.get("max_mag", 30)), mode_lbl], 11, Color(0.92, 0.95, 0.92))
+		_draw_txt_sh(font, Vector2(32.0, sz.y - 34.0), "%s  ·  [B] РЕЖИМ  [C] ПРИСЕД  [R] ПЕРЕЗАР." % stance_lbl, 9, Color(0.72, 0.78, 0.82))
+		var rld := float(pu.get("reload_t", 0.0))
+		if rld > 0.0:
+			draw_rect(Rect2(32.0, sz.y - 29.0, 220.0 * clampf(1.0 - rld / 2.3, 0.0, 1.0), 3.0), AMBER_ACC, true)
 
 	# 3D IFF markers over live city tanks, infantry & overhead jets!
 	if cam != null and not pu.is_empty():
@@ -155,10 +193,6 @@ func _draw() -> void:
 
 	# Strict masculine fighter-avionics phosphor color (ZERO neon pink/purple!)
 	var hud_col := Color(0.24, 0.96, 0.50, 0.92) if p.faction == "RU" else Color(0.32, 0.88, 0.96, 0.92)
-	if p.cobra_phase != 0:
-		hud_col = COBRA_RED
-	elif p.maneuver_mode:
-		hud_col = Color(0.98, 0.70, 0.14, 0.95)
 
 	# 1. G-LOC Blackout / Redout & Battle Damage Screen Vignette
 	if absf(p.g_blackout) > 0.04:
@@ -211,7 +245,7 @@ func _draw() -> void:
 			var fp := cam.unproject_position(vel_w)
 			fp.x = clampf(fp.x, 42.0, sz.x - 42.0)
 			fp.y = clampf(fp.y, 76.0, sz.y - 82.0)
-			var fpm_c := Color(1.0, 0.82, 0.22, 0.92) if p.cobra_phase != 0 else Color(hud_col.r, hud_col.g, hud_col.b, 0.82)
+			var fpm_c := Color(hud_col.r, hud_col.g, hud_col.b, 0.82)
 			draw_arc(fp + Vector2(1, 1), 7.5, 0.0, TAU, 18, SH_COL, 2.6)
 			draw_arc(fp, 7.5, 0.0, TAU, 18, fpm_c, 1.7)
 			draw_line(fp + Vector2(-17, 0), fp + Vector2(-7.5, 0), fpm_c, 1.7)
@@ -220,93 +254,115 @@ func _draw() -> void:
 			if fp.distance_to(nose_p) > 26.0 and fp.distance_to(nose_p) < 520.0:
 				draw_dashed_line(nose_p, fp, Color(fpm_c.r, fpm_c.g, fpm_c.b, 0.42), 1.2, 6.0)
 
-	# 6. Flanking Tactical Digital SPD (left) & ALT (right) Boxes + AoA / VSI Scales
+	# 6. AAA Scrolling IAS Speed Tape (left) & AGL Altitude Tape (right) + AoA / VSI
 	var aoa_deg := rad_to_deg(p.aoa_rad)
-	var bar_h := 112.0
+	var bar_h := 132.0
 	var bar_top := cy - bar_h * 0.5
-	var lx := cx - 186.0
-	var rx := cx + 186.0
+	var lx := cx - 194.0
+	var rx := cx + 194.0
 
-	# Left AoA bar with dark backing & tick marks
+	# Left Scrolling IAS Speed Tape
+	var spd_kmh := p.kmh()
+	var spd_tape_r := Rect2(lx - 86.0, bar_top, 74.0, bar_h)
+	draw_rect(spd_tape_r, Color(0.024, 0.032, 0.044, 0.42), true)
+	draw_line(Vector2(spd_tape_r.end.x, bar_top), Vector2(spd_tape_r.end.x, bar_top + bar_h), Color(hud_col.r, hud_col.g, hud_col.b, 0.58), 1.6)
+	var base_k := int(floor(spd_kmh / 100.0)) * 100
+	for k_off in range(-400, 500, 100):
+		var kv := base_k + k_off
+		if kv < 0: continue
+		var ky := cy - (float(kv) - spd_kmh) * 0.22
+		if ky >= bar_top + 4.0 and ky <= bar_top + bar_h - 4.0:
+			draw_line(Vector2(spd_tape_r.end.x - 9.0, ky), Vector2(spd_tape_r.end.x, ky), Color(hud_col.r, hud_col.g, hud_col.b, 0.72), 1.4)
+			if absf(ky - cy) > 16.0:
+				_draw_txt_sh(font, Vector2(spd_tape_r.position.x + 6.0, ky + 3.5), "%d" % kv, 9, Color(hud_col.r, hud_col.g, hud_col.b, 0.72))
+
+	# Left AoA bar
 	draw_line(Vector2(lx, bar_top), Vector2(lx, bar_top + bar_h), SH_COL, 4.0)
 	draw_line(Vector2(lx, bar_top), Vector2(lx, bar_top + bar_h), Color(hud_col.r, hud_col.g, hud_col.b, 0.36), 1.8)
-	for ti in range(5):
-		var ty := bar_top + bar_h * (float(ti) * 0.25)
-		draw_line(Vector2(lx - 5.0, ty), Vector2(lx, ty), Color(hud_col.r, hud_col.g, hud_col.b, 0.55), 1.2)
-	var aoa_norm := clampf(absf(aoa_deg) / (112.0 if p.maneuver_mode else 36.0), 0.0, 1.0)
-	var aoa_col := COBRA_RED if p.cobra_phase != 0 else (AMBER_ACC if p.maneuver_mode else (Color(1.0, 0.28, 0.20) if absf(aoa_deg) > 26.0 else (Color(0.98, 0.78, 0.20) if absf(aoa_deg) > 15.0 else hud_col)))
+	var aoa_norm := clampf(absf(aoa_deg) / 36.0, 0.0, 1.0)
+	var aoa_col := Color(1.0, 0.28, 0.20) if absf(aoa_deg) > 26.0 else (Color(0.98, 0.78, 0.20) if absf(aoa_deg) > 15.0 else hud_col)
 	draw_line(Vector2(lx, bar_top + bar_h), Vector2(lx, bar_top + bar_h * (1.0 - aoa_norm)), aoa_col, 3.6)
 
 	var aoa_txt := "AoA %+.0f°" % aoa_deg
 	var g_txt := "%.1f G" % p.g_load
 	var gload_col := Color(1.0, 0.32, 0.20) if p.g_load > 7.5 else (AMBER_ACC if p.g_load > 5.5 else hud_col)
-	_draw_txt_sh(font, Vector2(lx - 72, bar_top - 7), aoa_txt, 11, aoa_col)
-	_draw_txt_sh(font, Vector2(lx - 50, bar_top + bar_h + 15), g_txt, 11, gload_col)
+	_draw_txt_sh(font, Vector2(lx - 84, bar_top - 7), aoa_txt, 10, aoa_col)
+	_draw_txt_sh(font, Vector2(lx - 54, bar_top + bar_h + 15), g_txt, 11, gload_col)
 
-	# Left compact framed SPD readout box
-	var spd_r := Rect2(lx - 82.0, cy - 14.0, 70.0, 28.0)
-	draw_rect(spd_r, BG_DARK, true)
-	draw_rect(spd_r, Color(hud_col.r, hud_col.g, hud_col.b, 0.65), false, 1.2)
+	var spd_r := Rect2(lx - 86.0, cy - 14.0, 74.0, 28.0)
+	draw_rect(spd_r, Color(0.025, 0.036, 0.052, 0.92), true)
+	draw_rect(spd_r, Color(hud_col.r, hud_col.g, hud_col.b, 0.78), false, 1.3)
 	draw_line(Vector2(spd_r.position.x, spd_r.position.y), Vector2(spd_r.position.x, spd_r.position.y + spd_r.size.y), hud_col, 2.5)
 	draw_colored_polygon(PackedVector2Array([
 		Vector2(spd_r.end.x, cy - 4.5), Vector2(spd_r.end.x + 6.0, cy), Vector2(spd_r.end.x, cy + 4.5)
 	]), hud_col)
-	_draw_txt_sh(font, Vector2(spd_r.position.x, spd_r.position.y - 4), "SPD", 9, Color(hud_col.r, hud_col.g, hud_col.b, 0.78))
-	_draw_txt_sh(font, Vector2(spd_r.position.x, cy + 5), "%d" % int(p.kmh()), 14, Color(0.95, 0.97, 0.99), HORIZONTAL_ALIGNMENT_CENTER, spd_r.size.x)
-	_draw_txt_sh(font, Vector2(spd_r.position.x, spd_r.end.y + 12), "M %.2f" % p.mach(), 10, Color(hud_col.r, hud_col.g, hud_col.b, 0.88))
+	_draw_txt_sh(font, Vector2(spd_r.position.x + 4, spd_r.position.y - 4), "IAS", 9, Color(hud_col.r, hud_col.g, hud_col.b, 0.80))
+	_draw_txt_sh(font, Vector2(spd_r.position.x, cy + 5), "%d" % int(spd_kmh), 14, Color(0.96, 0.98, 1.0), HORIZONTAL_ALIGNMENT_CENTER, spd_r.size.x)
+	_draw_txt_sh(font, Vector2(spd_r.position.x, spd_r.end.y + 12), "M %.2f" % p.mach(), 10, Color(hud_col.r, hud_col.g, hud_col.b, 0.90))
 
-	# Right VSI (vertical speed) scale + framed ALT readout box
-	var agl_m := int(maxf(0.0, p.pos.y - maxf(0.0, WorldBuilder.terrain_height(p.pos.x, p.pos.z))))
+	# Right Scrolling AGL Altitude Tape + VSI
+	var agl_f := maxf(0.0, p.pos.y - maxf(0.0, WorldBuilder.terrain_height(p.pos.x, p.pos.z)))
+	var agl_m := int(agl_f)
 	var vsi := int(round(p.vel.y))
+	var alt_tape_r := Rect2(rx + 12.0, bar_top, 76.0, bar_h)
+	draw_rect(alt_tape_r, Color(0.024, 0.032, 0.044, 0.42), true)
+	draw_line(Vector2(alt_tape_r.position.x, bar_top), Vector2(alt_tape_r.position.x, bar_top + bar_h), Color(hud_col.r, hud_col.g, hud_col.b, 0.58), 1.6)
+	var step_a := 100.0 if agl_f < 1500.0 else 500.0
+	var base_a: float = floor(agl_f / step_a) * step_a
+	for a_i in range(-4, 5):
+		var av: float = base_a + float(a_i) * step_a
+		if av < 0.0: continue
+		var ay: float = cy - ((av - agl_f) / step_a) * 24.0
+		if ay >= bar_top + 4.0 and ay <= bar_top + bar_h - 4.0:
+			draw_line(Vector2(alt_tape_r.position.x, ay), Vector2(alt_tape_r.position.x + 9.0, ay), Color(hud_col.r, hud_col.g, hud_col.b, 0.72), 1.4)
+			if absf(ay - cy) > 16.0:
+				_draw_txt_sh(font, Vector2(alt_tape_r.position.x + 14.0, ay + 3.5), "%d" % int(av), 9, Color(hud_col.r, hud_col.g, hud_col.b, 0.72))
+
 	draw_line(Vector2(rx, bar_top), Vector2(rx, bar_top + bar_h), SH_COL, 4.0)
 	draw_line(Vector2(rx, bar_top), Vector2(rx, bar_top + bar_h), Color(hud_col.r, hud_col.g, hud_col.b, 0.36), 1.8)
-	for ti in range(5):
-		var ty := bar_top + bar_h * (float(ti) * 0.25)
-		draw_line(Vector2(rx, ty), Vector2(rx + 5.0, ty), Color(hud_col.r, hud_col.g, hud_col.b, 0.55), 1.2)
 	var vsi_norm := clampf(p.vel.y / 120.0, -1.0, 1.0)
 	var vsi_y := cy - vsi_norm * (bar_h * 0.48)
 	var vsi_col := Color(1.0, 0.30, 0.20) if (agl_m < 140 and p.vel.y < -20.0) else hud_col
 	draw_line(Vector2(rx, cy), Vector2(rx, vsi_y), vsi_col, 3.2)
 
-	var alt_r := Rect2(rx + 12.0, cy - 14.0, 72.0, 28.0)
-	draw_rect(alt_r, BG_DARK, true)
-	draw_rect(alt_r, Color(hud_col.r, hud_col.g, hud_col.b, 0.65), false, 1.2)
+	var alt_r := Rect2(rx + 12.0, cy - 14.0, 76.0, 28.0)
+	draw_rect(alt_r, Color(0.025, 0.036, 0.052, 0.92), true)
+	draw_rect(alt_r, Color(hud_col.r, hud_col.g, hud_col.b, 0.78), false, 1.3)
 	draw_line(Vector2(alt_r.end.x, alt_r.position.y), Vector2(alt_r.end.x, alt_r.position.y + alt_r.size.y), hud_col, 2.5)
 	draw_colored_polygon(PackedVector2Array([
 		Vector2(alt_r.position.x, cy - 4.5), Vector2(alt_r.position.x - 6.0, cy), Vector2(alt_r.position.x, cy + 4.5)
 	]), hud_col)
-	_draw_txt_sh(font, Vector2(alt_r.position.x + 2, alt_r.position.y - 4), "AGL  M", 9, Color(hud_col.r, hud_col.g, hud_col.b, 0.78))
-	_draw_txt_sh(font, Vector2(alt_r.position.x, cy + 5), "%d" % agl_m, 14, Color(0.95, 0.97, 0.99), HORIZONTAL_ALIGNMENT_CENTER, alt_r.size.x)
+	_draw_txt_sh(font, Vector2(alt_r.position.x + 2, alt_r.position.y - 4), "AGL  M", 9, Color(hud_col.r, hud_col.g, hud_col.b, 0.80))
+	_draw_txt_sh(font, Vector2(alt_r.position.x, cy + 5), "%d" % agl_m, 14, Color(0.96, 0.98, 1.0), HORIZONTAL_ALIGNMENT_CENTER, alt_r.size.x)
 	_draw_txt_sh(font, Vector2(alt_r.position.x + 2, alt_r.end.y + 12), "%+d м/с" % vsi, 10, vsi_col)
 	_draw_txt_sh(font, Vector2(rx + 12, bar_top - 7), "РУД %d%%" % int(clampf(p.throttle * 100.0, 0.0, 118.0)), 10, AMBER_ACC if p.afterburner else Color(hud_col.r, hud_col.g, hud_col.b, 0.84))
 
-	# Flight Mode Tag (FBW Normal vs Manual Supermaneuverable — zero emojis, zero pink!)
-	if int(p.spec.get("cobra_tier", 0)) > 0:
-		var mode_txt := "УА // ОТКЛ" if p.maneuver_mode else "ЭДСУ // ОК"
-		var mode_bg := Color(0.14, 0.09, 0.02, 0.84) if p.maneuver_mode else Color(0.03, 0.045, 0.055, 0.74)
-		var mode_bd := COBRA_RED if p.cobra_phase != 0 else (AMBER_ACC if p.maneuver_mode else Color(0.28, 0.86, 0.56, 0.70))
-		var mr := Rect2(lx - 82.0, bar_top + bar_h + 24.0, 82.0, 18.0)
-		draw_rect(mr, mode_bg, true)
-		draw_rect(mr, mode_bd, false, 1.0)
-		draw_line(Vector2(mr.position.x, mr.position.y), Vector2(mr.position.x, mr.end.y), mode_bd, 3.0)
-		_draw_txt_sh(font, Vector2(mr.position.x + 8, mr.position.y + 13), mode_txt, 10, mode_bd)
+	# 6b. Dynamic Launch Zone (DLZ) Vertical Bar when AAM target locked!
+	if (p.selected_wpn == 1 or p.selected_wpn == 2) and game_ref.locked_target != null and game_ref.fcs_dlz_rmax > 100.0:
+		var dlz_x := rx + 104.0
+		var dlz_h := 124.0
+		var dlz_top := cy - dlz_h * 0.5
+		var rmax: float = game_ref.fcs_dlz_rmax
+		var rne: float = game_ref.fcs_dlz_rne
+		var rmin: float = game_ref.fcs_dlz_rmin
+		var dnow: float = game_ref.fcs_dlz_dist
+		var y_rne := dlz_top + dlz_h * (1.0 - clampf(rne / rmax, 0.0, 1.0))
+		var y_rmin := dlz_top + dlz_h * (1.0 - clampf(rmin / rmax, 0.0, 1.0))
+		var y_tgt := dlz_top + dlz_h * (1.0 - clampf(dnow / rmax, 0.0, 1.0))
+		draw_line(Vector2(dlz_x, dlz_top), Vector2(dlz_x, dlz_top + dlz_h), Color(hud_col.r, hud_col.g, hud_col.b, 0.45), 1.6)
+		draw_line(Vector2(dlz_x, dlz_top), Vector2(dlz_x + 9.0, dlz_top), Color(0.98, 0.78, 0.22, 0.90), 2.0) # R_max
+		draw_rect(Rect2(dlz_x, y_rne, 6.0, maxf(4.0, y_rmin - y_rne)), Color(0.24, 0.96, 0.54, 0.72), true) # NEZ
+		draw_line(Vector2(dlz_x, y_rmin), Vector2(dlz_x + 8.0, y_rmin), Color(1.0, 0.36, 0.24, 0.90), 1.8) # R_min
+		var caret_col := Color(0.24, 1.0, 0.56) if game_ref.fcs_in_nez else (AMBER_ACC if game_ref.fcs_in_range else Color(0.84, 0.90, 0.96))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(dlz_x - 2.0, y_tgt), Vector2(dlz_x - 10.0, y_tgt - 4.5), Vector2(dlz_x - 10.0, y_tgt + 4.5)
+		]), caret_col)
+		_draw_txt_sh(font, Vector2(dlz_x - 2, dlz_top - 6), "DLZ %.0f" % (rmax / 1000.0), 9, hud_col)
+		if game_ref.lock_progress >= 0.80:
+			var cue_txt := "NEZ // ПУСК" if game_ref.fcs_in_nez else ("ПУСК РАЗРЕШЁН" if game_ref.fcs_in_range else "ВНЕ ЗОНЫ")
+			_draw_txt_sh(font, Vector2(dlz_x - 6, dlz_top + dlz_h + 14), cue_txt, 9, caret_col)
 
-	# Aggressive Pugachev's Cobra / Supermaneuver / Stall Center Warning Plates
-	if p.cobra_phase != 0:
-		var c_rect := Rect2(cx - 134.0, cy - 138.0, 268.0, 28.0)
-		draw_rect(c_rect, Color(0.13, 0.038, 0.015, 0.88), true)
-		draw_rect(c_rect, Color(1.0, 0.36, 0.10, 0.55), false, 1.0)
-		draw_line(Vector2(c_rect.position.x, c_rect.position.y), Vector2(c_rect.position.x, c_rect.end.y), COBRA_RED, 3.0)
-		draw_line(Vector2(c_rect.end.x, c_rect.position.y), Vector2(c_rect.end.x, c_rect.end.y), COBRA_RED, 3.0)
-		_draw_brackets(c_rect, Color(1.0, 0.68, 0.22, 0.96), 7.0, 1.8)
-		var c_txt := "КОБРА  //  AoA %.0f°" % absf(aoa_deg)
-		_draw_txt_sh(font, Vector2(c_rect.position.x, c_rect.position.y + 19), c_txt, 14, Color(1.0, 0.56, 0.20), HORIZONTAL_ALIGNMENT_CENTER, c_rect.size.x)
-	elif p.maneuver_mode:
-		var m_rect := Rect2(cx - 126.0, cy - 136.0, 252.0, 23.0)
-		draw_rect(m_rect, Color(0.09, 0.065, 0.016, 0.80), true)
-		draw_rect(m_rect, Color(0.92, 0.68, 0.20, 0.55), false, 1.0)
-		_draw_brackets(m_rect, AMBER_ACC, 6.0, 1.5)
-		_draw_txt_sh(font, Vector2(m_rect.position.x, m_rect.position.y + 16), "СВЕРХМАНЁВР  //  УА ОТКЛ", 11, Color(0.98, 0.78, 0.28), HORIZONTAL_ALIGNMENT_CENTER, m_rect.size.x)
+	# Stall Center Warning Plate
 	if p.stall_factor > 0.42:
 		var s_rect := Rect2(cx - 96.0, cy + 108.0, 192.0, 26.0)
 		draw_rect(s_rect, Color(0.18, 0.025, 0.02, 0.86), true)
@@ -332,6 +388,19 @@ func _draw() -> void:
 		var g_r := Rect2(nose_p.x - 92.0, nose_p.y - 66.0, 184.0, 132.0)
 		draw_rect(g_r, Color(g_col.r, g_col.g, g_col.b, 0.26), false, 1.0)
 		_draw_brackets(g_r, g_col, 18.0, 2.2)
+		if g_locked and game_ref.locked_ground_target != null:
+			var g_pos_w: Vector3 = game_ref.locked_ground_target["pos"]
+			if not cam.is_position_behind(g_pos_w):
+				var sp_g := cam.unproject_position(g_pos_w + Vector3(0, 14, 0))
+				draw_dashed_line(nose_p, sp_g, Color(0.24, 0.98, 0.52, 0.42), 1.3, 6.0)
+			var is_ss_hud := (String(p.spec.get("id", "")) == "su24m_ua" and String(p.spec.get("kab_id", "")) == "storm_shadow")
+			var cue_g := ("STORM SHADOW // TERCOM ПУСК · TTI %.0fс" % game_ref.fcs_ground_tti) if is_ss_hud else ("КАБ // В ЗОНЕ ПУСКА · TTI %.0fс" % game_ref.fcs_ground_tti)
+			if not game_ref.fcs_ground_in_range:
+				cue_g = "СБЛИЗЬТЕСЬ ДЛЯ ПУСКА"
+			var spi_box := Rect2(cx - 148.0, cy + 128.0, 296.0, 22.0)
+			draw_rect(spi_box, Color(0.03, 0.06, 0.05, 0.84), true)
+			draw_rect(spi_box, g_col, false, 1.2)
+			_draw_txt_sh(font, Vector2(spi_box.position.x, spi_box.position.y + 15), cue_g, 10, g_col, HORIZONTAL_ALIGNMENT_CENTER, spi_box.size.x)
 
 	# 8. CCIP Bomb Impact Reticle (FAB / Mk-82)
 	if p.selected_wpn == 4 and p.state == "flying" and game_ref.ccip_valid:
@@ -421,17 +490,18 @@ func _draw() -> void:
 			draw_polyline(pts, col, 2.2 if is_lk else 1.5)
 			if is_lk:
 				_draw_brackets(Rect2(sp.x - 20, sp.y - 20, 40, 40), col, 6.0, 1.8)
-			# True velocity-vector ballistic lead pipper (< 2.8 km)
-			if d_m < 2800.0:
-				var b_spd := p.speed + 1550.0
+			# LCOS ballistic gun lead pipper with circular range-countdown arc (< 2.6 km)
+			if d_m < 2600.0:
+				var b_spd := p.speed + 1450.0
 				var tof := d_m / maxf(400.0, b_spd)
 				var lead_w: Vector3 = j.pos + j.vel * tof
 				if not cam.is_position_behind(lead_w):
 					var lp := cam.unproject_position(lead_w)
 					draw_dashed_line(sp, lp, Color(1.0, 0.86, 0.24, 0.42), 1.0, 5.0)
-					draw_arc(lp, 9.0, 0.0, TAU, 18, SH_COL, 3.0)
-					draw_arc(lp, 9.0, 0.0, TAU, 18, Color(1.0, 0.88, 0.22, 0.95), 1.8)
-					draw_circle(lp, 2.0, Color(1.0, 0.94, 0.35))
+					draw_arc(lp, 10.5, 0.0, TAU, 20, SH_COL, 3.0)
+					var rng_frac := clampf(1.0 - d_m / 2600.0, 0.05, 1.0)
+					draw_arc(lp, 10.5, -PI * 0.5, -PI * 0.5 + TAU * rng_frac, 20, Color(0.28, 0.98, 0.54, 0.95) if d_m < 1400.0 else Color(1.0, 0.88, 0.22, 0.95), 2.0)
+					draw_circle(lp, 2.2, Color(1.0, 0.94, 0.35))
 			var jhp := clampf(j.hp / maxf(1.0, j.max_hp), 0.0, 1.0)
 			if jhp < 0.99:
 				draw_rect(Rect2(sp.x - 16, sp.y - r - 7, 32, 3), Color(0, 0, 0, 0.72), true)
@@ -440,7 +510,8 @@ func _draw() -> void:
 		if show_lbl:
 			_draw_txt_sh(font, sp + Vector2(-36, 22), "%s  %.1f КМ" % [String(j.spec["name"]), d_m / 1000.0], 10, col)
 		if is_lk:
-			_draw_txt_sh(font, sp + Vector2(-24, -23), "ЗАХВАТ", 11, Color(1.0, 0.24, 0.18))
+			var vc_s := "Vc %+.0f" % game_ref.fcs_dlz_vc
+			_draw_txt_sh(font, sp + Vector2(-36, -24), "ЗАХВАТ · %s" % vc_s, 10, Color(1.0, 0.24, 0.18))
 
 	# 12. Incoming Missile Screen-Edge Warning Diamonds
 	for m in game_ref.missiles:

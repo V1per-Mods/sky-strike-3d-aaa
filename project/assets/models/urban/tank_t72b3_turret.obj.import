@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://d4hur8o4cui51"
+path="res://.godot/imported/tank_t72b3_turret.obj-50493dbfe430588755d888e84d9928ae.mesh"
+
+[deps]
+
+files=["res://.godot/imported/tank_t72b3_turret.obj-50493dbfe430588755d888e84d9928ae.mesh"]
+
+source_file="res://assets/models/urban/tank_t72b3_turret.obj"
+dest_files=["res://.godot/imported/tank_t72b3_turret.obj-50493dbfe430588755d888e84d9928ae.mesh", "res://.godot/imported/tank_t72b3_turret.obj-50493dbfe430588755d888e84d9928ae.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

@@ -2,14 +2,9 @@ class_name FlightPhysics
 extends RefCounted
 
 # ============================================================================
-# 6-DOF Quaternion/Basis Aerodynamics, Manual Z-Mode Cobra & Smooth Mouse Aim
+# 6-DOF Quaternion/Basis Aerodynamics & Smooth Mouse Aim
 # - Fixed timestep (_physics_process, 60 Hz) — 100% FPS-independent!
-# - Separate velocity vector (vel) vs nose basis (rot) -> real AoA up to 115 deg
-# - Manual Supermaneuverability Mode toggled via [Z] (ZERO scripted autopilot!):
-#     * Normal Mode (FBW ON): smooth AoA limiter (~26 deg) & stabilization
-#     * Maneuver Mode (FBW OFF): AoA limiter disabled — pilot manually pulls
-#       nose to 90-112 deg, rides forward inertia + flat-plate airbrake bleed,
-#       balances roll/yaw manually, and recovers manually (with real stall risk!)
+# - Separate velocity vector (vel) vs nose basis (rot) -> real AoA & stall physics
 # - Smooth War Thunder-style Mouse Aim (3D ray target + PD damping + smoothing)
 # - Strong missile/bomb mass, inertia, drag, asymmetric roll/yaw, & recoil kick
 # - Difficulty-aware stall forgiveness & aerodynamic challenge
@@ -88,49 +83,6 @@ static func apply_ordnance_release_impulse(j: AircraftSpecs.Jet, slot_key: Strin
 	j.speed = j.vel.length()
 
 
-static func toggle_maneuver_mode(j: AircraftSpecs.Jet) -> Dictionary:
-	# Pure manual toggle between Normal FBW (AoA limiter ON) and Supermaneuverable Mode (AoA limiter OFF)!
-	# Returns {ok: bool, enabled: bool, msg: String, color: Color}
-	if j == null or j.state != "flying":
-		return {"ok": false, "enabled": false, "msg": "", "color": Color.WHITE}
-
-	if j.maneuver_mode:
-		j.maneuver_mode = false
-		j.cobra_phase = 0
-		j.cobra_stall_risk = false
-		return {
-			"ok": true,
-			"enabled": false,
-			"msg": "ЭДСУ // НОРМ — ОГРАНИЧИТЕЛЬ УА АКТИВЕН",
-			"color": Color(0.30, 0.92, 0.56)
-		}
-
-	var tier: int = int(j.spec.get("cobra_tier", 0))
-	if tier <= 0:
-		return {
-			"ok": false,
-			"enabled": false,
-			"msg": "%s не оснащён режимом сверхманёвренности (нужен сверхманёвренный истребитель!)" % String(j.spec["name"]),
-			"color": Color(1.0, 0.68, 0.26)
-		}
-	if j.gear_down:
-		return {"ok": false, "enabled": false, "msg": "УБЕРИТЕ ШАССИ ПЕРЕД ОТКЛЮЧЕНИЕМ ОГРАНИЧИТЕЛЯ УА!", "color": Color(1.0, 0.62, 0.22)}
-	if j.sub_controls < 0.28:
-		return {"ok": false, "enabled": false, "msg": "ГИДРАВЛИКА ПОВРЕЖДЕНА — СВЕРХМАНЁВР НЕДОСТУПЕН!", "color": Color(1.0, 0.28, 0.22)}
-
-	j.maneuver_mode = true
-	j.manual_cobra_peak_aoa = 0.0
-	j.cobra_entry_vel_dir = j.vel.normalized() if j.vel.length_squared() > 10.0 else j.forward()
-	j.cobra_entry_right = j.right_vec()
-	j.cobra_entry_up = j.up_vec()
-	return {
-		"ok": true,
-		"enabled": true,
-		"msg": "СВЕРХМАНЁВР // УА БЕЗ ОГРАНИЧЕНИЙ — ТЯНИТЕ РУЧКУ ДЛЯ КОБРЫ",
-		"color": Color(0.98, 0.70, 0.14)
-	}
-
-
 static func step_player_flight(
 	j: AircraftSpecs.Jet,
 	dt: float,
@@ -147,8 +99,6 @@ static func step_player_flight(
 	var stall_forgive: float = float(diff.get("stall_forgive", 1.0))
 
 	j.prev_pos = j.pos
-	if j.cobra_cd > 0.0:
-		j.cobra_cd = maxf(0.0, j.cobra_cd - dt)
 	if j.damage_flash > 0.0:
 		j.damage_flash = maxf(0.0, j.damage_flash - dt)
 	if j.chaff_active > 0.0:
@@ -156,7 +106,6 @@ static func step_player_flight(
 
 	# 1. ILS Auto-Landing glide path
 	if j.state == "landing":
-		j.maneuver_mode = false; j.cobra_phase = 0
 		j.gear_down = true; j.apu_active = true; j.airbrake = true
 		var tgt := Vector3(home.x, rwy_y + 1.0, home.z + 750.0)
 		var d := tgt - j.pos
@@ -184,7 +133,6 @@ static func step_player_flight(
 
 	# 2. Runway Rollout, Repair, Refuel & Full Pylon Rearm
 	if j.state == "servicing":
-		j.maneuver_mode = false; j.cobra_phase = 0
 		j.gear_down = true; j.apu_active = true; j.afterburner = false; j.airbrake = j.speed > 14.0
 		j.throttle = lerpf(j.throttle, 0.08, _exp_t(3.2, dt))
 		var brake_dec := 185.0 if j.chute_deployed else 140.0
@@ -221,7 +169,6 @@ static func step_player_flight(
 
 	# 3. Runway Takeoff Roll
 	if j.state == "runway":
-		j.maneuver_mode = false; j.cobra_phase = 0
 		j.gear_down = true; j.chute_deployed = false
 		var thr_up := allow_input and (settings.is_action_held("throttle_up") or j.ab_toggled)
 		var thr_dn := allow_input and (settings.is_action_held("throttle_down") or settings.is_action_held("airbrake"))
@@ -273,11 +220,6 @@ static func step_player_flight(
 		j.gear_down = false
 		j.takeoff_auto_retract = false
 		res["event"] = "gear_retract"
-
-	# Safety: disable maneuver mode if gear deployed or hydraulics destroyed
-	if j.maneuver_mode and (j.gear_down or j.sub_controls < 0.25):
-		j.maneuver_mode = false
-		j.cobra_phase = 0
 
 	# 4. Read Keyboard Inputs
 	var free_look := allow_input and settings.is_action_held("camera_freelook")
@@ -445,74 +387,33 @@ static func step_player_flight(
 	var ctrl_health := lerpf(0.38, 1.0, j.sub_controls)
 	var avg_wing := 0.5 * (j.sub_wing_l + j.sub_wing_r)
 	var has_tvc := bool(j.spec.get("tvc", false))
-	var tvc_low_bonus := (0.48 if j.maneuver_mode else 0.28) if has_tvc else (0.24 if j.maneuver_mode else 0.0)
+	var tvc_low_bonus := 0.28 if has_tvc else 0.0
 	var auth := clampf(low_auth + tvc_low_bonus * (1.0 - low_auth), 0.32, 1.10) * hi_stiff * wing_turn_mul * ctrl_health
 
 	var base_turn := float(j.spec["turn"])
 	var base_roll := float(j.spec.get("roll_rate", 2.75))
 
-	# In Maneuver Mode (FBW AoA limiter OFF), pilot gains supermaneuverable pitch authority (strongest subsonic/transonic!)
 	var mach_now := j.mach()
-	var man_pitch_mul := 1.0
 	var max_allowed_aoa := deg_to_rad(26.0)
-	if j.maneuver_mode:
-		var max_cobra_deg := float(j.spec.get("cobra_aoa", 118.0)) * clampf(1.0 - (j.mass_ratio - 1.0) * 0.16, 0.84, 1.0)
-		max_allowed_aoa = deg_to_rad(clampf(max_cobra_deg, 86.0, 128.0))
-		# Aggressive Pugachev Cobra pitch snap (especially potent subsonic/transonic with TVC!)
-		var subsonic_f := clampf((1.38 - mach_now) / 0.42, 0.34, 1.0)
-		var tvc_m := 3.70 if has_tvc else 3.10
-		man_pitch_mul = lerpf(1.30, tvc_m, subsonic_f)
 
 	var tail_auth := lerpf(0.32, 1.0, j.sub_tail) * (0.42 if j.tail_torn else 1.0)
 	var wing_roll_auth := lerpf(0.36, 1.0, avg_wing) * (0.58 if (j.wing_l_torn or j.wing_r_torn) else 1.0)
-	var max_pitch_rate := (base_turn * 0.88 * man_pitch_mul * settings.pitch_sens * auth * lerpf(0.55, 1.0, tail_auth)) / j.inertia_pitch_mul
+	var max_pitch_rate := (base_turn * 0.88 * settings.pitch_sens * auth * lerpf(0.55, 1.0, tail_auth)) / j.inertia_pitch_mul
 	var max_roll_rate := (base_roll * settings.roll_sens * auth * wing_roll_auth) / j.inertia_roll_mul
-	var max_yaw_rate := ((0.86 if j.maneuver_mode else 0.64) * settings.yaw_sens * auth * tail_auth) / j.inertia_pitch_mul
+	var max_yaw_rate := (0.64 * settings.yaw_sens * auth * tail_auth) / j.inertia_pitch_mul
 
 	var cmd_p := j.in_pitch * max_pitch_rate
 	var cmd_r := j.in_roll * max_roll_rate
 	var cmd_y := j.in_yaw * max_yaw_rate
 
-	# AoA Limiter & Aerodynamic Weathervane Pitching Moment:
-	# - Normal Mode (FBW ON): smooth AoA limiter caps AoA cleanly around ~26 deg!
-	# - Maneuver Mode (FBW OFF): NO AoA limiter up to airframe Cobra limit (~95-112 deg)!
-	#   When pilot releases stick at high AoA, natural nose-down weathervane torque gently helps recovery,
-	#   while pilot can also push W / nose-down manually for instant crisp recovery!
+	# Smooth FBW AoA Limiter (~26 deg)
 	var cur_aoa := j.aoa_rad
-	if not j.maneuver_mode:
-		if cur_aoa > max_allowed_aoa and cmd_p > 0.0:
-			cmd_p *= clampf(1.0 - (cur_aoa - max_allowed_aoa) / 0.18, 0.0, 1.0)
-		elif cur_aoa > max_allowed_aoa + 0.06:
-			# FBW smoothly restores AoA if player switched back to Normal Mode mid-Cobra!
-			cmd_p -= clampf((cur_aoa - max_allowed_aoa) * 2.2, 0.0, 2.6)
-		if cur_aoa < -0.34 and cmd_p < 0.0:
-			cmd_p *= clampf(1.0 - (-0.34 - cur_aoa) / 0.16, 0.0, 1.0)
-	else:
-		# Aggressive Pugachev's Cobra pitch-over envelope (up to 112..126 deg past vertical!)
-		# Explosive initial aerodynamic instability kick between 16..76 deg so nose forcefully snaps up!
-		if raw_pitch > 0.30 and cur_aoa > 0.26 and cur_aoa < 1.38 and spd > 95.0:
-			var snap_bell := sin(clampf((cur_aoa - 0.26) / 1.12, 0.0, 1.0) * PI)
-			var kick := (1.18 if has_tvc else 0.94) * snap_bell * clampf(spd / 220.0, 0.55, 1.20)
-			cmd_p += raw_pitch * kick
-		# Crisp elastic cushion near aircraft max past-vertical Cobra limit (holds 115..125 deg cleanly with natural bob!)
-		if cur_aoa > max_allowed_aoa - 0.16 and cmd_p > 0.0:
-			cmd_p *= clampf((max_allowed_aoa - cur_aoa) / 0.18, 0.0, 1.0)
-		elif cur_aoa > max_allowed_aoa:
-			cmd_p -= clampf((cur_aoa - max_allowed_aoa) * 4.2, 0.0, 2.4)
-		# Extended dramatic deep-Cobra apex hang-time (~3.0..4.5 s!): faint restoring moment while poised past stall,
-		# ramping naturally as airspeed bleeds or after 2.9 s — OR snappy immediate push-through on manual pitch-down!
-		if cur_aoa > 0.52 and raw_pitch < 0.15:
-			var restore_k := 0.14
-			if raw_pitch < -0.15:
-				restore_k = 1.25 # instant crisp pilot push-through recovery!
-			else:
-				var deep_hang := clampf((cur_aoa - 0.80) / 0.85, 0.0, 1.0)
-				var time_ramp := clampf((j.cobra_hold_t - 2.9) / 2.2, 0.0, 1.0)
-				var low_spd_drop := clampf((96.0 - spd) / 55.0, 0.0, 1.0)
-				restore_k = lerpf(0.18, 0.06, deep_hang) + time_ramp * 0.46 + low_spd_drop * 0.26
-			cmd_p -= clampf((cur_aoa - 0.34) * restore_k, 0.0, 1.75)
-		if cur_aoa < -0.68 and cmd_p < 0.0:
-			cmd_p *= 0.22
+	if cur_aoa > max_allowed_aoa and cmd_p > 0.0:
+		cmd_p *= clampf(1.0 - (cur_aoa - max_allowed_aoa) / 0.18, 0.0, 1.0)
+	elif cur_aoa > max_allowed_aoa + 0.06:
+		cmd_p -= clampf((cur_aoa - max_allowed_aoa) * 2.2, 0.0, 2.6)
+	if cur_aoa < -0.34 and cmd_p < 0.0:
+		cmd_p *= clampf(1.0 - (-0.34 - cur_aoa) / 0.16, 0.0, 1.0)
 
 	# Realistic localized damage torques: wing lift asymmetry (violent roll if wing ripped off!),
 	# twin-engine asymmetric thrust yaw, and tail-fin dutch-roll wobble!
@@ -528,7 +429,7 @@ static func step_player_flight(
 	var raw_yaw_bias := j.asym_yaw_torque + (j.sub_wing_r - j.sub_wing_l) * -0.22 + (-0.36 if j.wing_l_torn else (0.36 if j.wing_r_torn else 0.0)) + eng_yaw_asym + tail_wobble
 	# Damaged wings can only be partially auto-trimmed (torn wing demands active counter-stick!)
 	var has_torn_w := j.wing_l_torn or j.wing_r_torn
-	if settings.auto_trim and not j.maneuver_mode:
+	if settings.auto_trim:
 		var trim_cap := 0.28 if has_torn_w else (0.55 if absf(j.sub_wing_l - j.sub_wing_r) > 0.22 else 0.85)
 		j.roll_trim = lerpf(j.roll_trim, -raw_roll_bias * trim_cap, _exp_t(0.75, dt))
 	else:
@@ -536,8 +437,8 @@ static func step_player_flight(
 	var net_roll_bias := (raw_roll_bias + j.roll_trim) * clampf(spd / corner_s, 0.35, 1.45)
 	var net_yaw_bias := raw_yaw_bias * clampf(spd / corner_s, 0.35, 1.45)
 
-	# FBW stabilization assist (DISABLED in Full-Real & Maneuver Mode; fades smoothly to 0 in steep climbs!)
-	var assist := (settings.stabilize_assist if (settings.control_mode != "kb_full" and not j.maneuver_mode) else 0.0)
+	# FBW stabilization assist (DISABLED in Full-Real; fades smoothly to 0 in steep climbs!)
+	var assist := (settings.stabilize_assist if settings.control_mode != "kb_full" else 0.0)
 	if assist > 0.02 and not using_mouse_aim:
 		var u_vec := j.up_vec()
 		var r_vec := j.right_vec()
@@ -550,10 +451,10 @@ static func step_player_flight(
 		if absf(raw_pitch) < 0.04:
 			cmd_p *= 0.25
 
-	# Angular acceleration & inertia response (sharper pitch bite in Cobra, heavier separated-flow damping!)
-	var resp_p := (14.5 if j.maneuver_mode else (9.6 if using_mouse_aim else lerpf(4.2, 8.5, assist))) / j.inertia_pitch_mul
-	var resp_r := (6.4 if j.maneuver_mode else (10.8 if using_mouse_aim else lerpf(4.8, 9.8, assist))) / j.inertia_roll_mul
-	var resp_y := (5.6 if j.maneuver_mode else lerpf(4.2, 7.6, assist)) / j.inertia_pitch_mul
+	# Angular acceleration & inertia response
+	var resp_p := (9.6 if using_mouse_aim else lerpf(4.2, 8.5, assist)) / j.inertia_pitch_mul
+	var resp_r := (10.8 if using_mouse_aim else lerpf(4.8, 9.8, assist)) / j.inertia_roll_mul
+	var resp_y := lerpf(4.2, 7.6, assist) / j.inertia_pitch_mul
 
 	j.ang_vel.x = lerpf(j.ang_vel.x, cmd_p, _exp_t(resp_p, dt))
 	j.ang_vel.z = lerpf(j.ang_vel.z, cmd_r + net_roll_bias, _exp_t(resp_r, dt))
@@ -564,28 +465,14 @@ static func step_player_flight(
 	var agl := j.pos.y - maxf(0.0, WorldBuilder.terrain_height(j.pos.x, j.pos.z))
 	var eff_stall_spd := (min_s * (0.76 + (j.mass_ratio - 1.0) * 0.24) * (0.86 if j.gear_down else 1.0) / maxf(0.55, avg_wing)) / stall_forgive
 	var spd_stall := clampf((eff_stall_spd - spd) / maxf(1.0, eff_stall_spd * 0.36), 0.0, 1.0)
-	var aoa_stall := clampf((absf(j.aoa_rad) - (0.56 if j.maneuver_mode else 0.44)) / 0.44, 0.0, 1.0)
-	j.stall_factor = lerpf(j.stall_factor, maxf(spd_stall, aoa_stall * (0.92 if j.maneuver_mode else 0.78)), _exp_t(4.8, dt))
-	j.cobra_stall_risk = j.maneuver_mode and (spd < eff_stall_spd * 1.05 or (agl < 165.0 and absf(j.aoa_rad) > 0.65))
+	var aoa_stall := clampf((absf(j.aoa_rad) - 0.44) / 0.44, 0.0, 1.0)
+	j.stall_factor = lerpf(j.stall_factor, maxf(spd_stall, aoa_stall * 0.78), _exp_t(4.8, dt))
 
 	if j.stall_factor > 0.12:
 		var bp := j.buffet_phase
-		var q_buf := clampf(spd / 165.0, 0.38, 1.38)
-		if j.maneuver_mode and absf(j.aoa_rad) > 0.56:
-			# Authentic twin-LERX vortex-burst buffet: layered incommensurate frequencies across roll, yaw & pitch!
-			var deep_f := clampf((absf(j.aoa_rad) - 0.54) / 0.90, 0.0, 1.0) * q_buf
-			var burst_env := 0.68 + 0.32 * sin(bp * 4.3 + j.cobra_asym_seed)
-			var w_roll := (sin(bp * 9.7) * 0.54 + sin(bp * 16.3 + 1.4) * 0.30 + cos(bp * 27.1 + 0.6) * 0.16)
-			var w_yaw  := (cos(bp * 8.1 + 0.9) * 0.52 + sin(bp * 14.9 + 2.3) * 0.32 + sin(bp * 23.7) * 0.16)
-			var w_pit  := (sin(bp * 12.4 + 2.1) * 0.55 + cos(bp * 21.8 + 0.4) * 0.30 + sin(bp * 33.5) * 0.15)
-			var wing_drop := j.cobra_asym_seed * 0.22 * deep_f * clampf(j.cobra_hold_t * 0.45, 0.0, 1.0)
-			j.ang_vel.z += (w_roll * (0.98 / stall_forgive) * deep_f * burst_env + wing_drop) * dt * 11.5
-			j.ang_vel.y += (w_yaw  * (0.56 / stall_forgive) * deep_f * burst_env) * dt * 10.0
-			j.ang_vel.x += (w_pit  * (0.48 / stall_forgive) * deep_f * burst_env) * dt * 9.5
-		else:
-			var rock_amp := 0.24 / stall_forgive
-			j.ang_vel.z += (sin(bp * 11.5) * 0.7 + cos(bp * 19.2) * 0.3) * rock_amp * j.stall_factor * dt * 8.5
-		if spd_stall > 0.22 and not (j.maneuver_mode and j.cobra_hold_t < 3.2):
+		var rock_amp := 0.24 / stall_forgive
+		j.ang_vel.z += (sin(bp * 11.5) * 0.7 + cos(bp * 19.2) * 0.3) * rock_amp * j.stall_factor * dt * 8.5
+		if spd_stall > 0.22:
 			# Smooth, critically-damped gravity nose drop (no sign-flip down/up rocking across vertical zenith!)
 			var f_st := j.forward()
 			var down_in_up := Vector3.DOWN.dot(j.up_vec())
@@ -596,7 +483,7 @@ static func step_player_flight(
 			j.ang_vel.x = lerpf(j.ang_vel.x, tgt_drop, _exp_t(1.65 * spd_stall, dt))
 
 	# Soft service-ceiling nose cushion (prevents brick-wall vel.y=0 AoA spike & up/down bouncing at 18.5 km!)
-	if j.pos.y > AircraftSpecs.CEILING_MAX_M - 750.0 and not j.maneuver_mode:
+	if j.pos.y > AircraftSpecs.CEILING_MAX_M - 750.0:
 		var ceil_t := clampf((j.pos.y - (AircraftSpecs.CEILING_MAX_M - 750.0)) / 750.0, 0.0, 1.0)
 		var f_c := j.forward()
 		if f_c.y > 0.05:
@@ -608,7 +495,7 @@ static func step_player_flight(
 	var d_rot := Basis(Vector3.RIGHT, j.ang_vel.x * dt) * Basis(Vector3.UP, -j.ang_vel.y * dt) * Basis(Vector3.BACK, -j.ang_vel.z * dt)
 	j.rot = (j.rot * d_rot).orthonormalized()
 
-	# 7. Real Full-Envelope Angle of Attack (up to +/- 123 deg!), Lift Stall, Cobra Flat-Plate Braking & Gravity!
+	# 7. Real Angle of Attack, Lift Stall & Gravity
 	var fwd := j.forward()
 	var up := j.up_vec()
 	var right := j.right_vec()
@@ -616,40 +503,18 @@ static func step_player_flight(
 	var v_fwd := -lv.z
 	var v_rgt := lv.x
 	var v_up := lv.y
-	# Full atan2(-v_up, v_fwd) supports true 90..128 deg past-vertical Pugachev's Cobra!
 	if spd > 15.0:
-		j.aoa_rad = clampf(atan2(-v_up, v_fwd), -2.30, 2.30)
+		j.aoa_rad = clampf(atan2(-v_up, v_fwd), -1.35, 1.35)
 		j.sideslip_rad = clampf(atan2(v_rgt, maxf(18.0, sqrt(v_fwd * v_fwd + v_up * v_up))), -1.18, 1.18)
 	else:
 		j.aoa_rad = 0.0; j.sideslip_rad = 0.0
 
 	var abs_aoa := absf(j.aoa_rad)
 
-	# Update derived manual Cobra telemetry & apex hang timer for HUD, camera, RWR notch & LERX!
-	if j.maneuver_mode and j.aoa_rad > 0.70: # > 40 deg manual pull!
-		if j.cobra_phase == 0:
-			j.cobra_entry_vel_dir = j.vel.normalized() if spd > 10.0 else fwd
-			j.cobra_entry_right = right
-			j.cobra_entry_up = up
-			j.cobra_hold_t = 0.0
-			j.cobra_asym_seed = -1.0 if (int(floor(j.buffet_phase * 17.0)) % 2 == 0) else 1.0
-		j.cobra_hold_t += dt
-		j.cobra_phase = 2 if j.aoa_rad >= 1.18 else 1 # >= 68 deg = deep Cobra wall!
-		j.manual_cobra_peak_aoa = maxf(j.manual_cobra_peak_aoa, rad_to_deg(j.aoa_rad))
-	else:
-		j.cobra_phase = 0
-		j.cobra_hold_t = maxf(0.0, j.cobra_hold_t - dt * 2.5)
-
-	# Realistic lift curve:
-	# - Normal Mode (FBW ON): crisp linear lift up to ~26 deg for tight sustained turns
-	# - Maneuver Mode (FBW OFF): deliberate deep pitch-up stalls the wing cleanly so the nose
-	#   breaks away from the velocity vector up to 90-112 deg while momentum carries the jet FORWARD!
+	# Realistic lift curve
 	var cl_slope := float(j.spec.get("cl_slope", 4.5))
 	var cl_eff := 0.0
-	if j.maneuver_mode and (abs_aoa > 0.24 or j.in_pitch > 0.35):
-		var stall_t := clampf((abs_aoa - 0.22) / 0.65, 0.0, 1.0)
-		cl_eff = sin(clampf(abs_aoa, 0.0, 0.36)) * cl_slope * lerpf(0.42, 0.08, stall_t)
-	elif abs_aoa < 0.46:
+	if abs_aoa < 0.46:
 		cl_eff = sin(abs_aoa) * cl_slope
 	else:
 		var post_t := clampf((abs_aoa - 0.46) / 0.82, 0.0, 1.0)
@@ -662,9 +527,8 @@ static func step_player_flight(
 		lift_accel = lift_accel.normalized() * max_lat_acc
 
 	var side_accel := -right * (v_rgt * (2.4 * rho / j.mass_ratio))
-	# Trim lift drops out when deeply stalled / in Cobra so aircraft sinks realistically if held too slow!
-	var cobra_trim_fade := clampf(1.0 - maxf(0.0, abs_aoa - 0.55) * 0.95, 0.18, 1.0)
-	var level_lift_ratio := clampf(spd / maxf(1.0, eff_stall_spd * 1.10), 0.0, 1.0) * (1.0 - spd_stall * 0.78) * cobra_trim_fade * lerpf(0.55, 1.0, avg_wing)
+	var stall_trim_fade := clampf(1.0 - maxf(0.0, abs_aoa - 0.55) * 0.95, 0.18, 1.0)
+	var level_lift_ratio := clampf(spd / maxf(1.0, eff_stall_spd * 1.10), 0.0, 1.0) * (1.0 - spd_stall * 0.78) * stall_trim_fade * lerpf(0.55, 1.0, avg_wing)
 	var trim_lift := up * (GRAVITY * clampf(up.y, -0.35, 1.0) * level_lift_ratio)
 	var grav_accel := Vector3(0.0, -GRAVITY, 0.0)
 
@@ -675,19 +539,16 @@ static func step_player_flight(
 	var ref_top := max_s * wing_spd_mul
 	var drag_at_max := cd0 * ref_top * ref_top * 0.0082
 	var thr_factor := 0.06 if j.fuel <= 0.01 else (j.throttle if j.throttle <= 1.0 else lerpf(1.0, ab_mul * ab_mul, (j.throttle - 1.0) / 0.18))
-	# Real high-AoA turbofan inlet recovery drop above 65 deg (keeps momentum flat-plate hanging instead of immediately zooming straight up!)
-	var inlet_rec := 1.0 if not (j.maneuver_mode and abs_aoa > 1.05) else lerpf(1.0, 0.42, clampf((abs_aoa - 1.05) / 0.85, 0.0, 1.0))
-	var eng_health := lerpf(0.34, 1.0, j.sub_engine) * inlet_rec
+	var eng_health := lerpf(0.34, 1.0, j.sub_engine)
 	var thrust_acc := (drag_at_max * thr_factor * eng_health * (0.72 + 0.28 * rho)) / j.mass_ratio
 	var thrust_boost := clampf(thr_factor * 38.0 * eng_health / j.mass_ratio, 0.0, 72.0)
 
-	# Total aerodynamic drag: parasitic + PAYLOAD + induced + flat-plate Cobra braking wall + airbrake + gear!
+	# Total aerodynamic drag: parasitic + PAYLOAD + induced + airbrake + gear!
 	var gear_d := 0.018 if j.gear_down else 0.0
 	var brake_d := 0.052 if j.airbrake else 0.0
 	var wave_d := exp(-pow((mach_now - 1.02) / 0.14, 2.0)) * (0.004 if bool(j.spec.get("is_hypersonic", false)) else 0.009)
 	var sin_a := sin(clampf(abs_aoa, 0.0, PI * 0.5))
-	var cobra_wall_d := (0.36 * sin_a * sin_a) if (j.maneuver_mode and abs_aoa > 0.52) else 0.0
-	var induced_d := (sin_a * sin_a) * (0.145 + (j.mass_ratio - 1.0) * 0.06) + cobra_wall_d + absf(sin(j.sideslip_rad)) * 0.045
+	var induced_d := (sin_a * sin_a) * (0.145 + (j.mass_ratio - 1.0) * 0.06) + absf(sin(j.sideslip_rad)) * 0.045
 	var payload_d := j.payload_drag * 0.026
 	# Extra parasitic drag from ragged bullet/missile holes and torn-off wing/tail cross-sections!
 	var dmg_drag := (1.0 - j.sub_wing_l) * 0.012 + (1.0 - j.sub_wing_r) * 0.012 + (1.0 - j.sub_tail) * 0.008 + (0.028 if j.wing_l_torn else 0.0) + (0.028 if j.wing_r_torn else 0.0) + (0.022 if j.tail_torn else 0.0)
@@ -697,10 +558,6 @@ static func step_player_flight(
 
 	var vel_dir := j.vel.normalized() if spd > 1.0 else fwd
 	var total_acc := fwd * (thrust_acc + thrust_boost) - vel_dir * (drag_acc + drag_lin) + lift_accel + side_accel + trim_lift + grav_accel
-	# Heavy flat-plate aerodynamic airbrake deceleration during deep manual Cobra (preserves crisp glide momentum at apex!)
-	if j.maneuver_mode and abs_aoa > 0.60:
-		var bleed := clampf((abs_aoa - 0.50) / 1.15, 0.0, 1.0) * 0.52 * spd
-		total_acc -= vel_dir * bleed
 
 	j.vel += total_acc * dt
 	var new_spd := j.vel.length()
@@ -713,9 +570,9 @@ static func step_player_flight(
 		new_spd = j.vel.length()
 	j.speed = new_spd
 
-	# Felt G-load along aircraft vertical axis (plus Cobra pitch-up centrifugal G!)
+	# Felt G-load along aircraft vertical axis
 	var felt_acc := (total_acc - grav_accel).dot(up)
-	var raw_g := clampf(felt_acc / GRAVITY + (absf(j.ang_vel.x) * 1.6 if j.cobra_phase != 0 else 0.0), -4.5, max_g + 1.2)
+	var raw_g := clampf(felt_acc / GRAVITY, -4.5, max_g + 1.2)
 	j.g_load = lerpf(j.g_load, raw_g, _exp_t(8.5, dt))
 
 	if j.g_load > 6.8:
@@ -725,20 +582,14 @@ static func step_player_flight(
 	else:
 		j.g_blackout = lerpf(j.g_blackout, 0.0, _exp_t(2.6, dt))
 
-	# Dense swirling dual LERX & strake condensation vapor in high-AoA turns & aggressive Cobra!
+	# Dense swirling dual LERX & strake condensation vapor in high-AoA turns
 	if vfx != null and abs_aoa > 0.28 and spd > 52.0:
 		j.lerx_cd -= dt
 		if j.lerx_cd <= 0.0:
-			j.lerx_cd = 0.025 if j.cobra_phase == 2 else (0.036 if j.cobra_phase == 1 else 0.055)
+			j.lerx_cd = 0.055
 			var rv := right * (absf(j.wingtip_local.x) * 0.40)
-			var lsc := 0.72 if j.cobra_phase == 2 else (0.56 if j.cobra_phase == 1 else 0.40)
-			var ldur := 0.52 if j.cobra_phase != 0 else 0.30
-			vfx.spawn_smoke(j.pos - fwd * 1.6 + up * 1.1 - rv, 3, lsc, ldur, Vector3.ZERO, 0.95)
-			vfx.spawn_smoke(j.pos - fwd * 1.6 + up * 1.1 + rv, 3, lsc, ldur, Vector3.ZERO, 0.95)
-			if j.cobra_phase == 2:
-				var rv_in := right * (absf(j.wingtip_local.x) * 0.20)
-				vfx.spawn_smoke(j.pos + fwd * 1.2 + up * 1.4 - rv_in, 3, 0.58, 0.44, -up * 4.0, 0.90)
-				vfx.spawn_smoke(j.pos + fwd * 1.2 + up * 1.4 + rv_in, 3, 0.58, 0.44, -up * 4.0, 0.90)
+			vfx.spawn_smoke(j.pos - fwd * 1.6 + up * 1.1 - rv, 3, 0.40, 0.30, Vector3.ZERO, 0.95)
+			vfx.spawn_smoke(j.pos - fwd * 1.6 + up * 1.1 + rv, 3, 0.40, 0.30, Vector3.ZERO, 0.95)
 
 	j.pos += j.vel * dt
 	j.sync_euler_from_basis()
@@ -754,7 +605,6 @@ static func _check_ground_and_bounds(j: AircraftSpecs.Jet, home: Vector3, rwy_y:
 		var upright := j.up_vec().y > 0.72
 		var sink_rate := -j.vel.y
 		if on_home_rwy and j.gear_down and upright and j.pitch > -0.38 and sink_rate < 48.0 and j.speed < 285.0:
-			j.maneuver_mode = false; j.cobra_phase = 0
 			j.pos.y = rwy_y
 			j.state = "servicing"; j.service_prog = 0.0; j.apu_active = true
 			j.set_basis_from_euler(0.0, 0.0, 0.0)
@@ -763,7 +613,6 @@ static func _check_ground_and_bounds(j: AircraftSpecs.Jet, home: Vector3, rwy_y:
 			res["event"] = "landed"
 			return res
 		elif on_home_rwy and upright and j.pitch > -0.45 and j.speed < 375.0:
-			j.maneuver_mode = false; j.cobra_phase = 0
 			j.pos.y = rwy_y + 7.0
 			j.pitch = maxf(0.10, j.pitch + 0.14)
 			j.set_basis_from_euler(j.pitch, j.yaw, 0.0)

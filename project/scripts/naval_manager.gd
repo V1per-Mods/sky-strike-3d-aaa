@@ -508,6 +508,6 @@ func step_fleet(dt: float, vfx = null) -> void:
 					if float(sh["sink_smoke_cd"]) <= 0.0:
 						sh["sink_smoke_cd"] = 0.28
 						var sp2 := root.position + Vector3(randf_range(-8.0, 8.0), maxf(1.5, (1.0 - f) * 9.0), randf_range(-16.0, 16.0))
-						vfx.spawn_smoke(sp2, Color(0.09, 0.08, 0.08, 0.80), 8.5, 6.2, Vector3(0.0, 10.5, 0.0))
+						vfx.spawn_smoke(sp2, 2, 8.5, 6.2, Vector3(0.0, 10.5, 0.0), 1.4)
 			else:
 				root.visible = false

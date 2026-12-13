@@ -1,0 +1,200 @@
+{
+  "t80bvm": {
+    "turret_pivot": [
+      0.0,
+      1.3866,
+      0.0561
+    ],
+    "barrel_pivot": [
+      0.0,
+      0.242,
+      -1.3225
+    ],
+    "muzzle_offset": [
+      0.0,
+      0.0,
+      -5.0224
+    ],
+    "antenna_pos": [
+      -0.82,
+      1.0815,
+      0.72
+    ],
+    "dep_deg": -5.0,
+    "elev_deg": 15.0,
+    "width": 3.6,
+    "hull_length": 7.447,
+    "total_length": 9.962,
+    "height": 2.468,
+    "faces": {
+      "hull": 14612,
+      "turret": 2032,
+      "barrel": 728
+    }
+  },
+  "t84": {
+    "turret_pivot": [
+      0.0,
+      1.2445,
+      0.0843
+    ],
+    "barrel_pivot": [
+      0.0,
+      0.3478,
+      -1.3766
+    ],
+    "muzzle_offset": [
+      0.0,
+      0.0,
+      -4.3627
+    ],
+    "antenna_pos": [
+      -0.82,
+      1.2541,
+      0.72
+    ],
+    "dep_deg": -5.0,
+    "elev_deg": 15.0,
+    "width": 3.77,
+    "hull_length": 6.418,
+    "total_length": 8.814,
+    "height": 2.499,
+    "faces": {
+      "hull": 10731,
+      "turret": 3702,
+      "barrel": 338
+    }
+  },
+  "leo2a4": {
+    "turret_pivot": [
+      0.0,
+      0.8106,
+      0.2134
+    ],
+    "barrel_pivot": [
+      0.0,
+      1.2119,
+      -0.1063
+    ],
+    "muzzle_offset": [
+      0.0,
+      0.0,
+      -7.2766
+    ],
+    "antenna_pos": [
+      -0.82,
+      2.1493,
+      0.72
+    ],
+    "dep_deg": -9.0,
+    "elev_deg": 20.0,
+    "width": 3.7,
+    "hull_length": 7.982,
+    "total_length": 11.11,
+    "height": 2.96,
+    "faces": {
+      "hull": 9542,
+      "turret": 9465,
+      "barrel": 2022
+    }
+  },
+  "t90m": {
+    "turret_pivot": [
+      0.0,
+      1.3866,
+      0.0561
+    ],
+    "barrel_pivot": [
+      0.0,
+      0.242,
+      -1.3225
+    ],
+    "muzzle_offset": [
+      0.0,
+      0.0,
+      -5.0224
+    ],
+    "antenna_pos": [
+      -0.82,
+      2.805,
+      0.72
+    ],
+    "dep_deg": -6.0,
+    "elev_deg": 14.0,
+    "width": 3.6,
+    "hull_length": 7.553,
+    "total_length": 10.069,
+    "height": 3.205,
+    "faces": {
+      "hull": 14724,
+      "turret": 2056,
+      "barrel": 728
+    }
+  },
+  "t72b3": {
+    "turret_pivot": [
+      0.0,
+      1.3866,
+      0.0561
+    ],
+    "barrel_pivot": [
+      0.0,
+      0.242,
+      -1.3225
+    ],
+    "muzzle_offset": [
+      0.0,
+      0.0,
+      -5.0224
+    ],
+    "antenna_pos": [
+      -0.82,
+      2.76,
+      0.72
+    ],
+    "dep_deg": -6.0,
+    "elev_deg": 14.0,
+    "width": 3.6,
+    "hull_length": 8.498,
+    "total_length": 11.014,
+    "height": 3.07,
+    "faces": {
+      "hull": 14764,
+      "turret": 2056,
+      "barrel": 728
+    }
+  },
+  "t64bv": {
+    "turret_pivot": [
+      0.0,
+      1.2445,
+      0.0843
+    ],
+    "barrel_pivot": [
+      0.0,
+      0.3478,
+      -1.3766
+    ],
+    "muzzle_offset": [
+      0.0,
+      0.0,
+      -4.3627
+    ],
+    "antenna_pos": [
+      -0.82,
+      2.48,
+      0.72
+    ],
+    "dep_deg": -6.0,
+    "elev_deg": 14.0,
+    "width": 3.6,
+    "hull_length": 6.79,
+    "total_length": 8.925,
+    "height": 2.9,
+    "faces": {
+      "hull": 10927,
+      "turret": 3846,
+      "barrel": 338
+    }
+  }
+}

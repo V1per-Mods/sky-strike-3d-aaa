@@ -9,7 +9,7 @@ extends RefCounted
 # - Generates crisp cached high-res instrument & MFD / panoramic glass / Soviet
 #   analog steam-gauge / caution annunciator / side switch-console textures
 # - Live animation hooks: control stick pitch/roll, throttle quadrant, rudder
-#   pedals, dynamic master-caution / AB / LOCK / COBRA annunciator lamps!
+#   pedals, dynamic master-caution / AB / LOCK annunciator lamps!
 # ============================================================================
 
 static var _mesh_cache: Dictionary = {}
@@ -596,11 +596,12 @@ static func build_cockpit_interior(spec: Dictionary, rig: Dictionary, nose_col: 
 	_add_box(cp, Vector3(1.94, 0.10, 3.05), Vector3(0.0, -1.04, -0.38), Vector3.ZERO, m_glare)
 	_add_box(cp, Vector3(1.92, 0.94, 0.10), Vector3(0.0, -0.64, -1.72), Vector3(10.0, 0.0, 0.0), m_glare)
 	_add_box(cp, Vector3(1.92, 0.96, 0.10), Vector3(0.0, -0.60,  0.94), Vector3(-6.0, 0.0, 0.0), m_panel)
-	# Rear horizontal avionics deck behind pilot seat bridging flush to rear bulkhead & canopy sill!
+	# Rear horizontal avionics deck behind pilot seat bridging flush to rear bulkhead & canopy sill + lower skirt!
 	_add_box(cp, Vector3(1.88, 0.08, 0.72), Vector3(0.0, -0.26,  0.66), Vector3.ZERO, m_glare)
+	_add_box(cp, Vector3(1.88, 0.76, 0.10), Vector3(0.0, -0.64,  0.34), Vector3.ZERO, m_panel)
 	# Full-width instrument backing firewall + forward upper deck sealing nose-to-glare corners!
 	_add_box(cp, Vector3(1.82, 0.74, 0.08), Vector3(0.0, -0.64, -1.28), Vector3(-16.0, 0.0, 0.0), m_panel)
-	_add_box(cp, Vector3(1.80, 0.08, 0.62), Vector3(0.0, -0.365, -1.46), Vector3(6.0, 0.0, 0.0), m_glare)
+	_add_box(cp, Vector3(1.80, 0.08, 0.74), Vector3(0.0, -0.365, -1.52), Vector3(6.0, 0.0, 0.0), m_glare)
 	# Lower center pedestal / knee skirt
 	_add_box(cp, Vector3(0.36, 0.28, 0.14), Vector3(0.0, -0.86, -1.16), Vector3(-20.0, 0.0, 0.0), m_bezel)
 	# Sleek thin curved leather/carbon anti-glare shield sitting STRICTLY ABOVE the instruments (never occludes MFDs!)
@@ -711,7 +712,7 @@ static func build_cockpit_interior(spec: Dictionary, rig: Dictionary, nose_col: 
 			# Upper sun-visor hood over RP-22 CRT
 			_add_box(cp, Vector3(0.28, 0.02, 0.14), Vector3(0.32, -0.405, p_z + 0.09), Vector3(-8.0, -10.0, 0.0), m_glare)
 
-	# 5. Live Illuminated Master-Caution / AB / LOCK / COBRA Annunciator Lamps on Glare Lip!
+	# 5. Live Illuminated Master-Caution / AB / LOCK Annunciator Lamps on Glare Lip!
 	var make_lamp := func(x: float, c_col: Color) -> StandardMaterial3D:
 		var lm := StandardMaterial3D.new()
 		lm.albedo_color = c_col.darkened(0.65)
@@ -723,7 +724,6 @@ static func build_cockpit_interior(spec: Dictionary, rig: Dictionary, nose_col: 
 	var lamp_warn: StandardMaterial3D = make_lamp.call(-0.38, Color(1.0, 0.22, 0.14))
 	var lamp_lock: StandardMaterial3D = make_lamp.call(-0.28, Color(1.0, 0.46, 0.10))
 	var lamp_ab: StandardMaterial3D = make_lamp.call(0.28, Color(0.98, 0.72, 0.16))
-	var lamp_cobra: StandardMaterial3D = make_lamp.call(0.38, Color(1.0, 0.36, 0.08))
 
 	# 6. Authentic Holographic HUD Combiner Glass (ZERO opaque black dome blocking pilot view!)
 	var hud_m := _load_res("hud_su27")
@@ -877,7 +877,6 @@ static func build_cockpit_interior(spec: Dictionary, rig: Dictionary, nose_col: 
 		"lamp_warn": lamp_warn,
 		"lamp_lock": lamp_lock,
 		"lamp_ab": lamp_ab,
-		"lamp_cobra": lamp_cobra,
 	}
 
 
@@ -913,9 +912,6 @@ static func animate_cockpit(refs: Dictionary, j: AircraftSpecs.Jet, is_locked: b
 	var la: StandardMaterial3D = refs.get("lamp_ab", null)
 	if la != null:
 		la.emission_energy_multiplier = 4.4 if j.afterburner else (1.1 if j.throttle > 0.85 else 0.12)
-	var lc: StandardMaterial3D = refs.get("lamp_cobra", null)
-	if lc != null:
-		lc.emission_energy_multiplier = (5.2 * pulse) if j.cobra_phase != 0 else (2.6 if j.maneuver_mode else 0.10)
 
 
 # ============================================================================
@@ -1186,7 +1182,7 @@ static func _build_ext_dash_station(
 
 static func build_external_cockpit_interior(
 		tub: Node3D, spec: Dictionary, rig: Dictionary,
-		hws_rim: Array, hws_low: Array, roof_ys: Array, zs: Array) -> void:
+		hws_rim: Array, hws_low: Array, roof_ys: Array, zs: Array, deep_y: float = -999.0) -> void:
 	_ensure_unit_meshes()
 	var ac_id := String(spec.get("id", "su35"))
 	var faction := String(spec.get("faction", "RU"))
@@ -1200,8 +1196,29 @@ static func build_external_cockpit_interior(
 	var cy: float = float(sh.get("canopy_y", 0.20))
 	var floor_y: float = float(sh.get("canopy_floor_y", cy - 0.11))
 	var roof_y: float = float(sh.get("canopy_roof_y", cy + 0.45))
+	if deep_y < -500.0:
+		deep_y = floor_y - 0.35
+	var eff_floor_y := minf(floor_y, deep_y + 0.06)
 	var clen := maxf(0.8, cz1 - cz0)
-	var headroom := maxf(0.18, roof_y - floor_y)
+	var headroom := maxf(0.28, roof_y - eff_floor_y)
+
+	# Authentic 1:1 human-to-aircraft scale (normalized 20.0 OBJ length -> real length in meters)
+	var real_lengths := {
+		"yak130": 11.49, "gripen": 14.10, "mirage2000": 14.36, "mig21": 14.70,
+		"f16c": 15.06, "su25": 15.53, "f35": 15.67, "a10c": 16.26,
+		"mig29smt": 17.32, "mig29_ua": 17.32, "f22": 18.92, "f14d": 19.10,
+		"f15ex": 19.43, "su57": 20.10, "su35": 21.94, "su30sm": 21.94,
+		"su27sm": 21.94, "su27_ua": 21.94, "su24m": 22.53, "su24m_ua": 22.53,
+		"mig31bm": 22.62, "su34": 23.34,
+	}
+	var real_len: float = float(real_lengths.get(ac_id, 18.5))
+	var target_pilot_sc := clampf((20.0 / real_len) * 0.84, 0.72, 1.12)
+	var u_seat_ref := 0.42 if is_tandem else 0.56
+	var ref_roof := _sample_arr(roof_ys, u_seat_ref)
+	var ref_hw := _sample_arr(hws_rim, u_seat_ref)
+	var max_w_sc := (ref_hw * 1.92) / 0.64
+	var max_h_sc := maxf(0.45, (ref_roof - 0.055) - (deep_y + 0.04)) / 1.14
+	var pilot_sc := clampf(minf(target_pilot_sc, minf(max_w_sc, max_h_sc)), 0.62, 1.08)
 
 	# Container node for crisp exterior cockpit equipment
 	var det := Node3D.new()
@@ -1361,34 +1378,39 @@ static func build_external_cockpit_interior(
 	_ext_part(det, _u_box, Vector3(0.048, 0.008, 0.066), Vector3(hw_st * 0.22, floor_y + 0.065, z_seat - clen * 0.05), Vector3(8.0, -6.0, 0.0), m_knee, 110.0)
 
 	# ------------------------------------------------------------------
-	# 4. REAL 3D PILOT(S) + EJECTION SEAT(S) WITH HAZARD RAILS & PULL LOOPS!
+	# 4. REAL 3D PILOT(S) + EJECTION SEAT(S) AT 1:1 HUMAN SCALE!
 	# ------------------------------------------------------------------
-	var seats_u: Array = [0.42, 0.72] if is_tandem else [0.56]
+	var seats_u: Array = [0.42, 0.72] if is_tandem else [0.58]
 	for si in range(seats_u.size()):
 		var su: float = float(seats_u[si])
 		var sz := lerpf(z0_in, z1_in, su)
+		# Keep pilot legs/boots safely behind tapered forward nose wall
+		if not is_tandem and sz - 0.82 * pilot_sc < z0_in - 0.18:
+			sz = minf(z1_in - 0.35, z0_in - 0.18 + 0.82 * pilot_sc)
 		var sr_y := _sample_arr(roof_ys, su)
 		var shw := _sample_arr(hws_rim, su)
-		var avail_h := maxf(0.18, (sr_y - 0.085) - (floor_y - 0.05))
-		var sc := clampf(minf(avail_h / 1.18, (shw * 1.48) / 0.52), 0.22, 0.85)
+		var seat_w_cap := (shw * 1.92) / 0.64
+		var seat_h_cap := maxf(0.45, (sr_y - 0.055) - (deep_y + 0.04)) / 1.14
+		var sc := clampf(minf(pilot_sc, minf(seat_w_cap, seat_h_cap)), 0.60, 1.08)
+		var seat_base_y := maxf(deep_y + 0.03, (sr_y - 0.065) - 1.12 * sc)
 		var built_p := build_pilot_and_seat(faction, ac_id)
 		var p_root: Node3D = built_p["root"]
 		p_root.name = "RealPilotAndSeat_%d" % si
 		p_root.scale = Vector3(sc, sc, sc)
-		p_root.position = Vector3(0.0, floor_y - 0.05, sz)
+		p_root.position = Vector3(0.0, seat_base_y, sz)
 		tub.add_child(p_root)
 		# Crisp twin brushed-steel catapult rails + yellow-black EJECTION DANGER strips behind each seat!
-		var rail_h := clampf(avail_h * 0.76, 0.14, 0.54)
+		var rail_h := clampf(sc * 0.78, 0.24, maxf(0.24, (sr_y - 0.06) - seat_base_y))
 		for sx in [-1.0, 1.0]:
-			_ext_part(det, _u_box, Vector3(0.016, rail_h, 0.020), Vector3(sx * sc * 0.175, floor_y + rail_h * 0.42, sz + sc * 0.24), Vector3(-15.0, 0.0, 0.0), m_alu, 155.0)
-			_ext_part(det, _u_box, Vector3(0.012, rail_h * 0.36, 0.022), Vector3(sx * sc * 0.205, floor_y + rail_h * 0.68, sz + sc * 0.21), Vector3(-15.0, 0.0, 0.0), m_hazard, 145.0)
+			_ext_part(det, _u_box, Vector3(0.016, rail_h, 0.020), Vector3(sx * sc * 0.175, seat_base_y + rail_h * 0.44, sz + sc * 0.24), Vector3(-15.0, 0.0, 0.0), m_alu, 155.0)
+			_ext_part(det, _u_box, Vector3(0.012, rail_h * 0.36, 0.022), Vector3(sx * sc * 0.205, seat_base_y + rail_h * 0.70, sz + sc * 0.21), Vector3(-15.0, 0.0, 0.0), m_hazard, 145.0)
 			if is_ru:
 				# Iconic K-36DM twin telescopic headrest stabilization booms!
-				_ext_part(det, _u_cyl8, Vector3(0.008, sc * 0.26, 0.008), Vector3(sx * sc * 0.21, floor_y + rail_h * 0.92, sz + sc * 0.23), Vector3(48.0, 0.0, 0.0), m_chrome, 140.0)
+				_ext_part(det, _u_cyl8, Vector3(0.008, sc * 0.26, 0.008), Vector3(sx * sc * 0.21, seat_base_y + rail_h * 0.92, sz + sc * 0.23), Vector3(48.0, 0.0, 0.0), m_chrome, 140.0)
 		if ac_id == "f14d":
 			# Legendary GRU-7A yellow-black twin overhead face-curtain ejection pull loops!
 			for sx in [-1.0, 1.0]:
-				_ext_part(det, _u_box, Vector3(sc * 0.09, sc * 0.05, sc * 0.018), Vector3(sx * sc * 0.065, floor_y + rail_h * 0.96, sz + sc * 0.17), Vector3(-18.0, 0.0, sx * 12.0), m_hazard, 165.0)
+				_ext_part(det, _u_box, Vector3(sc * 0.09, sc * 0.05, sc * 0.018), Vector3(sx * sc * 0.065, seat_base_y + rail_h * 0.96, sz + sc * 0.17), Vector3(-18.0, 0.0, sx * 12.0), m_hazard, 165.0)
 
 	# Tandem rear station divider bulkhead + full RIO / WSO instrument console!
 	if is_tandem:

@@ -22,7 +22,6 @@ const ACTION_DEFS := [
 	["throttle_down",   "Тяга вниз (РУД −)",             "ТЯГА И МАНЁВРЫ",   KEY_CTRL,   KEY_MINUS],
 	["afterburner",     "Форсаж (вкл/выкл)",             "ТЯГА И МАНЁВРЫ",   KEY_R,      KEY_NONE],
 	["airbrake",        "Воздушный тормоз",              "ТЯГА И МАНЁВРЫ",   KEY_B,      KEY_NONE],
-	["cobra",           "Режим сверхманёвренности (Кобра)", "ТЯГА И МАНЁВРЫ", KEY_Z,      KEY_NONE],
 	["gear_toggle",     "Шасси (выпуск / уборка)",       "ТЯГА И МАНЁВРЫ",   KEY_G,      KEY_NONE],
 	["wing_sweep",      "Стреловидность крыла",          "ТЯГА И МАНЁВРЫ",   KEY_N,      KEY_NONE],
 	["autoland",        "Автопосадка ILS",               "ТЯГА И МАНЁВРЫ",   KEY_L,      KEY_NONE],

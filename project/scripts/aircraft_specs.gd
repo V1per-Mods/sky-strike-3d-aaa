@@ -41,89 +41,89 @@ const MISSILE_PROFILES := {
 		"boost_time": 2.4, "sust_time": 1.6, "boost_acc": 210.0, "sust_acc": 28.0, "launch_bonus": 185.0, "min_launch_spd": 560.0,
 		"max_spd": 1100.0, "min_spd": 230.0, "drag_k": 0.000145, "turn_rate": 6.4, "max_g": 48.0, "pn_gain": 4.6,
 		"prox_radius": 28.0, "dmg": 92.0, "life": 19.0, "lock_range": 13500.0, "seeker_fov": 0.78, "eccm": 0.82,
-		"loft": 0.0, "smoke_alpha": 0.45, "smoke_scale": 0.9, "mesh_scale": Vector3(1.04, 1.04, 1.08), "cooldown": 0.75},
+		"loft": 0.0, "smoke_alpha": 0.45, "smoke_scale": 0.9, "mesh_scale": Vector3(1.04, 1.04, 1.08), "cooldown": 0.75, "prop_type": "solid", "dry_frac": 0.64, "tvc_burn": true, "mach_drag_k": 0.96, "induced_k": 0.0052, "pitbull_m": 0.0, "aspect_ir": "all", "flare_irccm": 0.82, "dlz_ne_frac": 0.44},
 	"r73m":   {"slot": "ir", "label": "Р-73М (ИК)",  "guidance": "ir", "mass_kg": 110.0, "drag": 0.036,
 		"boost_time": 2.2, "sust_time": 1.4, "boost_acc": 195.0, "sust_acc": 22.0, "launch_bonus": 175.0, "min_launch_spd": 540.0,
 		"max_spd": 1040.0, "min_spd": 220.0, "drag_k": 0.000158, "turn_rate": 5.8, "max_g": 42.0, "pn_gain": 4.3,
 		"prox_radius": 27.0, "dmg": 88.0, "life": 17.5, "lock_range": 11800.0, "seeker_fov": 0.74, "eccm": 0.68,
-		"loft": 0.0, "smoke_alpha": 0.62, "smoke_scale": 1.0, "mesh_scale": Vector3(1.06, 1.06, 1.08), "cooldown": 0.82},
+		"loft": 0.0, "smoke_alpha": 0.62, "smoke_scale": 1.0, "mesh_scale": Vector3(1.06, 1.06, 1.08), "cooldown": 0.82, "prop_type": "solid", "dry_frac": 0.65, "tvc_burn": true, "mach_drag_k": 1.02, "induced_k": 0.0058, "pitbull_m": 0.0, "aspect_ir": "all", "flare_irccm": 0.68, "dlz_ne_frac": 0.38},
 	"r60m":   {"slot": "ir", "label": "Р-60М (ИК)",  "guidance": "ir", "mass_kg": 45.0, "drag": 0.022,
 		"boost_time": 1.6, "sust_time": 0.8, "boost_acc": 205.0, "sust_acc": 14.0, "launch_bonus": 160.0, "min_launch_spd": 500.0,
 		"max_spd": 940.0, "min_spd": 210.0, "drag_k": 0.000215, "turn_rate": 5.2, "max_g": 30.0, "pn_gain": 3.8,
 		"prox_radius": 22.0, "dmg": 68.0, "life": 12.0, "lock_range": 7400.0, "seeker_fov": 0.60, "eccm": 0.28,
-		"loft": 0.0, "smoke_alpha": 0.58, "smoke_scale": 0.72, "mesh_scale": Vector3(0.78, 0.78, 0.78), "cooldown": 0.62},
+		"loft": 0.0, "smoke_alpha": 0.58, "smoke_scale": 0.72, "mesh_scale": Vector3(0.78, 0.78, 0.78), "cooldown": 0.62, "prop_type": "solid", "dry_frac": 0.62, "tvc_burn": false, "mach_drag_k": 1.24, "induced_k": 0.0078, "pitbull_m": 0.0, "aspect_ir": "rear", "flare_irccm": 0.16, "dlz_ne_frac": 0.24},
 	"aim9x":  {"slot": "ir", "label": "AIM-9X (ИК)", "guidance": "ir", "mass_kg": 85.0, "drag": 0.028,
 		"boost_time": 2.5, "sust_time": 1.5, "boost_acc": 215.0, "sust_acc": 26.0, "launch_bonus": 190.0, "min_launch_spd": 560.0,
 		"max_spd": 1110.0, "min_spd": 230.0, "drag_k": 0.000140, "turn_rate": 6.8, "max_g": 50.0, "pn_gain": 4.8,
 		"prox_radius": 27.0, "dmg": 88.0, "life": 19.5, "lock_range": 14000.0, "seeker_fov": 0.82, "eccm": 0.86,
-		"loft": 0.0, "smoke_alpha": 0.24, "smoke_scale": 0.65, "mesh_scale": Vector3(0.96, 0.96, 1.02), "cooldown": 0.72},
+		"loft": 0.0, "smoke_alpha": 0.24, "smoke_scale": 0.65, "mesh_scale": Vector3(0.96, 0.96, 1.02), "cooldown": 0.72, "prop_type": "solid", "dry_frac": 0.63, "tvc_burn": true, "mach_drag_k": 0.92, "induced_k": 0.0046, "pitbull_m": 0.0, "aspect_ir": "all", "flare_irccm": 0.88, "dlz_ne_frac": 0.48},
 	"aim9m":  {"slot": "ir", "label": "AIM-9M (ИК)", "guidance": "ir", "mass_kg": 88.0, "drag": 0.030,
 		"boost_time": 2.3, "sust_time": 1.1, "boost_acc": 185.0, "sust_acc": 18.0, "launch_bonus": 170.0, "min_launch_spd": 530.0,
 		"max_spd": 1000.0, "min_spd": 220.0, "drag_k": 0.000168, "turn_rate": 4.9, "max_g": 32.0, "pn_gain": 4.0,
 		"prox_radius": 26.0, "dmg": 82.0, "life": 16.0, "lock_range": 10200.0, "seeker_fov": 0.58, "eccm": 0.58,
-		"loft": 0.0, "smoke_alpha": 0.22, "smoke_scale": 0.60, "mesh_scale": Vector3(0.96, 0.96, 1.00), "cooldown": 0.80},
+		"loft": 0.0, "smoke_alpha": 0.22, "smoke_scale": 0.60, "mesh_scale": Vector3(0.96, 0.96, 1.00), "cooldown": 0.80, "prop_type": "solid", "dry_frac": 0.66, "tvc_burn": false, "mach_drag_k": 1.08, "induced_k": 0.0066, "pitbull_m": 0.0, "aspect_ir": "all", "flare_irccm": 0.56, "dlz_ne_frac": 0.32},
 	"mica_ir":{"slot": "ir", "label": "MICA IR (ИК)", "guidance": "ir", "mass_kg": 112.0, "drag": 0.030,
 		"boost_time": 2.6, "sust_time": 2.2, "boost_acc": 215.0, "sust_acc": 32.0, "launch_bonus": 190.0, "min_launch_spd": 570.0,
 		"max_spd": 1160.0, "min_spd": 240.0, "drag_k": 0.000130, "turn_rate": 6.6, "max_g": 50.0, "pn_gain": 4.7,
 		"prox_radius": 28.0, "dmg": 92.0, "life": 22.0, "lock_range": 16500.0, "seeker_fov": 0.80, "eccm": 0.88,
-		"loft": 0.08, "smoke_alpha": 0.22, "smoke_scale": 0.65, "mesh_scale": Vector3(0.98, 0.98, 1.04), "cooldown": 0.74},
+		"loft": 0.08, "smoke_alpha": 0.22, "smoke_scale": 0.65, "mesh_scale": Vector3(0.98, 0.98, 1.04), "cooldown": 0.74, "prop_type": "dual_pulse", "dry_frac": 0.60, "tvc_burn": true, "mach_drag_k": 0.94, "induced_k": 0.0048, "pitbull_m": 0.0, "aspect_ir": "all", "flare_irccm": 0.88, "dlz_ne_frac": 0.46},
 	"irist_aam":{"slot": "ir", "label": "IRIS-T (ИК)", "guidance": "ir", "mass_kg": 87.0, "drag": 0.026,
 		"boost_time": 2.6, "sust_time": 1.8, "boost_acc": 220.0, "sust_acc": 28.0, "launch_bonus": 195.0, "min_launch_spd": 575.0,
 		"max_spd": 1150.0, "min_spd": 235.0, "drag_k": 0.000134, "turn_rate": 7.0, "max_g": 56.0, "pn_gain": 4.9,
 		"prox_radius": 28.0, "dmg": 90.0, "life": 21.0, "lock_range": 15500.0, "seeker_fov": 0.84, "eccm": 0.90,
-		"loft": 0.0, "smoke_alpha": 0.20, "smoke_scale": 0.60, "mesh_scale": Vector3(0.95, 0.95, 1.02), "cooldown": 0.70},
+		"loft": 0.0, "smoke_alpha": 0.20, "smoke_scale": 0.60, "mesh_scale": Vector3(0.95, 0.95, 1.02), "cooldown": 0.70, "prop_type": "solid", "dry_frac": 0.62, "tvc_burn": true, "mach_drag_k": 0.90, "induced_k": 0.0044, "pitbull_m": 0.0, "aspect_ir": "all", "flare_irccm": 0.91, "dlz_ne_frac": 0.50},
 
 	# --- Medium & Long-Range Radar Missiles (ARH Active Lofting & SARH Semi-Active!) ---
 	"r77m":   {"slot": "arh", "label": "Р-77М (АРГСН)",  "guidance": "arh", "mass_kg": 190.0, "drag": 0.048,
 		"boost_time": 3.4, "sust_time": 6.2, "boost_acc": 205.0, "sust_acc": 52.0, "launch_bonus": 230.0, "min_launch_spd": 680.0,
 		"max_spd": 1480.0, "min_spd": 310.0, "drag_k": 0.000072, "turn_rate": 4.5, "max_g": 38.0, "pn_gain": 4.6,
 		"prox_radius": 32.0, "dmg": 116.0, "life": 44.0, "lock_range": 36000.0, "seeker_fov": 0.62, "eccm": 0.78,
-		"loft": 0.28, "smoke_alpha": 0.32, "smoke_scale": 1.0, "mesh_scale": Vector3(1.06, 1.06, 1.12), "cooldown": 1.15},
+		"loft": 0.28, "smoke_alpha": 0.32, "smoke_scale": 1.0, "mesh_scale": Vector3(1.06, 1.06, 1.12), "cooldown": 1.15, "prop_type": "dual_pulse", "dry_frac": 0.58, "tvc_burn": false, "mach_drag_k": 0.92, "induced_k": 0.0054, "pitbull_m": 16000.0, "aspect_ir": "all", "flare_irccm": 0.78, "dlz_ne_frac": 0.42},
 	"r77_1":  {"slot": "arh", "label": "Р-77-1 (АРГСН)", "guidance": "arh", "mass_kg": 190.0, "drag": 0.054,
 		"boost_time": 3.1, "sust_time": 5.0, "boost_acc": 190.0, "sust_acc": 44.0, "launch_bonus": 215.0, "min_launch_spd": 660.0,
 		"max_spd": 1380.0, "min_spd": 300.0, "drag_k": 0.000086, "turn_rate": 4.1, "max_g": 33.0, "pn_gain": 4.3,
 		"prox_radius": 32.0, "dmg": 110.0, "life": 38.0, "lock_range": 29500.0, "seeker_fov": 0.58, "eccm": 0.68,
-		"loft": 0.24, "smoke_alpha": 0.48, "smoke_scale": 1.1, "mesh_scale": Vector3(1.06, 1.06, 1.10), "cooldown": 1.25},
+		"loft": 0.24, "smoke_alpha": 0.48, "smoke_scale": 1.1, "mesh_scale": Vector3(1.06, 1.06, 1.10), "cooldown": 1.25, "prop_type": "dual_pulse", "dry_frac": 0.60, "tvc_burn": false, "mach_drag_k": 1.00, "induced_k": 0.0062, "pitbull_m": 13500.0, "aspect_ir": "all", "flare_irccm": 0.68, "dlz_ne_frac": 0.34},
 	"r27er":  {"slot": "arh", "label": "Р-27ЭР (ПАРГСН)","guidance": "sarh", "mass_kg": 350.0, "drag": 0.078,
 		"boost_time": 4.2, "sust_time": 5.4, "boost_acc": 225.0, "sust_acc": 48.0, "launch_bonus": 240.0, "min_launch_spd": 700.0,
 		"max_spd": 1520.0, "min_spd": 320.0, "drag_k": 0.000090, "turn_rate": 3.4, "max_g": 24.0, "pn_gain": 4.1,
 		"prox_radius": 36.0, "dmg": 132.0, "life": 40.0, "lock_range": 31000.0, "seeker_fov": 0.54, "eccm": 0.54,
-		"loft": 0.16, "smoke_alpha": 0.90, "smoke_scale": 1.55, "mesh_scale": Vector3(1.22, 1.22, 1.38), "cooldown": 1.45},
+		"loft": 0.16, "smoke_alpha": 0.90, "smoke_scale": 1.55, "mesh_scale": Vector3(1.22, 1.22, 1.38), "cooldown": 1.45, "prop_type": "solid", "dry_frac": 0.62, "tvc_burn": false, "mach_drag_k": 1.06, "induced_k": 0.0074, "pitbull_m": 0.0, "aspect_ir": "all", "flare_irccm": 0.54, "dlz_ne_frac": 0.28},
 	"r3r":    {"slot": "arh", "label": "Р-3Р (ПАРГСН)",  "guidance": "sarh", "mass_kg": 84.0, "drag": 0.036,
 		"boost_time": 2.1, "sust_time": 1.0, "boost_acc": 165.0, "sust_acc": 16.0, "launch_bonus": 165.0, "min_launch_spd": 540.0,
 		"max_spd": 960.0, "min_spd": 240.0, "drag_k": 0.000180, "turn_rate": 2.4, "max_g": 14.0, "pn_gain": 3.2,
 		"prox_radius": 24.0, "dmg": 78.0, "life": 18.0, "lock_range": 12000.0, "seeker_fov": 0.44, "eccm": 0.25,
-		"loft": 0.0, "smoke_alpha": 0.85, "smoke_scale": 1.15, "mesh_scale": Vector3(0.92, 0.92, 0.98), "cooldown": 1.10},
+		"loft": 0.0, "smoke_alpha": 0.85, "smoke_scale": 1.15, "mesh_scale": Vector3(0.92, 0.92, 0.98), "cooldown": 1.10, "prop_type": "solid", "dry_frac": 0.68, "tvc_burn": false, "mach_drag_k": 1.35, "induced_k": 0.0095, "pitbull_m": 0.0, "aspect_ir": "all", "flare_irccm": 0.25, "dlz_ne_frac": 0.20},
 	"aim120d":{"slot": "arh", "label": "AIM-120D (АРГСН)","guidance": "arh", "mass_kg": 162.0, "drag": 0.044,
 		"boost_time": 3.5, "sust_time": 6.6, "boost_acc": 200.0, "sust_acc": 54.0, "launch_bonus": 225.0, "min_launch_spd": 680.0,
 		"max_spd": 1490.0, "min_spd": 310.0, "drag_k": 0.000068, "turn_rate": 4.4, "max_g": 36.0, "pn_gain": 4.6,
 		"prox_radius": 32.0, "dmg": 112.0, "life": 46.0, "lock_range": 38000.0, "seeker_fov": 0.62, "eccm": 0.80,
-		"loft": 0.30, "smoke_alpha": 0.26, "smoke_scale": 0.85, "mesh_scale": Vector3(1.02, 1.02, 1.10), "cooldown": 1.15},
+		"loft": 0.30, "smoke_alpha": 0.26, "smoke_scale": 0.85, "mesh_scale": Vector3(1.02, 1.02, 1.10), "cooldown": 1.15, "prop_type": "dual_pulse", "dry_frac": 0.57, "tvc_burn": false, "mach_drag_k": 0.90, "induced_k": 0.0052, "pitbull_m": 16500.0, "aspect_ir": "all", "flare_irccm": 0.80, "dlz_ne_frac": 0.43},
 	"aim120c":{"slot": "arh", "label": "AIM-120C-7 (АРГСН)","guidance": "arh", "mass_kg": 156.0, "drag": 0.046,
 		"boost_time": 3.1, "sust_time": 5.2, "boost_acc": 192.0, "sust_acc": 45.0, "launch_bonus": 215.0, "min_launch_spd": 660.0,
 		"max_spd": 1400.0, "min_spd": 300.0, "drag_k": 0.000080, "turn_rate": 4.1, "max_g": 32.0, "pn_gain": 4.4,
 		"prox_radius": 31.0, "dmg": 108.0, "life": 40.0, "lock_range": 31000.0, "seeker_fov": 0.60, "eccm": 0.72,
-		"loft": 0.26, "smoke_alpha": 0.28, "smoke_scale": 0.85, "mesh_scale": Vector3(1.00, 1.00, 1.08), "cooldown": 1.20},
+		"loft": 0.26, "smoke_alpha": 0.28, "smoke_scale": 0.85, "mesh_scale": Vector3(1.00, 1.00, 1.08), "cooldown": 1.20, "prop_type": "dual_pulse", "dry_frac": 0.60, "tvc_burn": false, "mach_drag_k": 0.96, "induced_k": 0.0060, "pitbull_m": 13500.0, "aspect_ir": "all", "flare_irccm": 0.72, "dlz_ne_frac": 0.35},
 	"aim54c": {"slot": "arh", "label": "AIM-54C Phoenix", "guidance": "arh", "mass_kg": 465.0, "drag": 0.095,
 		"boost_time": 6.2, "sust_time": 11.0, "boost_acc": 195.0, "sust_acc": 58.0, "launch_bonus": 235.0, "min_launch_spd": 720.0,
 		"max_spd": 1680.0, "min_spd": 340.0, "drag_k": 0.000056, "turn_rate": 2.7, "max_g": 18.0, "pn_gain": 4.0,
 		"prox_radius": 46.0, "dmg": 168.0, "life": 58.0, "lock_range": 48000.0, "seeker_fov": 0.56, "eccm": 0.62,
-		"loft": 0.42, "smoke_alpha": 0.82, "smoke_scale": 1.75, "mesh_scale": Vector3(1.42, 1.42, 1.32), "cooldown": 1.65},
+		"loft": 0.42, "smoke_alpha": 0.82, "smoke_scale": 1.75, "mesh_scale": Vector3(1.42, 1.42, 1.32), "cooldown": 1.65, "prop_type": "solid", "dry_frac": 0.56, "tvc_burn": false, "mach_drag_k": 1.04, "induced_k": 0.0082, "pitbull_m": 18000.0, "aspect_ir": "all", "flare_irccm": 0.62, "dlz_ne_frac": 0.30},
 	"mica_em":{"slot": "arh", "label": "MICA EM (АРГСН)", "guidance": "arh", "mass_kg": 112.0, "drag": 0.036,
 		"boost_time": 3.0, "sust_time": 4.8, "boost_acc": 205.0, "sust_acc": 46.0, "launch_bonus": 215.0, "min_launch_spd": 650.0,
 		"max_spd": 1390.0, "min_spd": 285.0, "drag_k": 0.000084, "turn_rate": 5.2, "max_g": 44.0, "pn_gain": 4.6,
 		"prox_radius": 30.0, "dmg": 106.0, "life": 36.0, "lock_range": 30000.0, "seeker_fov": 0.66, "eccm": 0.82,
-		"loft": 0.24, "smoke_alpha": 0.24, "smoke_scale": 0.78, "mesh_scale": Vector3(0.98, 0.98, 1.06), "cooldown": 1.05},
+		"loft": 0.24, "smoke_alpha": 0.24, "smoke_scale": 0.78, "mesh_scale": Vector3(0.98, 0.98, 1.06), "cooldown": 1.05, "prop_type": "dual_pulse", "dry_frac": 0.60, "tvc_burn": true, "mach_drag_k": 0.94, "induced_k": 0.0050, "pitbull_m": 11500.0, "aspect_ir": "all", "flare_irccm": 0.82, "dlz_ne_frac": 0.40},
 	"meteor": {"slot": "arh", "label": "MBDA Meteor (ПВРД)", "guidance": "arh", "mass_kg": 190.0, "drag": 0.044,
 		"boost_time": 3.4, "sust_time": 11.5, "boost_acc": 215.0, "sust_acc": 68.0, "launch_bonus": 235.0, "min_launch_spd": 710.0,
 		"max_spd": 1640.0, "min_spd": 360.0, "drag_k": 0.000054, "turn_rate": 4.6, "max_g": 38.0, "pn_gain": 4.8,
 		"prox_radius": 34.0, "dmg": 122.0, "life": 54.0, "lock_range": 46000.0, "seeker_fov": 0.64, "eccm": 0.86,
-		"loft": 0.34, "smoke_alpha": 0.20, "smoke_scale": 0.82, "mesh_scale": Vector3(1.04, 1.04, 1.14), "cooldown": 1.15},
+		"loft": 0.34, "smoke_alpha": 0.20, "smoke_scale": 0.82, "mesh_scale": Vector3(1.04, 1.04, 1.14), "cooldown": 1.15, "prop_type": "ramjet", "dry_frac": 0.66, "tvc_burn": false, "mach_drag_k": 0.88, "induced_k": 0.0046, "pitbull_m": 17000.0, "aspect_ir": "all", "flare_irccm": 0.86, "dlz_ne_frac": 0.58},
 	"r37m":   {"slot": "arh", "label": "Р-37М (Гиперзв.)", "guidance": "arh", "mass_kg": 510.0, "drag": 0.098,
 		"boost_time": 6.4, "sust_time": 13.0, "boost_acc": 230.0, "sust_acc": 72.0, "launch_bonus": 265.0, "min_launch_spd": 780.0,
 		"max_spd": 1920.0, "min_spd": 380.0, "drag_k": 0.000048, "turn_rate": 2.9, "max_g": 22.0, "pn_gain": 4.3,
 		"prox_radius": 48.0, "dmg": 182.0, "life": 64.0, "lock_range": 56000.0, "seeker_fov": 0.56, "eccm": 0.76,
-		"loft": 0.44, "smoke_alpha": 0.78, "smoke_scale": 1.65, "mesh_scale": Vector3(1.36, 1.36, 1.40), "cooldown": 1.65},
+		"loft": 0.44, "smoke_alpha": 0.78, "smoke_scale": 1.65, "mesh_scale": Vector3(1.36, 1.36, 1.40), "cooldown": 1.65, "prop_type": "dual_pulse", "dry_frac": 0.55, "tvc_burn": false, "mach_drag_k": 0.96, "induced_k": 0.0076, "pitbull_m": 19000.0, "aspect_ir": "all", "flare_irccm": 0.76, "dlz_ne_frac": 0.38},
 }
 
 # Authentic per-bomb aerodynamic & blast profiles (realistic air drag, glide fin lift & crater size!)
@@ -137,7 +137,7 @@ const BOMB_PROFILES := {
 	"gbu24":    {"guided": true,  "mass_kg": 1050.0,"drag_k": 0.00013, "glide_lift": 0.62, "blast_r": 330.0, "dmg": 410.0, "scale": Vector3(1.34, 1.34, 1.40), "fx_scale": 2.40},
 	"aasm250":  {"guided": true,  "mass_kg": 340.0, "drag_k": 0.00015, "glide_lift": 0.64, "blast_r": 195.0, "dmg": 240.0, "scale": Vector3(0.94, 0.94, 0.98), "fx_scale": 1.42},
 	"kab1500l": {"guided": true,  "mass_kg": 1525.0,"drag_k": 0.00012, "glide_lift": 0.56, "blast_r": 385.0, "dmg": 485.0, "scale": Vector3(1.34, 1.34, 1.40), "fx_scale": 2.65},
-	"storm_shadow":{"guided": true,"mass_kg": 1300.0,"drag_k": 0.00010, "glide_lift": 0.76, "blast_r": 365.0, "dmg": 465.0, "scale": Vector3(1.22, 1.18, 1.46), "fx_scale": 2.55},
+	"storm_shadow":{"guided": true, "cruise_missile": true, "cruise_spd": 295.0, "tercom_agl": 44.0, "popup_dist": 1150.0, "popup_agl": 255.0, "mass_kg": 1300.0,"drag_k": 0.00009, "glide_lift": 0.80, "blast_r": 385.0, "dmg": 485.0, "scale": Vector3(1.22, 1.18, 1.46), "fx_scale": 2.75},
 	"fab500":   {"guided": false, "mass_kg": 500.0, "drag_k": 0.00028, "glide_lift": 0.0,  "blast_r": 230.0, "dmg": 270.0, "scale": Vector3(1.08, 1.08, 1.08), "fx_scale": 1.65},
 	"fab250":   {"guided": false, "mass_kg": 250.0, "drag_k": 0.00033, "glide_lift": 0.0,  "blast_r": 165.0, "dmg": 185.0, "scale": Vector3(0.86, 0.86, 0.88), "fx_scale": 1.22},
 	"mk82":     {"guided": false, "mass_kg": 227.0, "drag_k": 0.00026, "glide_lift": 0.0,  "blast_r": 160.0, "dmg": 180.0, "scale": Vector3(0.85, 0.85, 0.92), "fx_scale": 1.20},
@@ -162,77 +162,77 @@ const DATA := {
 	"RU": [
 		{"id": "su57", "faction": "RU", "name": "Су-57", "role": "ВКС РФ · 5-е пок. · УВТ",
 		 "mesh": "res://assets/models/t50.obj", "has_chute": true, "internal_bay": true, "tvc": true,
-		 "empty_mass": 18500.0, "cobra_tier": 2, "cobra_aoa": 122.0, "max_g": 10.5, "cd0": 0.016, "cl_slope": 4.7,
+		 "empty_mass": 18500.0, "max_g": 10.5, "cd0": 0.016, "cl_slope": 4.7,
 		 "max_spd": 510.0, "min_spd": 160.0, "kmh": 2440, "turn": 1.52, "roll_rate": 2.90, "hp": 165.0, "stealth": 0.50, "rmul": 1.28,
 		 "dmg": 24.0, "flares": 64, "gun_id": "gsh30_1", "ir_id": "r74m2", "arh_id": "r77m", "kab_id": "kab500s", "fab_id": "fab500",
 		 "wpns": ["ГШ-30-1", "Р-74М2 (ИК)", "Р-77М (АРГСН)", "КАБ-500С", "—"], "ammo": [2, 4, 2, 0]},
 
 		{"id": "su35", "faction": "RU", "name": "Су-35С", "role": "ВКС РФ · 4++ · 12 точек · УВТ",
 		 "mesh": "res://assets/models/su37.obj", "has_chute": true, "tvc": true,
-		 "empty_mass": 18400.0, "cobra_tier": 2, "cobra_aoa": 125.0, "max_g": 10.8, "cd0": 0.019, "cl_slope": 4.9,
+		 "empty_mass": 18400.0, "max_g": 10.8, "cd0": 0.019, "cl_slope": 4.9,
 		 "max_spd": 495.0, "min_spd": 156.0, "kmh": 2400, "turn": 1.62, "roll_rate": 2.98, "hp": 170.0, "stealth": 0.94, "rmul": 1.22,
 		 "dmg": 24.0, "flares": 72, "gun_id": "gsh30_1", "ir_id": "r73m", "arh_id": "r77_1", "kab_id": "kab500kr", "fab_id": "fab500",
 		 "wpns": ["ГШ-30-1", "Р-73М (ИК)", "Р-77-1 (АРГСН)", "КАБ-500Кр", "ФАБ-500"], "ammo": [4, 6, 2, 2]},
 
 		{"id": "su34", "faction": "RU", "name": "Су-34", "role": "ВКС РФ · Фронтовой бомбардировщик",
 		 "mesh": "res://assets/models/su34.obj", "has_chute": true, "is_bomber": true,
-		 "empty_mass": 22500.0, "cobra_tier": 1, "cobra_aoa": 84.0, "max_g": 8.4, "cd0": 0.022, "cl_slope": 4.6,
+		 "empty_mass": 22500.0, "max_g": 8.4, "cd0": 0.022, "cl_slope": 4.6,
 		 "max_spd": 470.0, "min_spd": 152.0, "kmh": 1900, "turn": 1.32, "roll_rate": 2.48, "hp": 265.0, "stealth": 1.02, "rmul": 1.18,
 		 "dmg": 24.0, "flares": 96, "gun_id": "gsh30_1", "ir_id": "r73m", "arh_id": "r77_1", "kab_id": "kab1500l", "fab_id": "fab500",
 		 "wpns": ["ГШ-30-1", "Р-73М (ИК)", "Р-77-1 (АРГСН)", "КАБ-1500Л", "ФАБ-500"], "ammo": [2, 2, 4, 6]},
 
 		{"id": "su30sm", "faction": "RU", "name": "Су-30СМ", "role": "ВКС РФ · Многоцел. 4+ · ПГО · УВТ",
 		 "mesh": "res://assets/models/su37.obj", "has_chute": true, "tvc": true,
-		 "empty_mass": 18800.0, "cobra_tier": 2, "cobra_aoa": 122.0, "max_g": 10.4, "cd0": 0.020, "cl_slope": 4.85,
+		 "empty_mass": 18800.0, "max_g": 10.4, "cd0": 0.020, "cl_slope": 4.85,
 		 "max_spd": 488.0, "min_spd": 155.0, "kmh": 2125, "turn": 1.58, "roll_rate": 2.92, "hp": 182.0, "stealth": 0.98, "rmul": 1.18,
 		 "dmg": 24.0, "flares": 76, "gun_id": "gsh30_1", "ir_id": "r73m", "arh_id": "r77_1", "kab_id": "kab500kr", "fab_id": "fab500",
 		 "wpns": ["ГШ-30-1", "Р-73М (ИК)", "Р-77-1 (АРГСН)", "КАБ-500Кр", "ФАБ-500"], "ammo": [4, 4, 4, 2]},
 
 		{"id": "su27sm", "faction": "RU", "name": "Су-27СМ", "role": "ВКС РФ · Тяж. истреб. · 10 точек",
 		 "mesh": "res://assets/models/su27.obj", "has_chute": true,
-		 "empty_mass": 16400.0, "cobra_tier": 2, "cobra_aoa": 121.0, "max_g": 10.0, "cd0": 0.020, "cl_slope": 4.8,
+		 "empty_mass": 16400.0, "max_g": 10.0, "cd0": 0.020, "cl_slope": 4.8,
 		 "max_spd": 490.0, "min_spd": 156.0, "kmh": 2430, "turn": 1.56, "roll_rate": 2.86, "hp": 168.0, "stealth": 1.04, "rmul": 1.12,
 		 "dmg": 24.0, "flares": 64, "gun_id": "gsh30_1", "ir_id": "r73m", "arh_id": "r27er", "kab_id": "kab500kr", "fab_id": "fab500",
 		 "wpns": ["ГШ-30-1", "Р-73М (ИК)", "Р-27ЭР (ПАРГСН)", "КАБ-500Кр", "ФАБ-500"], "ammo": [4, 4, 2, 2]},
 
 		{"id": "su24m", "faction": "RU", "name": "Су-24М", "role": "ВКС РФ · Фронтовой ударный · УМПК",
 		 "mesh": "res://assets/models/su24m.obj", "has_chute": true, "is_bomber": true,
-		 "empty_mass": 22300.0, "cobra_tier": 0, "cobra_aoa": 0.0, "max_g": 7.6, "cd0": 0.024, "cl_slope": 4.4,
+		 "empty_mass": 22300.0, "max_g": 7.6, "cd0": 0.024, "cl_slope": 4.4,
 		 "max_spd": 456.0, "min_spd": 150.0, "kmh": 1700, "turn": 1.24, "roll_rate": 2.32, "hp": 255.0, "stealth": 1.06, "rmul": 0.96,
 		 "dmg": 16.0, "flares": 96, "gun_id": "gsh6_23", "ir_id": "r60m", "arh_id": "r77_1", "kab_id": "kab1500l", "fab_id": "fab500",
 		 "wpns": ["ГШ-6-23М", "Р-60М (ИК)", "—", "КАБ-1500Л", "ФАБ-500"], "ammo": [2, 0, 4, 6]},
 
 		{"id": "mig31bm", "faction": "RU", "name": "МиГ-31БМ", "role": "ВКС РФ · Перехватчик 3000 км/ч · Р-37М",
 		 "mesh": "res://assets/models/mig31.obj", "has_chute": true, "long_range_msl": true,
-		 "empty_mass": 21820.0, "cobra_tier": 0, "cobra_aoa": 0.0, "max_g": 7.8, "cd0": 0.019, "cl_slope": 4.1,
+		 "empty_mass": 21820.0, "max_g": 7.8, "cd0": 0.019, "cl_slope": 4.1,
 		 "max_spd": 565.0, "min_spd": 180.0, "kmh": 3000, "turn": 1.18, "roll_rate": 2.28, "hp": 210.0, "stealth": 1.12, "rmul": 1.62,
 		 "dmg": 16.0, "flares": 64, "gun_id": "gsh6_23", "ir_id": "r73m", "arh_id": "r37m", "kab_id": "kab500kr", "fab_id": "fab500",
 		 "wpns": ["ГШ-6-23М", "Р-73М (ИК)", "Р-37М (Гиперзв.)", "—", "—"], "ammo": [2, 4, 0, 0]},
 
 		{"id": "mig29smt", "faction": "RU", "name": "МиГ-29СМТ", "role": "ВКС РФ · Фронтовой истреб. · 6 пилонов",
 		 "mesh": "res://assets/models/mig29.obj", "has_chute": true,
-		 "empty_mass": 11600.0, "cobra_tier": 2, "cobra_aoa": 112.0, "max_g": 10.2, "cd0": 0.021, "cl_slope": 4.7,
+		 "empty_mass": 11600.0, "max_g": 10.2, "cd0": 0.021, "cl_slope": 4.7,
 		 "max_spd": 482.0, "min_spd": 154.0, "kmh": 2400, "turn": 1.58, "roll_rate": 3.18, "hp": 150.0, "stealth": 0.90, "rmul": 1.04,
 		 "dmg": 24.0, "flares": 60, "gun_id": "gsh30_1", "ir_id": "r73m", "arh_id": "r77_1", "kab_id": "kab500kr", "fab_id": "fab500",
 		 "wpns": ["ГШ-30-1", "Р-73М (ИК)", "Р-77-1 (АРГСН)", "КАБ-500Кр", "ФАБ-500"], "ammo": [2, 2, 2, 2]},
 
 		{"id": "mig21", "faction": "RU", "name": "МиГ-21бис", "role": "ВКС РФ · Лёгкий сверхзв. · 4 пилона",
 		 "mesh": "res://assets/models/mig21.obj", "has_chute": true,
-		 "empty_mass": 5850.0, "cobra_tier": 1, "cobra_aoa": 88.0, "max_g": 9.2, "cd0": 0.022, "cl_slope": 4.1,
+		 "empty_mass": 5850.0, "max_g": 9.2, "cd0": 0.022, "cl_slope": 4.1,
 		 "max_spd": 468.0, "min_spd": 174.0, "kmh": 2175, "turn": 1.44, "roll_rate": 3.45, "hp": 130.0, "stealth": 0.88, "rmul": 0.86,
 		 "dmg": 17.0, "flares": 40, "gun_id": "gsh23", "ir_id": "r60m", "arh_id": "r3r", "kab_id": "kab500l", "fab_id": "fab250",
 		 "wpns": ["ГШ-23Л", "Р-60М (ИК)", "Р-3Р (ПАРГСН)", "—", "ФАБ-250"], "ammo": [4, 2, 0, 2]},
 
 		{"id": "su25", "faction": "RU", "name": "Су-25СМ", "role": "ВКС РФ · Штурмовик · ГШ-30-2",
 		 "mesh": "res://assets/models/su25.obj", "has_chute": true, "is_bomber": true,
-		 "empty_mass": 9800.0, "cobra_tier": 0, "cobra_aoa": 0.0, "max_g": 7.4, "cd0": 0.029, "cl_slope": 4.5,
+		 "empty_mass": 9800.0, "max_g": 7.4, "cd0": 0.029, "cl_slope": 4.5,
 		 "max_spd": 362.0, "min_spd": 134.0, "kmh": 975, "turn": 1.32, "roll_rate": 2.35, "hp": 290.0, "stealth": 1.00, "rmul": 0.82,
 		 "dmg": 28.0, "flares": 128, "gun_id": "gsh30_2", "ir_id": "r73m", "arh_id": "r77_1", "kab_id": "kab500l", "fab_id": "fab500",
 		 "wpns": ["ГШ-30-2", "Р-73М (ИК)", "—", "КАБ-500Л", "ФАБ-500"], "ammo": [2, 0, 4, 8]},
 
 		{"id": "yak130", "faction": "RU", "name": "Як-130", "role": "ВКС РФ · Лёгкий штурмовик · 6 пилонов",
 		 "mesh": "res://assets/models/yak130.obj", "has_chute": false, "is_bomber": true,
-		 "empty_mass": 4600.0, "cobra_tier": 1, "cobra_aoa": 85.0, "max_g": 8.4, "cd0": 0.025, "cl_slope": 4.7,
+		 "empty_mass": 4600.0, "max_g": 8.4, "cd0": 0.025, "cl_slope": 4.7,
 		 "max_spd": 374.0, "min_spd": 124.0, "kmh": 1060, "turn": 1.50, "roll_rate": 2.95, "hp": 175.0, "stealth": 0.86, "rmul": 0.84,
 		 "dmg": 17.0, "flares": 64, "gun_id": "gsh23", "ir_id": "r73m", "arh_id": "r77_1", "kab_id": "kab500l", "fab_id": "fab250",
 		 "wpns": ["ГШ-23Л", "Р-73М (ИК)", "—", "КАБ-500Л", "ФАБ-250"], "ammo": [2, 0, 2, 4]},
@@ -240,80 +240,80 @@ const DATA := {
 	"US": [
 		{"id": "f22", "faction": "US", "name": "F-22A Raptor", "role": "ВВС США · 5-е пок. · УВТ",
 		 "mesh": "res://assets/models/f22.obj", "has_chute": false, "internal_bay": true, "tvc": true,
-		 "empty_mass": 19700.0, "cobra_tier": 2, "cobra_aoa": 119.0, "max_g": 10.6, "cd0": 0.016, "cl_slope": 4.7,
+		 "empty_mass": 19700.0, "max_g": 10.6, "cd0": 0.016, "cl_slope": 4.7,
 		 "max_spd": 514.0, "min_spd": 162.0, "kmh": 2410, "turn": 1.54, "roll_rate": 3.05, "hp": 164.0, "stealth": 0.46, "rmul": 1.30,
 		 "dmg": 13.5, "flares": 64, "gun_id": "vulcan", "ir_id": "aim9x", "arh_id": "aim120d", "kab_id": "gbu32", "fab_id": "mk82",
 		 "wpns": ["M61A2 Vulcan", "AIM-9X (ИК)", "AIM-120D (АРГСН)", "GBU-32 JDAM", "—"], "ammo": [2, 6, 2, 0]},
 
 		{"id": "f35", "faction": "US", "name": "F-35A Lightning II", "role": "ВВС США · 5-е пок. · Ударный стелс",
 		 "mesh": "res://assets/models/f35.obj", "has_chute": false, "internal_bay": true,
-		 "empty_mass": 13300.0, "cobra_tier": 1, "cobra_aoa": 96.0, "max_g": 9.4, "cd0": 0.018, "cl_slope": 4.3,
+		 "empty_mass": 13300.0, "max_g": 9.4, "cd0": 0.018, "cl_slope": 4.3,
 		 "max_spd": 468.0, "min_spd": 160.0, "kmh": 1960, "turn": 1.38, "roll_rate": 2.78, "hp": 168.0, "stealth": 0.52, "rmul": 1.24,
 		 "dmg": 20.0, "flares": 64, "gun_id": "gau22", "ir_id": "aim9x", "arh_id": "aim120c", "kab_id": "gbu31", "fab_id": "mk82",
 		 "wpns": ["GAU-22/A", "AIM-9X (ИК)", "AIM-120C-7", "GBU-31 JDAM", "—"], "ammo": [2, 4, 2, 0]},
 
 		{"id": "f15ex", "faction": "US", "name": "F-15EX Eagle II", "role": "ВВС США · Тяж. ударный · CFT",
 		 "mesh": "res://assets/models/f15.obj", "has_chute": false,
-		 "empty_mass": 14800.0, "cobra_tier": 1, "cobra_aoa": 94.0, "max_g": 9.4, "cd0": 0.019, "cl_slope": 4.4,
+		 "empty_mass": 14800.0, "max_g": 9.4, "cd0": 0.019, "cl_slope": 4.4,
 		 "max_spd": 528.0, "min_spd": 168.0, "kmh": 2655, "turn": 1.36, "roll_rate": 2.76, "hp": 198.0, "stealth": 1.04, "rmul": 1.28,
 		 "dmg": 13.5, "flares": 80, "gun_id": "vulcan", "ir_id": "aim9x", "arh_id": "aim120d", "kab_id": "gbu31", "fab_id": "mk82",
 		 "wpns": ["M61A1 Vulcan", "AIM-9X (ИК)", "AIM-120D (АРГСН)", "GBU-31 JDAM", "Mk-82"], "ammo": [4, 8, 2, 4]},
 
 		{"id": "f14d", "faction": "US", "name": "F-14D Tomcat", "role": "ВМС США · Изм. крыло · 6× Phoenix",
 		 "mesh": "res://assets/models/f14.obj", "has_chute": false, "swing_wings": "f14", "long_range_msl": true,
-		 "empty_mass": 19800.0, "cobra_tier": 1, "cobra_aoa": 92.0, "max_g": 9.0, "cd0": 0.020, "cl_slope": 4.3,
+		 "empty_mass": 19800.0, "max_g": 9.0, "cd0": 0.020, "cl_slope": 4.3,
 		 "max_spd": 532.0, "min_spd": 158.0, "kmh": 2485, "turn": 1.44, "roll_rate": 2.68, "hp": 186.0, "stealth": 1.06, "rmul": 1.52,
 		 "dmg": 13.5, "flares": 64, "gun_id": "vulcan", "ir_id": "aim9m", "arh_id": "aim54c", "kab_id": "gbu24", "fab_id": "mk82",
 		 "wpns": ["M61A1 Vulcan", "AIM-9M (ИК)", "AIM-54C Phoenix", "GBU-24 Paveway", "—"], "ammo": [2, 6, 2, 0]},
 
 		{"id": "a10c", "faction": "US", "name": "A-10C Thunderbolt II", "role": "ВВС США · Штурмовик · GAU-8 30мм",
 		 "mesh": "res://assets/models/a10.obj", "has_chute": false, "is_bomber": true,
-		 "empty_mass": 11300.0, "cobra_tier": 0, "cobra_aoa": 0.0, "max_g": 7.4, "cd0": 0.031, "cl_slope": 4.7,
+		 "empty_mass": 11300.0, "max_g": 7.4, "cd0": 0.031, "cl_slope": 4.7,
 		 "max_spd": 350.0, "min_spd": 128.0, "kmh": 830, "turn": 1.38, "roll_rate": 2.28, "hp": 300.0, "stealth": 1.04, "rmul": 0.80,
 		 "dmg": 26.0, "flares": 144, "gun_id": "gau8", "ir_id": "aim9m", "arh_id": "aim120c", "kab_id": "gbu38", "fab_id": "mk82",
 		 "wpns": ["GAU-8 Avenger", "AIM-9M (ИК)", "—", "GBU-38 JDAM", "Mk-82"], "ammo": [2, 0, 6, 10]},
 
 		{"id": "f16c", "faction": "US", "name": "F-16AM (ПС ЗСУ)", "role": "ПС ЗСУ / США · Законцовки · 9 точек",
 		 "mesh": "res://assets/models/f16.obj", "has_chute": false, "ua_default": true,
-		 "empty_mass": 8570.0, "cobra_tier": 1, "cobra_aoa": 98.0, "max_g": 10.2, "cd0": 0.019, "cl_slope": 4.6,
+		 "empty_mass": 8570.0, "max_g": 10.2, "cd0": 0.019, "cl_slope": 4.6,
 		 "max_spd": 480.0, "min_spd": 154.0, "kmh": 2170, "turn": 1.58, "roll_rate": 3.48, "hp": 148.0, "stealth": 0.90, "rmul": 1.12,
 		 "dmg": 13.5, "flares": 68, "gun_id": "vulcan", "ir_id": "aim9x", "arh_id": "aim120c", "kab_id": "gbu38", "fab_id": "mk82",
 		 "wpns": ["M61A1 Vulcan", "AIM-9X (ИК)", "AIM-120C-7", "GBU-38 JDAM", "Mk-82"], "ammo": [2, 2, 2, 4]},
 
 		{"id": "gripen", "faction": "US", "name": "JAS 39C Gripen", "role": "ПС ЗСУ · ПГО · Meteor + IRIS-T",
 		 "mesh": "res://assets/models/gripen.obj", "has_chute": false, "ua_default": true,
-		 "empty_mass": 6800.0, "cobra_tier": 2, "cobra_aoa": 108.0, "max_g": 10.4, "cd0": 0.017, "cl_slope": 4.8,
+		 "empty_mass": 6800.0, "max_g": 10.4, "cd0": 0.017, "cl_slope": 4.8,
 		 "max_spd": 496.0, "min_spd": 144.0, "kmh": 2200, "turn": 1.64, "roll_rate": 3.68, "hp": 154.0, "stealth": 0.78, "rmul": 1.26,
 		 "dmg": 22.0, "flares": 80, "gun_id": "bk27", "ir_id": "irist_aam", "arh_id": "meteor", "kab_id": "gbu38", "fab_id": "mk82",
 		 "wpns": ["BK-27 (27мм)", "IRIS-T (ИК)", "MBDA Meteor", "GBU-38 JDAM", "Mk-82"], "ammo": [2, 4, 2, 2]},
 
 		{"id": "mirage2000", "faction": "US", "name": "Mirage 2000-5F", "role": "ПС ЗСУ · Дельта · MICA + AASM",
 		 "mesh": "res://assets/models/mirage2000.obj", "has_chute": false, "ua_default": true,
-		 "empty_mass": 7500.0, "cobra_tier": 1, "cobra_aoa": 94.0, "max_g": 10.0, "cd0": 0.018, "cl_slope": 4.65,
+		 "empty_mass": 7500.0, "max_g": 10.0, "cd0": 0.018, "cl_slope": 4.65,
 		 "max_spd": 506.0, "min_spd": 148.0, "kmh": 2335, "turn": 1.62, "roll_rate": 3.62, "hp": 152.0, "stealth": 0.84, "rmul": 1.18,
 		 "dmg": 25.0, "flares": 72, "gun_id": "defa554", "ir_id": "mica_ir", "arh_id": "mica_em", "kab_id": "aasm250", "fab_id": "mk82",
 		 "wpns": ["DEFA 554 (2×30)", "MICA IR (ИК)", "MICA EM (АРГСН)", "AASM-250 Hammer", "Mk-82"], "ammo": [2, 4, 4, 2]},
 
-		{"id": "su27_ua", "faction": "US", "name": "Су-27П1М (ПС ЗСУ)", "role": "ПС ЗСУ · Пиксель · 10 точек · Кобра",
+		{"id": "su27_ua", "faction": "US", "name": "Су-27П1М (ПС ЗСУ)", "role": "ПС ЗСУ · Пиксель · 10 точек",
 		 "mesh": "res://assets/models/su27.obj", "has_chute": true, "ua_default": true, "ua_locked": true,
-		 "empty_mass": 16400.0, "cobra_tier": 2, "cobra_aoa": 121.0, "max_g": 10.0, "cd0": 0.020, "cl_slope": 4.8,
+		 "empty_mass": 16400.0, "max_g": 10.0, "cd0": 0.020, "cl_slope": 4.8,
 		 "max_spd": 490.0, "min_spd": 156.0, "kmh": 2430, "turn": 1.56, "roll_rate": 2.86, "hp": 168.0, "stealth": 1.04, "rmul": 1.14,
 		 "dmg": 24.0, "flares": 68, "gun_id": "gsh30_1", "ir_id": "r73m", "arh_id": "r27er", "kab_id": "gbu38", "fab_id": "fab500",
 		 "wpns": ["ГШ-30-1", "Р-73М (ИК)", "Р-27ЭР (ПАРГСН)", "GBU-38 JDAM", "ФАБ-500"], "ammo": [4, 4, 2, 2]},
 
 		{"id": "mig29_ua", "faction": "US", "name": "МиГ-29МУ1 (ПС ЗСУ)", "role": "ПС ЗСУ · Фронтовой пиксель · JDAM",
 		 "mesh": "res://assets/models/mig29.obj", "has_chute": true, "ua_default": true, "ua_locked": true,
-		 "empty_mass": 11200.0, "cobra_tier": 2, "cobra_aoa": 112.0, "max_g": 10.2, "cd0": 0.021, "cl_slope": 4.7,
+		 "empty_mass": 11200.0, "max_g": 10.2, "cd0": 0.021, "cl_slope": 4.7,
 		 "max_spd": 482.0, "min_spd": 154.0, "kmh": 2400, "turn": 1.60, "roll_rate": 3.22, "hp": 152.0, "stealth": 0.90, "rmul": 1.06,
 		 "dmg": 24.0, "flares": 64, "gun_id": "gsh30_1", "ir_id": "r73m", "arh_id": "r27er", "kab_id": "gbu38", "fab_id": "fab500",
 		 "wpns": ["ГШ-30-1", "Р-73М (ИК)", "Р-27ЭР (ПАРГСН)", "GBU-38 JDAM", "ФАБ-500"], "ammo": [2, 2, 2, 2]},
 
 		{"id": "su24m_ua", "faction": "US", "name": "Су-24М (ПС ЗСУ)", "role": "ПС ЗСУ · Storm Shadow / SCALP",
 		 "mesh": "res://assets/models/su24m.obj", "has_chute": true, "is_bomber": true, "ua_default": true, "ua_locked": true,
-		 "empty_mass": 22300.0, "cobra_tier": 0, "cobra_aoa": 0.0, "max_g": 7.6, "cd0": 0.024, "cl_slope": 4.4,
+		 "empty_mass": 22300.0, "max_g": 7.6, "cd0": 0.024, "cl_slope": 4.4,
 		 "max_spd": 456.0, "min_spd": 150.0, "kmh": 1700, "turn": 1.24, "roll_rate": 2.32, "hp": 255.0, "stealth": 1.06, "rmul": 1.02,
 		 "dmg": 16.0, "flares": 96, "gun_id": "gsh6_23", "ir_id": "r60m", "arh_id": "mica_em", "kab_id": "storm_shadow", "fab_id": "fab500",
-		 "wpns": ["ГШ-6-23М", "Р-60М (ИК)", "—", "Storm Shadow", "ФАБ-500"], "ammo": [2, 0, 4, 4]},
+		 "wpns": ["ГШ-6-23М", "Р-60М (ИК)", "—", "Storm Shadow", "ФАБ-500"], "ammo": [2, 0, 2, 4]},
 	]
 }
 
@@ -443,19 +443,7 @@ class Jet:
 	var pitch: float = 0.0
 	var bank: float = 0.0
 
-	# Manual Supermaneuverability / Pugachev's Cobra Mode ([Z])
-	var maneuver_mode: bool = false
-	var cobra_phase: int = 0
-	var cobra_timer: float = 0.0
-	var cobra_cd: float = 0.0
-	var cobra_entry_vel_dir: Vector3 = Vector3(0.0, 0.0, -1.0)
-	var cobra_entry_right: Vector3 = Vector3.RIGHT
-	var cobra_entry_up: Vector3 = Vector3.UP
-	var cobra_target_aoa: float = 1.82
-	var cobra_cur_angle: float = 0.0
-	var cobra_entry_speed: float = 0.0
-	var cobra_stall_risk: bool = false
-	var manual_cobra_peak_aoa: float = 0.0
+	# Aerodynamic & Stall state
 
 	# Propulsion & Systems
 	var throttle: float = 0.72
@@ -514,8 +502,6 @@ class Jet:
 	var flare_cd: float = 0.0
 	var chaff_active: float = 0.0
 	var buffet_phase: float = 0.0
-	var cobra_hold_t: float = 0.0
-	var cobra_asym_seed: float = 1.0
 	var _last_station_sig: int = -1
 
 	# AI state
@@ -658,7 +644,7 @@ class Jet:
 				var par = (wn as Node).get_parent()
 				if par != null and par != root and par is Node3D:
 					(par as Node3D).visible = true
-		ai_ejected = false; crash_fire_cd = 0.0; cobra_hold_t = 0.0
+		ai_ejected = false; crash_fire_cd = 0.0
 		_last_station_sig = -1
 		update_damage_shader()
 

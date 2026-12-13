@@ -32,7 +32,7 @@ const ACHIEVEMENTS := [
 	{"id": "sead_hunter",   "title": "Гроза ПВО",        "desc": "Уничтожить 3 цели ПВО / ЗРК",        "xp": 150},
 	{"id": "naval_striker", "title": "Гроза морей",      "desc": "Потопить боевой корабль",            "xp": 180},
 	{"id": "kab_sniper",    "title": "Снайпер КАБ",      "desc": "Поразить цель управляемой КАБ",      "xp": 120},
-	{"id": "cobra_master",  "title": "Кобра Пугачёва",   "desc": "Выполнить манёвр Кобра в бою",       "xp": 100},
+	{"id": "ace_bvr",       "title": "Мастер ДВБ / БВБ", "desc": "Сбить 5 самолётов ракетами",          "xp": 140},
 	{"id": "op_hero",       "title": "Герой операции",   "desc": "Выполнить комбинированную операцию", "xp": 160},
 	{"id": "mirage_pilot",  "title": "Крылья ЗСУ",       "desc": "Вылет на Mirage 2000-5F / ПС ЗСУ",   "xp": 100},
 ]
@@ -63,7 +63,7 @@ static func _make_blank_profile(callsign_str: String, is_guest_flag: bool = fals
 			"kab_kills": 0,
 			"ops_done": 0,
 			"sorties": 0,
-			"cobras": 0,
+			"bvr_kills": 0,
 		},
 		"ach": {},
 	}
@@ -359,9 +359,10 @@ func record_event(ev_kind: String, meta: Dictionary = {}) -> void:
 			if bool(meta.get("by_kab", false)):
 				st["kab_kills"] = int(st.get("kab_kills", 0)) + 1
 				unlock_ach("kab_sniper")
-		"cobra":
-			st["cobras"] = int(st.get("cobras", 0)) + 1
-			unlock_ach("cobra_master")
+		"missile_kill":
+			st["bvr_kills"] = int(st.get("bvr_kills", 0)) + 1
+			if int(st["bvr_kills"]) >= 5:
+				unlock_ach("ace_bvr")
 		"op_done":
 			st["ops_done"] = int(st.get("ops_done", 0)) + 1
 			add_xp(140)

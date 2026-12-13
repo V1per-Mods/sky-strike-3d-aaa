@@ -27,7 +27,7 @@ const SAM_ROSTER := {
 			"long_dmg": 170.0, "short_dmg": 0.0,
 			"long_spd": 1520.0, "short_spd": 0.0,
 			"long_life": 72.0, "short_life": 0.0, "max_g": 32.0, "prox_r": 42.0,
-			"boost_s": 8.0, "sust_s": 28.0, "drag_k": 0.000018, "loft": 0.22,
+			"boost_s": 8.0, "sust_s": 28.0, "drag_k": 0.000018, "loft": 0.22, "prop_type": "dual_pulse", "seeker_type": "ARH", "tvc_burn": true, "booster_drop_s": 0.0, "pitbull_m": 18000.0, "eccm": 0.84, "induced_k": 0.0055, "dry_frac": 0.56,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "cannon",
 			"hp": 360.0, "move_spd": 22.0, "reload_s": 14.0, "kmh": 60,
 			"desc": "1:1 ПУ 5П85СМ2 на БАЗ-6909 (8×8). Только 4 гигантских вертикальных ТПК с зенитными ракетами 48Н6Е3 (180 кг ОФ БЧ) — без пулемётов. Холодный миномётный старт + разворот на цель!"
@@ -42,7 +42,7 @@ const SAM_ROSTER := {
 			"long_dmg": 155.0, "short_dmg": 0.0,
 			"long_spd": 1420.0, "short_spd": 0.0,
 			"long_life": 64.0, "short_life": 0.0, "max_g": 28.0, "prox_r": 40.0,
-			"boost_s": 7.5, "sust_s": 24.0, "drag_k": 0.000020, "loft": 0.20,
+			"boost_s": 7.5, "sust_s": 24.0, "drag_k": 0.000020, "loft": 0.20, "prop_type": "dual_pulse", "seeker_type": "SARH", "tvc_burn": true, "booster_drop_s": 0.0, "pitbull_m": 0.0, "eccm": 0.72, "induced_k": 0.0062, "dry_frac": 0.58,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "cannon",
 			"hp": 340.0, "move_spd": 21.0, "reload_s": 13.0, "kmh": 58,
 			"desc": "1:1 ПУ 5П85ТЭ2 на МАЗ-543М (8×8) с двойной раздельной кабиной. 4 вертикальных ТПК 48Н6Е2 против всех типов самолётов — классический холодный катапультный выброс!"
@@ -57,7 +57,7 @@ const SAM_ROSTER := {
 			"long_dmg": 142.0, "short_dmg": 0.0,
 			"long_spd": 1360.0, "short_spd": 0.0,
 			"long_life": 54.0, "short_life": 0.0, "max_g": 34.0, "prox_r": 36.0,
-			"boost_s": 6.5, "sust_s": 20.0, "drag_k": 0.000024, "loft": 0.16,
+			"boost_s": 6.5, "sust_s": 20.0, "drag_k": 0.000024, "loft": 0.16, "prop_type": "dual_pulse", "seeker_type": "ARH", "tvc_burn": false, "booster_drop_s": 0.0, "pitbull_m": 14000.0, "eccm": 0.78, "induced_k": 0.0056, "dry_frac": 0.60,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "cannon",
 			"hp": 385.0, "move_spd": 25.0, "reload_s": 11.5, "kmh": 70,
 			"desc": "1:1 СОУ 9А317М. Ровно 6 герметичных наклонных ТПК 9М317М с активной ГСН — крышка каждого контейнера отстреливается при пуске!"
@@ -72,7 +72,7 @@ const SAM_ROSTER := {
 			"long_dmg": 136.0, "short_dmg": 0.0,
 			"long_spd": 1260.0, "short_spd": 0.0,
 			"long_life": 48.0, "short_life": 0.0, "max_g": 30.0, "prox_r": 36.0,
-			"boost_s": 6.0, "sust_s": 17.0, "drag_k": 0.000028, "loft": 0.14,
+			"boost_s": 6.0, "sust_s": 17.0, "drag_k": 0.000028, "loft": 0.14, "prop_type": "solid", "seeker_type": "SARH", "tvc_burn": false, "booster_drop_s": 0.0, "pitbull_m": 0.0, "eccm": 0.66, "induced_k": 0.0064, "dry_frac": 0.62,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "cannon",
 			"hp": 360.0, "move_spd": 24.0, "reload_s": 11.0, "kmh": 65,
 			"desc": "1:1 СОУ 9А317 на шасси ГМ-569 с ФАР 9С36. 4 крупные открытые ракеты 9М317 — каждая реально исчезает с балки при пуске!"
@@ -87,7 +87,7 @@ const SAM_ROSTER := {
 			"long_dmg": 110.0, "short_dmg": 0.0,
 			"long_spd": 1300.0, "short_spd": 0.0,
 			"long_life": 36.0, "short_life": 0.0, "max_g": 38.0, "prox_r": 32.0,
-			"boost_s": 4.2, "sust_s": 14.0, "drag_k": 0.000032, "loft": 0.06,
+			"boost_s": 4.2, "sust_s": 14.0, "drag_k": 0.000032, "loft": 0.06, "prop_type": "two_stage_dart", "seeker_type": "CLOS", "tvc_burn": false, "booster_drop_s": 2.2, "pitbull_m": 0.0, "eccm": 0.90, "induced_k": 0.0046, "dry_frac": 0.46,
 			"has_gun": true, "gun_name": "2×2 30мм 2А38М", "gun_cd": 0.036, "gun_dmg": 26.0, "gun_range": 5200.0, "gun_sfx": "gsh30",
 			"hp": 350.0, "move_spd": 30.0, "reload_s": 10.0, "kmh": 90,
 			"desc": "1:1 КамАЗ-6560 8×8. 12 бикалиберных ТПК 57Э6Е (6+6 по бортам) и две реальные спаренные 30-мм автопушки 2А38М (5000 выстр/мин)!"
@@ -102,7 +102,7 @@ const SAM_ROSTER := {
 			"long_dmg": 112.0, "short_dmg": 0.0,
 			"long_spd": 1140.0, "short_spd": 0.0,
 			"long_life": 34.0, "short_life": 0.0, "max_g": 42.0, "prox_r": 32.0,
-			"boost_s": 4.8, "sust_s": 12.0, "drag_k": 0.000034, "loft": 0.05,
+			"boost_s": 4.8, "sust_s": 12.0, "drag_k": 0.000034, "loft": 0.05, "prop_type": "solid", "seeker_type": "CMD", "tvc_burn": true, "booster_drop_s": 0.0, "pitbull_m": 0.0, "eccm": 0.82, "induced_k": 0.0048, "dry_frac": 0.62,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "cannon",
 			"hp": 390.0, "move_spd": 26.0, "reload_s": 10.0, "kmh": 65,
 			"desc": "1:1 БМ 9А331М2 на ГМ-5955. Реальный удвоенный боекомплект из 16 вертикальных ячеек 9М338К (холодный старт + резкий разворот на цель 42 G)!"
@@ -117,7 +117,7 @@ const SAM_ROSTER := {
 			"long_dmg": 104.0, "short_dmg": 0.0,
 			"long_spd": 1020.0, "short_spd": 0.0,
 			"long_life": 30.0, "short_life": 0.0, "max_g": 32.0, "prox_r": 30.0,
-			"boost_s": 4.2, "sust_s": 11.0, "drag_k": 0.000038, "loft": 0.04,
+			"boost_s": 4.2, "sust_s": 11.0, "drag_k": 0.000038, "loft": 0.04, "prop_type": "solid", "seeker_type": "CLOS", "tvc_burn": false, "booster_drop_s": 0.0, "pitbull_m": 0.0, "eccm": 0.68, "induced_k": 0.0065, "dry_frac": 0.64,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "cannon",
 			"hp": 325.0, "move_spd": 29.0, "reload_s": 9.0, "kmh": 80,
 			"desc": "1:1 автономный ЗРК на бронированном шасси БАЗ-5937 (6×6). 6 квадратных ТПК 9М33М3 (3+3), верхняя овальная РЛС СОЦ и антенна сопровождения."
@@ -132,7 +132,7 @@ const SAM_ROSTER := {
 			"long_dmg": 98.0, "short_dmg": 0.0,
 			"long_spd": 1040.0, "short_spd": 0.0,
 			"long_life": 28.0, "short_life": 0.0, "max_g": 36.0, "prox_r": 28.0,
-			"boost_s": 3.8, "sust_s": 10.5, "drag_k": 0.000040, "loft": 0.0,
+			"boost_s": 3.8, "sust_s": 10.5, "drag_k": 0.000040, "loft": 0.0, "prop_type": "two_stage_dart", "seeker_type": "CLOS", "tvc_burn": false, "booster_drop_s": 2.4, "pitbull_m": 0.0, "eccm": 0.88, "induced_k": 0.0048, "dry_frac": 0.48,
 			"has_gun": true, "gun_name": "2×2 30мм 2А38М", "gun_cd": 0.034, "gun_dmg": 28.0, "gun_range": 5400.0, "gun_sfx": "flak_35mm",
 			"hp": 410.0, "move_spd": 26.0, "reload_s": 9.0, "kmh": 65,
 			"desc": "1:1 2С6М1 на ГМ-352. 8 бортовых ТПК 9М311-1М (4+4) + 4 реальных ствола 30-мм 2А38М и складной параболический радар 1РЛ144!"
@@ -149,7 +149,7 @@ const SAM_ROSTER := {
 			"long_dmg": 168.0, "short_dmg": 0.0,
 			"long_spd": 1520.0, "short_spd": 0.0,
 			"long_life": 72.0, "short_life": 0.0, "max_g": 32.0, "prox_r": 42.0,
-			"boost_s": 8.0, "sust_s": 28.0, "drag_k": 0.000018, "loft": 0.22,
+			"boost_s": 8.0, "sust_s": 28.0, "drag_k": 0.000018, "loft": 0.22, "prop_type": "dual_pulse", "seeker_type": "ARH", "tvc_burn": true, "booster_drop_s": 0.0, "pitbull_m": 18000.0, "eccm": 0.85, "induced_k": 0.0054, "dry_frac": 0.57,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "vulcan",
 			"hp": 360.0, "move_spd": 23.0, "reload_s": 14.0, "kmh": 68,
 			"desc": "1:1 зенитная ПУ M901 с 4 крупными прямоугольными ТПК MIM-104E GEM-T (91 кг ОФ БЧ, заточена именно под самолёты, без ПРО-кинетики и без пулемётов)!"
@@ -164,7 +164,7 @@ const SAM_ROSTER := {
 			"long_dmg": 150.0, "short_dmg": 0.0,
 			"long_spd": 1480.0, "short_spd": 0.0,
 			"long_life": 64.0, "short_life": 0.0, "max_g": 42.0, "prox_r": 38.0,
-			"boost_s": 7.0, "sust_s": 24.0, "drag_k": 0.000020, "loft": 0.18,
+			"boost_s": 7.0, "sust_s": 24.0, "drag_k": 0.000020, "loft": 0.18, "prop_type": "dual_pulse", "seeker_type": "ARH", "tvc_burn": true, "booster_drop_s": 0.0, "pitbull_m": 16500.0, "eccm": 0.88, "induced_k": 0.0044, "dry_frac": 0.56,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "vulcan",
 			"hp": 340.0, "move_spd": 26.0, "reload_s": 13.0, "kmh": 80,
 			"desc": "1:1 европейский ЗРК 8×8 с 8 вертикальными ТПК Aster-30 и вращающейся ФАР Arabel. Холодный старт вверх + газодинамический доворот PIF-PAF (42 G)!"
@@ -179,7 +179,7 @@ const SAM_ROSTER := {
 			"long_dmg": 128.0, "short_dmg": 0.0,
 			"long_spd": 1260.0, "short_spd": 0.0,
 			"long_life": 52.0, "short_life": 0.0, "max_g": 46.0, "prox_r": 34.0,
-			"boost_s": 6.0, "sust_s": 18.0, "drag_k": 0.000025, "loft": 0.14,
+			"boost_s": 6.0, "sust_s": 18.0, "drag_k": 0.000025, "loft": 0.14, "prop_type": "solid", "seeker_type": "IR", "tvc_burn": true, "booster_drop_s": 0.0, "pitbull_m": 0.0, "eccm": 0.90, "induced_k": 0.0044, "dry_frac": 0.62,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "vulcan",
 			"hp": 335.0, "move_spd": 28.0, "reload_s": 11.5, "kmh": 88,
 			"desc": "1:1 MAN HX 8×8, ровно 8 вертикальных квадратных контейнеров IRIS-T SLM и РЛС TRML-4D. УВТ-доворот на цель (46 G) прямо после выхода из шахты!"
@@ -194,7 +194,7 @@ const SAM_ROSTER := {
 			"long_dmg": 126.0, "short_dmg": 0.0,
 			"long_spd": 1300.0, "short_spd": 0.0,
 			"long_life": 48.0, "short_life": 0.0, "max_g": 38.0, "prox_r": 34.0,
-			"boost_s": 5.5, "sust_s": 17.0, "drag_k": 0.000026, "loft": 0.14,
+			"boost_s": 5.5, "sust_s": 17.0, "drag_k": 0.000026, "loft": 0.14, "prop_type": "dual_pulse", "seeker_type": "ARH", "tvc_burn": false, "booster_drop_s": 0.0, "pitbull_m": 14500.0, "eccm": 0.78, "induced_k": 0.0058, "dry_frac": 0.60,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "vulcan",
 			"hp": 315.0, "move_spd": 31.0, "reload_s": 10.5, "kmh": 92,
 			"desc": "1:1 мобильная ПУ с 6 квадратными контейнерами AIM-120 AMRAAM-ER (активная АРГСН) и РЛС Sentinel — без лишнего оружия."
@@ -209,7 +209,7 @@ const SAM_ROSTER := {
 			"long_dmg": 146.0, "short_dmg": 0.0,
 			"long_spd": 1180.0, "short_spd": 0.0,
 			"long_life": 44.0, "short_life": 0.0, "max_g": 28.0, "prox_r": 36.0,
-			"boost_s": 5.5, "sust_s": 16.0, "drag_k": 0.000028, "loft": 0.12,
+			"boost_s": 5.5, "sust_s": 16.0, "drag_k": 0.000028, "loft": 0.12, "prop_type": "solid", "seeker_type": "SARH", "tvc_burn": false, "booster_drop_s": 0.0, "pitbull_m": 0.0, "eccm": 0.58, "induced_k": 0.0070, "dry_frac": 0.64,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "vulcan",
 			"hp": 345.0, "move_spd": 23.0, "reload_s": 10.0, "kmh": 62,
 			"desc": "1:1 самоходная M727 SP-Hawk. Ровно 3 крупные открытые дельта-ракеты MIM-23B (74 кг БЧ) — сходят с балок по одной!"
@@ -224,7 +224,7 @@ const SAM_ROSTER := {
 			"long_dmg": 114.0, "short_dmg": 0.0,
 			"long_spd": 1250.0, "short_spd": 0.0,
 			"long_life": 32.0, "short_life": 0.0, "max_g": 42.0, "prox_r": 30.0,
-			"boost_s": 4.2, "sust_s": 12.0, "drag_k": 0.000032, "loft": 0.04,
+			"boost_s": 4.2, "sust_s": 12.0, "drag_k": 0.000032, "loft": 0.04, "prop_type": "solid", "seeker_type": "CLOS", "tvc_burn": false, "booster_drop_s": 0.0, "pitbull_m": 0.0, "eccm": 0.78, "induced_k": 0.0052, "dry_frac": 0.60,
 			"has_gun": false, "gun_name": "Нет (чистый ЗРК)", "gun_cd": 0.0, "gun_dmg": 0.0, "gun_range": 0.0, "gun_sfx": "vulcan",
 			"hp": 330.0, "move_spd": 31.0, "reload_s": 9.5, "kmh": 95,
 			"desc": "1:1 легендарный ЗРК ближнего действия (как ItO 90M / Crotale NG) на 6×6 XA-181. 8 сверхбыстрых ракет VT-1 (M3.5, 42 G) в пакетах 4+4!"
@@ -239,7 +239,7 @@ const SAM_ROSTER := {
 			"long_dmg": 122.0, "short_dmg": 0.0,
 			"long_spd": 1180.0, "short_spd": 0.0,
 			"long_life": 30.0, "short_life": 0.0, "max_g": 40.0, "prox_r": 30.0,
-			"boost_s": 4.0, "sust_s": 11.0, "drag_k": 0.000034, "loft": 0.02,
+			"boost_s": 4.0, "sust_s": 11.0, "drag_k": 0.000034, "loft": 0.02, "prop_type": "solid", "seeker_type": "CLOS", "tvc_burn": false, "booster_drop_s": 0.0, "pitbull_m": 0.0, "eccm": 0.86, "induced_k": 0.0058, "dry_frac": 0.64,
 			"has_gun": true, "gun_name": "25мм M242 Bushmaster", "gun_cd": 0.068, "gun_dmg": 30.0, "gun_range": 4800.0, "gun_sfx": "flak_35mm",
 			"hp": 410.0, "move_spd": 27.0, "reload_s": 9.5, "kmh": 66,
 			"desc": "1:1 на шасси M2 Bradley. 8 бортовых ТПК MIM-146 (4+4), реальная 25-мм пушка M242 Bushmaster и двойная оптика FLIR/ТВ!"
@@ -254,7 +254,7 @@ const SAM_ROSTER := {
 			"long_dmg": 88.0, "short_dmg": 0.0,
 			"long_spd": 980.0, "short_spd": 0.0,
 			"long_life": 24.0, "short_life": 0.0, "max_g": 36.0, "prox_r": 26.0,
-			"boost_s": 3.4, "sust_s": 9.0, "drag_k": 0.000040, "loft": 0.0,
+			"boost_s": 3.4, "sust_s": 9.0, "drag_k": 0.000040, "loft": 0.0, "prop_type": "solid", "seeker_type": "IR", "tvc_burn": false, "booster_drop_s": 0.0, "pitbull_m": 0.0, "eccm": 0.74, "induced_k": 0.0060, "dry_frac": 0.66,
 			"has_gun": true, "gun_name": "2×35мм Oerlikon KDA", "gun_cd": 0.032, "gun_dmg": 32.0, "gun_range": 5800.0, "gun_sfx": "flak_35mm",
 			"hp": 440.0, "move_spd": 28.0, "reload_s": 8.5, "kmh": 68,
 			"desc": "1:1 на шасси Leopard 1. Две реальные 35-мм пушки Oerlikon KDA, передняя тарелка сопровождения и 4 открытых Stinger (2+2) на кожухах пушек!"
@@ -1361,13 +1361,39 @@ static func build_detailed_tank(fac: String, tex_cache: Dictionary, parent: Node
 	parent.add_child(root)
 
 	var is_ru := (fac == "RU")
+	var tid := "t90m" if is_ru else "t84"
 	var hmat := _get_mat("ru_hull" if is_ru else "us_hull", tex_cache)
 	var tmat := _get_mat("ru_turr" if is_ru else "us_turr", tex_cache)
 	var gmet := _get_mat("gunmetal", tex_cache)
+
+	var h_path := "res://assets/models/urban/tank_%s_hull.obj" % tid
+	var t_path := "res://assets/models/urban/tank_%s_turret.obj" % tid
+	var b_path := "res://assets/models/urban/tank_%s_barrel.obj" % tid
+	var h_mesh: Mesh = load(h_path) as Mesh if ResourceLoader.exists(h_path) else null
+	var t_mesh: Mesh = load(t_path) as Mesh if ResourceLoader.exists(t_path) else null
+	var b_mesh: Mesh = load(b_path) as Mesh if ResourceLoader.exists(b_path) else null
+	if h_mesh != null and t_mesh != null and b_mesh != null:
+		var h_mi := MeshInstance3D.new()
+		h_mi.mesh = h_mesh; h_mi.material_override = hmat
+		h_mi.visibility_range_end = vis_end; h_mi.visibility_range_end_margin = 200.0
+		root.add_child(h_mi)
+		var tur_piv := Node3D.new()
+		tur_piv.position = Vector3(0.0, 1.38 if is_ru else 1.42, -0.05 if is_ru else -0.10)
+		root.add_child(tur_piv)
+		var t_mi := MeshInstance3D.new()
+		t_mi.mesh = t_mesh; t_mi.material_override = tmat
+		t_mi.visibility_range_end = vis_end; t_mi.visibility_range_end_margin = 200.0
+		tur_piv.add_child(t_mi)
+		var b_mi := MeshInstance3D.new()
+		b_mi.mesh = b_mesh; b_mi.material_override = gmet
+		b_mi.position = Vector3(0.0, 0.30, -1.25)
+		b_mi.visibility_range_end = vis_end; b_mi.visibility_range_end_margin = 200.0
+		tur_piv.add_child(b_mi)
+		return root
+
 	var dst := _get_mat("dark_steel", tex_cache)
 	var opt := _get_mat("optic", tex_cache)
 	var rst := _get_mat("rust_iron", tex_cache)
-
 	var deck_y := _build_tracked_chassis(root, "gm_track" if is_ru else "leopard", hmat, tex_cache, vis_end)
 
 	if is_ru:
